@@ -4,6 +4,7 @@ mod compose;
 mod cursor;
 mod dither;
 mod follow;
+mod indicator;
 mod layout;
 mod output;
 mod overlay;
@@ -14,7 +15,7 @@ mod surface;
 use std::{
     sync::{Arc, mpsc},
     thread::{self, JoinHandle},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use parking_lot::{Condvar, Mutex};
@@ -25,13 +26,14 @@ use rusplay_config::{
 use rusplay_core::Resolution;
 pub use rusplay_input::wayland::WaylandTarget;
 use rusplay_input::{
-    capture::{ActivePointer, CaptureOptions, ClientAction},
+    capture::{ActivePointer, CaptureOptions, ClientAction, EscapeHold},
     wayland::{HostCursorObserver, WaylandCapture},
 };
 use rusplay_priority::{ThreadRole, ThreadTuning};
 use rusplay_scale::ColorVolume;
 
 pub use crate::window::{
+    indicator::{HoldIndicator, HoldLabel},
     layout::{LogicalArea, WindowLayout},
     overlay::OverlayText,
     pacing::PresentationFlags,
@@ -44,9 +46,10 @@ use crate::{
     stats::Counter,
     window::{
         choice::{Admission, OutputChoice},
-        compose::Composer,
+        compose::{Composer, Layers},
         cursor::CursorLayer,
         follow::DisplayFollower,
+        indicator::{IndicatorLayer, redraw_interval},
         output::{Display, SurfaceOutput},
         overlay::OverlayLayer,
         pacing::{Feedback, PACED_FRAMES, PacedQueue, Pacer, PacingOptions, Submission},
@@ -71,6 +74,7 @@ struct Pending {
     cursor: Option<LatestCursor>,
     display: Option<DisplayImage>,
     overlay: Option<Arc<OverlayText>>,
+    indicator: Option<HoldIndicator>,
     dirty: bool,
     stop: bool,
 }
@@ -113,6 +117,19 @@ impl Shared {
         }
 
         pending.overlay = overlay.map(Arc::new);
+        pending.dirty = true;
+        drop(pending);
+        self.wake.notify_one();
+    }
+
+    fn set_hold_indicator(&self, indicator: Option<HoldIndicator>) {
+        let mut pending = self.pending.lock();
+
+        if pending.indicator == indicator {
+            return;
+        }
+
+        pending.indicator = indicator;
         pending.dirty = true;
         drop(pending);
         self.wake.notify_one();
@@ -268,6 +285,7 @@ impl StreamWindow {
                 Arc::clone(&shared.cursors_skipped),
             ),
             overlay_layer: OverlayLayer::default(),
+            indicator_layer: IndicatorLayer::default(),
             gpu: gpu.clone(),
             surface,
             adapter,
@@ -286,6 +304,9 @@ impl StreamWindow {
             paced: PacedQueue::new(PACED_FRAMES),
             cursor: None,
             overlay: None,
+            indicator: None,
+            refresh: None,
+            next_animation: None,
         };
 
         let thread = spawn_presenter(
@@ -341,6 +362,10 @@ impl StreamWindow {
 
     pub fn set_overlay(&self, overlay: Option<OverlayText>) {
         self.shared.set_overlay(overlay);
+    }
+
+    pub fn set_hold_indicator(&self, indicator: Option<HoldIndicator>) {
+        self.shared.set_hold_indicator(indicator);
     }
 
     pub fn follow_cursor(&self, cursor: &LatestCursor) {
@@ -422,6 +447,10 @@ impl StreamWindow {
         self.capture
             .as_ref()
             .map_or_else(Vec::new, WaylandCapture::take_actions)
+    }
+
+    pub fn escape_hold(&self) -> Option<EscapeHold> {
+        self.capture.as_ref().and_then(WaylandCapture::escape_hold)
     }
 
     pub fn release(&self) {
@@ -614,6 +643,7 @@ struct Presenter {
     composer: Composer,
     cursor_layer: CursorLayer,
     overlay_layer: OverlayLayer,
+    indicator_layer: IndicatorLayer,
     configured: Option<Resolution>,
     destination: Option<(u32, u32)>,
     mapped: bool,
@@ -624,6 +654,9 @@ struct Presenter {
     paced: PacedQueue<PresentedFrame>,
     cursor: Option<LatestCursor>,
     overlay: Option<Arc<OverlayText>>,
+    indicator: Option<HoldIndicator>,
+    refresh: Option<Duration>,
+    next_animation: Option<Instant>,
 }
 
 impl Presenter {
@@ -661,6 +694,9 @@ impl Presenter {
                 let gpu = self.gpu.clone();
 
                 gpu.guard(|| self.draw(wake.layout))?;
+                self.next_animation = self
+                    .indicator
+                    .map(|_| Instant::now() + redraw_interval(self.refresh));
             }
         }
 
@@ -679,7 +715,10 @@ impl Presenter {
             if pending.dirty || pending.frame.is_some() {
                 break;
             }
-            match self.paced.next_due() {
+
+            let animation = self.next_animation.filter(|_| pending.indicator.is_some());
+            let due = self.paced.next_due().into_iter().chain(animation).min();
+            match due {
                 Some(due) if due <= Instant::now() => break,
                 Some(due) => {
                     shared.wake.wait_until(&mut pending, due);
@@ -692,9 +731,15 @@ impl Presenter {
             self.cursor = Some(cursor);
         }
         self.overlay.clone_from(&pending.overlay);
+        self.indicator = pending.indicator;
+
+        let animating = self
+            .next_animation
+            .filter(|_| self.indicator.is_some())
+            .is_some_and(|due| due <= Instant::now());
 
         Some(Wake {
-            changed: std::mem::take(&mut pending.dirty),
+            changed: std::mem::take(&mut pending.dirty) || animating,
             arrived: pending.frame.take(),
             layout: pending.layout,
             display: pending.display.take(),
@@ -707,6 +752,7 @@ impl Presenter {
         for feedback in self.child.take_feedback() {
             if let Feedback::Presented(presented) = &feedback {
                 self.pacer.observe(presented);
+                self.refresh = presented.refresh.or(self.refresh);
             }
             shared.presentation.record(&feedback);
         }
@@ -782,11 +828,11 @@ impl Presenter {
             }
         };
 
-        let format = self.options.output.format;
         let target = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let picture = frame.view();
+        let captured_at = frame.captured_at;
         let mut encoder = self
             .gpu
             .device
@@ -794,35 +840,7 @@ impl Presenter {
                 label: Some("rusplay-window"),
             });
 
-        let cursor_state = self.cursor.as_ref().and_then(LatestCursor::latest);
-        let cursor = match cursor_state {
-            Some(state) => self.cursor_layer.prepare(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &mut encoder,
-                &state,
-                layout.pixels,
-            )?,
-            None => None,
-        };
-
-        let overlay = self.overlay_layer.prepare(
-            &self.gpu.device,
-            &self.gpu.queue,
-            self.overlay.as_deref(),
-            layout.pixels,
-        );
-
-        self.composer.encode(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &mut encoder,
-            &picture,
-            cursor.as_ref().map(|(view, placement)| (view, *placement)),
-            overlay.as_ref().map(|(view, placement)| (view, *placement)),
-            &target,
-            format,
-        );
+        self.compose(&mut encoder, &picture, &target, layout.pixels)?;
 
         let destination = (layout.width, layout.height);
 
@@ -834,12 +852,65 @@ impl Presenter {
         self.gpu.queue.submit([encoder.finish()]);
         self.child.request_feedback(Submission {
             submitted_at: Instant::now(),
-            captured_at: frame.captured_at.filter(|_| self.fresh),
+            captured_at: captured_at.filter(|_| self.fresh),
             target: self.target.take(),
         });
         self.fresh = false;
         self.gpu.queue.present(texture);
         self.mapped = true;
+
+        Ok(())
+    }
+
+    fn compose(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        picture: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+        pixels: Resolution,
+    ) -> Result<(), ClientError> {
+        let cursor_state = self.cursor.as_ref().and_then(LatestCursor::latest);
+        let cursor = match cursor_state {
+            Some(state) => self.cursor_layer.prepare(
+                &self.gpu.device,
+                &self.gpu.queue,
+                encoder,
+                &state,
+                pixels,
+            )?,
+            None => None,
+        };
+
+        let overlay = self.overlay_layer.prepare(
+            &self.gpu.device,
+            &self.gpu.queue,
+            self.overlay.as_deref(),
+            pixels,
+        );
+
+        let indicator = self.indicator_layer.prepare(
+            &self.gpu.device,
+            &self.gpu.queue,
+            self.indicator.as_ref(),
+            pixels,
+            Instant::now(),
+        );
+
+        self.composer.encode(
+            &self.gpu.device,
+            &self.gpu.queue,
+            encoder,
+            picture,
+            Layers {
+                cursor: cursor.as_ref().map(|(view, placement)| (view, *placement)),
+                overlay: overlay.as_ref().map(|(view, placement)| (view, *placement)),
+                indicator: indicator
+                    .as_ref()
+                    .map(|(view, placement)| (view, *placement)),
+            },
+            target,
+            self.options.output.format,
+        );
 
         Ok(())
     }

@@ -10,7 +10,8 @@ use crate::window::{
 const SHADER: &str = include_str!("compose.wgsl");
 const ENCODING_WORDS: usize = 40;
 const OVERLAY_WORDS: usize = 4;
-const PARAMS_WORDS: usize = ENCODING_WORDS + OVERLAY_WORDS;
+const INDICATOR_WORDS: usize = 16;
+const PARAMS_WORDS: usize = ENCODING_WORDS + OVERLAY_WORDS + INDICATOR_WORDS;
 const PARAMS_BYTES: u64 = PARAMS_WORDS as u64 * 4;
 const PQ_PEAK_NITS: f64 = 10_000.0;
 const HLG_REFERENCE_GAMMA: f64 = 1.2;
@@ -24,6 +25,37 @@ pub(crate) struct Placement {
     pub size: [u32; 2],
 }
 
+impl Placement {
+    const NONE: Self = Self {
+        origin: [0, 0],
+        size: [0, 0],
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct IndicatorPlacement {
+    pub plate: Placement,
+    pub label: Placement,
+    pub bar: Placement,
+    pub fill: u32,
+}
+
+impl IndicatorPlacement {
+    const NONE: Self = Self {
+        plate: Placement::NONE,
+        label: Placement::NONE,
+        bar: Placement::NONE,
+        fill: 0,
+    };
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Layers<'a> {
+    pub cursor: Option<(&'a wgpu::TextureView, Placement)>,
+    pub overlay: Option<(&'a wgpu::TextureView, Placement)>,
+    pub indicator: Option<(&'a wgpu::TextureView, IndicatorPlacement)>,
+}
+
 #[derive(Debug)]
 pub(crate) struct Composer {
     layout: wgpu::BindGroupLayout,
@@ -35,7 +67,7 @@ pub(crate) struct Composer {
     no_cursor: wgpu::TextureView,
     no_overlay: wgpu::TextureView,
     noise: wgpu::TextureView,
-    groups: Vec<([wgpu::TextureView; 3], wgpu::BindGroup)>,
+    groups: Vec<([wgpu::TextureView; 4], wgpu::BindGroup)>,
     last_params: Vec<u8>,
 }
 
@@ -62,6 +94,7 @@ impl Composer {
                 },
                 texture_entry(3),
                 texture_entry(4),
+                texture_entry(5),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -121,21 +154,22 @@ impl Composer {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         picture: &wgpu::TextureView,
-        cursor: Option<(&wgpu::TextureView, Placement)>,
-        overlay: Option<(&wgpu::TextureView, Placement)>,
+        layers: Layers<'_>,
         target: &wgpu::TextureView,
         format: wgpu::TextureFormat,
     ) {
-        let placements = [cursor, overlay].map(|layer| {
-            layer.map_or(
-                Placement {
-                    origin: [0, 0],
-                    size: [0, 0],
-                },
-                |(_, placement)| placement,
-            )
-        });
-        let bytes = params_bytes(placements, &self.encoding);
+        let Layers {
+            cursor,
+            overlay,
+            indicator,
+        } = layers;
+
+        let placements = [cursor, overlay]
+            .map(|layer| layer.map_or(Placement::NONE, |(_, placement)| placement));
+        let indicator_placement =
+            indicator.map_or(IndicatorPlacement::NONE, |(_, placement)| placement);
+
+        let bytes = params_bytes(placements, indicator_placement, &self.encoding);
 
         if self.last_params != bytes {
             queue.write_buffer(&self.params, 0, &bytes);
@@ -144,8 +178,14 @@ impl Composer {
 
         let cursor_view = cursor.map_or(&self.no_cursor, |(view, _)| view);
         let overlay_view = overlay.map_or(&self.no_overlay, |(view, _)| view);
+        let indicator_view = indicator.map_or(&self.no_overlay, |(view, _)| view);
 
-        let key = [picture.clone(), cursor_view.clone(), overlay_view.clone()];
+        let key = [
+            picture.clone(),
+            cursor_view.clone(),
+            overlay_view.clone(),
+            indicator_view.clone(),
+        ];
         let group = if let Some((_, group)) = self.groups.iter().find(|(views, _)| *views == key) {
             group.clone()
         } else {
@@ -172,6 +212,10 @@ impl Composer {
                     wgpu::BindGroupEntry {
                         binding: 4,
                         resource: wgpu::BindingResource::TextureView(overlay_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(indicator_view),
                     },
                 ],
             });
@@ -413,8 +457,24 @@ fn placement_words(placement: Placement) -> [i32; 4] {
     [placement.origin[0], placement.origin[1], size[0], size[1]]
 }
 
-fn params_bytes(placements: [Placement; 2], encoding: &[u32; ENCODING_WORDS]) -> Vec<u8> {
+fn indicator_words(indicator: IndicatorPlacement) -> [i32; INDICATOR_WORDS] {
+    let mut words = [0; INDICATOR_WORDS];
+    let rectangles = [indicator.plate, indicator.label, indicator.bar].map(placement_words);
+
+    for (slot, word) in words.iter_mut().zip(rectangles.iter().flatten()) {
+        *slot = *word;
+    }
+    words[rectangles.len() * 4] = i32::try_from(indicator.fill).unwrap_or(i32::MAX);
+    words
+}
+
+fn params_bytes(
+    placements: [Placement; 2],
+    indicator: IndicatorPlacement,
+    encoding: &[u32; ENCODING_WORDS],
+) -> Vec<u8> {
     let [cursor, overlay] = placements.map(placement_words);
+    let indicator = indicator_words(indicator);
 
     cursor
         .iter()
@@ -425,6 +485,7 @@ fn params_bytes(placements: [Placement; 2], encoding: &[u32; ENCODING_WORDS]) ->
                 .flat_map(|word| word.to_le_bytes()),
         )
         .chain(overlay.iter().flat_map(|word| word.to_le_bytes()))
+        .chain(indicator.iter().flat_map(|word| word.to_le_bytes()))
         .collect()
 }
 

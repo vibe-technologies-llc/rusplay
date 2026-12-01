@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     Gpu, testing,
     window::{
-        compose::Composer,
+        compose::{Composer, Layers},
         output::{DisplayEncoding, Signal},
     },
 };
@@ -56,8 +56,10 @@ fn composed(gpu: &Gpu, text: Option<&OverlayText>) -> (Vec<u8>, Option<Placement
             &gpu.queue,
             encoder,
             &picture,
-            None,
-            overlay.as_ref().map(|(view, placement)| (view, *placement)),
+            Layers {
+                overlay: overlay.as_ref().map(|(view, placement)| (view, *placement)),
+                ..Layers::default()
+            },
             &output_view,
             FORMAT,
         );

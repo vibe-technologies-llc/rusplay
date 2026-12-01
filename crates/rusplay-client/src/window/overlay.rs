@@ -10,7 +10,7 @@ pub const MAX_OVERLAY_COLUMNS: usize = 96;
 
 const CELL_WIDTH: usize = GLYPH_WIDTH + 1;
 const CELL_HEIGHT: usize = GLYPH_HEIGHT + 1;
-const PADDING: usize = 2;
+pub(crate) const PADDING: usize = 2;
 const MARGIN: usize = 4;
 const REFERENCE_HEIGHT: u32 = 540;
 const INK: u8 = 255;
@@ -162,6 +162,21 @@ fn upload(
     scale: u32,
 ) -> Option<Uploaded> {
     let mask = rasterize(text, scale)?;
+
+    Some(Uploaded {
+        text: text.clone(),
+        scale,
+        view: upload_mask(device, queue, &mask, "rusplay-overlay")?,
+        size: [mask.width, mask.height],
+    })
+}
+
+pub(crate) fn upload_mask(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mask: &Mask,
+    label: &str,
+) -> Option<wgpu::TextureView> {
     let limit = device.limits().max_texture_dimension_2d;
 
     if mask.width > limit || mask.height > limit {
@@ -169,7 +184,7 @@ fn upload(
     }
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rusplay-overlay"),
+        label: Some(label),
         size: wgpu::Extent3d {
             width: mask.width,
             height: mask.height,
@@ -194,12 +209,7 @@ fn upload(
         texture.size(),
     );
 
-    Some(Uploaded {
-        text: text.clone(),
-        scale,
-        view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
-        size: [mask.width, mask.height],
-    })
+    Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))
 }
 
 #[cfg(test)]

@@ -144,6 +144,7 @@ pub struct CaptureOptions {
     pub auto_delay: Duration,
     pub escape_hold: Option<Duration>,
     pub escape_tap: Duration,
+    pub escape_hold_indicator_delay: Duration,
 }
 
 impl From<&InputConfig> for CaptureOptions {
@@ -162,6 +163,9 @@ impl From<&InputConfig> for CaptureOptions {
             escape_hold: (config.escape_hold_ms != 0)
                 .then(|| Duration::from_millis(u64::from(config.escape_hold_ms))),
             escape_tap: Duration::from_millis(u64::from(config.escape_tap_ms)),
+            escape_hold_indicator_delay: Duration::from_millis(u64::from(
+                config.escape_hold_indicator_delay_ms,
+            )),
         }
     }
 }
@@ -193,6 +197,19 @@ pub enum ActivePointer {
 struct PendingSwitch {
     target: ActivePointer,
     since: Instant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoldEffect {
+    ExitFullscreen,
+    ReleaseInput,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EscapeHold {
+    pub since: Instant,
+    pub hold: Duration,
+    pub effect: HoldEffect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -384,6 +401,25 @@ impl CaptureCore {
         self.escape = EscapeState::Spent;
         self.run(Hotkey::Client(ClientAction::ExitFullscreen));
         self.release(out)
+    }
+
+    pub fn escape_hold(&self, now: Instant) -> Option<EscapeHold> {
+        let hold = self.options.escape_hold?;
+        let since = self.escape_since.filter(|_| self.counts_escape_hold())?;
+
+        let shown =
+            now.saturating_duration_since(since) >= self.options.escape_hold_indicator_delay;
+        let effect = if self.engaged {
+            HoldEffect::ReleaseInput
+        } else {
+            HoldEffect::ExitFullscreen
+        };
+
+        shown.then_some(EscapeHold {
+            since,
+            hold,
+            effect,
+        })
     }
 
     fn counts_escape_hold(&self) -> bool {
@@ -813,6 +849,7 @@ mod tests {
             auto_delay: Duration::from_millis(100),
             escape_hold: Some(Duration::from_millis(1000)),
             escape_tap: Duration::from_millis(50),
+            escape_hold_indicator_delay: Duration::from_millis(250),
         }
     }
 
@@ -1314,6 +1351,7 @@ mod tests {
                 auto_delay: Duration::from_millis(250),
                 escape_hold: Some(Duration::from_secs(1)),
                 escape_tap: Duration::from_millis(50),
+                escape_hold_indicator_delay: Duration::from_millis(250),
             }
         );
     }
@@ -1904,5 +1942,145 @@ mod tests {
         assert_eq!(default.escape_hold, Some(Duration::from_secs(1)));
         assert_eq!(default.escape_tap, Duration::from_millis(50));
         assert_eq!(off.escape_hold, None);
+        assert_eq!(
+            default.escape_hold_indicator_delay,
+            Duration::from_millis(250)
+        );
+    }
+
+    #[test]
+    fn the_hold_indicator_shows_only_once_the_delay_has_passed() {
+        let mut core = engaged(options());
+        let mut out = Vec::new();
+        let start = Instant::now();
+
+        core.key(KEY_ESC, true, &mut out);
+
+        let before_tick = core.escape_hold(start + Duration::from_millis(500));
+
+        core.hold_escape(start, &mut out);
+
+        let early = core.escape_hold(start + Duration::from_millis(249));
+        let shown = core.escape_hold(start + Duration::from_millis(250));
+
+        assert_eq!(before_tick, None);
+        assert_eq!(early, None);
+        assert_eq!(
+            shown,
+            Some(EscapeHold {
+                since: start,
+                hold: Duration::from_secs(1),
+                effect: HoldEffect::ReleaseInput,
+            })
+        );
+    }
+
+    #[test]
+    fn a_tapped_escape_never_shows_the_hold_indicator() {
+        let mut core = engaged(options());
+        let mut out = Vec::new();
+        let start = Instant::now();
+
+        core.key(KEY_ESC, true, &mut out);
+        core.hold_escape(start, &mut out);
+
+        let while_down = core.escape_hold(start + Duration::from_millis(100));
+
+        core.key(KEY_ESC, false, &mut out);
+        core.hold_escape(start + Duration::from_millis(100), &mut out);
+
+        let after_release = core.escape_hold(start + Duration::from_millis(400));
+
+        assert_eq!(while_down, None);
+        assert_eq!(after_release, None);
+        assert_eq!(out, vec![key(KEY_ESC, true)]);
+    }
+
+    #[test]
+    fn the_hold_indicator_is_gone_once_the_hold_is_spent() {
+        let mut core = engaged(options());
+        let mut out = Vec::new();
+        let start = Instant::now();
+
+        core.key(KEY_ESC, true, &mut out);
+        core.hold_escape(start, &mut out);
+
+        let counting = core.escape_hold(start + Duration::from_millis(900));
+
+        core.hold_escape(start + Duration::from_millis(1000), &mut out);
+
+        let spent = core.escape_hold(start + Duration::from_millis(1000));
+        let later = core.escape_hold(start + Duration::from_secs(5));
+
+        assert!(counting.is_some());
+        assert_eq!(spent, None);
+        assert_eq!(later, None);
+    }
+
+    #[test]
+    fn another_key_flushing_the_withheld_escape_hides_the_hold_indicator() {
+        let mut core = engaged(options());
+        let mut out = Vec::new();
+        let start = Instant::now();
+
+        core.key(KEY_ESC, true, &mut out);
+        core.hold_escape(start, &mut out);
+
+        let counting = core.escape_hold(start + Duration::from_millis(300));
+
+        core.key(KEY_A, true, &mut out);
+
+        let flushed = core.escape_hold(start + Duration::from_millis(300));
+
+        core.hold_escape(start + Duration::from_millis(400), &mut out);
+
+        let after_tick = core.escape_hold(start + Duration::from_millis(800));
+
+        assert!(counting.is_some());
+        assert_eq!(flushed, None);
+        assert_eq!(after_tick, None);
+    }
+
+    #[test]
+    fn releasing_escape_hides_the_hold_indicator() {
+        let mut core = engaged(options());
+        let mut out = Vec::new();
+        let start = Instant::now();
+
+        core.key(KEY_ESC, true, &mut out);
+        core.hold_escape(start, &mut out);
+
+        let counting = core.escape_hold(start + Duration::from_millis(600));
+
+        core.key(KEY_ESC, false, &mut out);
+
+        let released = core.escape_hold(start + Duration::from_millis(600));
+
+        assert!(counting.is_some());
+        assert_eq!(released, None);
+    }
+
+    #[test]
+    fn a_hold_while_released_only_leaves_fullscreen_and_a_disabled_hold_shows_nothing() {
+        let mut out = Vec::new();
+        let start = Instant::now();
+        let mut released = CaptureCore::new(options());
+        let mut off = engaged(CaptureOptions {
+            escape_hold: None,
+            ..options()
+        });
+
+        released.key(KEY_ESC, true, &mut out);
+        released.hold_escape(start, &mut out);
+        off.key(KEY_ESC, true, &mut out);
+        off.hold_escape(start, &mut out);
+
+        let effect = released
+            .escape_hold(start + Duration::from_millis(500))
+            .map(|hold| hold.effect);
+        let disabled = off.escape_hold(start + Duration::from_millis(500));
+
+        assert_eq!(effect, Some(HoldEffect::ExitFullscreen));
+        assert_eq!(disabled, None);
     }
 }

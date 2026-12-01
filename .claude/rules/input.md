@@ -339,6 +339,17 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   (which calls `CaptureCore::advance`, the pending auto switch and the hold together, so the tests
   drive the same step) that sees Esc down and restarted by every Esc press or release, so the core stays clock free; a
   hold fires once per press, and an Esc already down when input engaged (suppressed) never counts.
+- The hold shows its countdown only once it is clearly a hold: `CaptureCore::escape_hold(now)` is
+  pure and returns `EscapeHold { since, hold, effect }` only while the hold is counting (the same
+  test `hold_escape` uses, with the timer already started by a tick) and `now - since` has reached
+  `input.escape_hold_indicator_delay_ms` (default 250, validated below `escape_hold_ms`), so a
+  normal Esc tap to the host never shows it. It is `None` before the delay, after a release, once
+  the hold is spent and once another key or button has flushed the withheld Esc. `HoldEffect` is
+  what completion does as far as the core knows: `ReleaseInput` while engaged (it also queues
+  `ExitFullscreen`), `ExitFullscreen` while released. The core does not know whether the window
+  is fullscreen; the app picks the label from that (`ui.md`). `WaylandCapture::escape_hold` (and
+  `StreamWindow::escape_hold`) evaluate it against the shared core at `Instant::now()`, like
+  `is_engaged`, so the 10 ms capture tick that starts the timer is all the publishing needed.
 - Touch (`input.touch`): `CaptureCore::touch_down/motion/up/cancel` take the compositor's touch
   ids and hand out the lowest free slot below `MAX_TOUCHES`, so the wire only ever sees small
   slots. A touch never engages (unlike a click): a touch that goes down while released, outside the

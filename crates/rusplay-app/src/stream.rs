@@ -18,8 +18,8 @@ use gpui::{
 use parking_lot::{Condvar, Mutex};
 use rusplay_client::{
     ActivePointer, BackendKind, ClientAction, ClientDisplay, ClientError, ClientStream,
-    ClipboardState, Credentials, FocusClipboardHandle, LogicalArea, OverlayText, PeerRecord,
-    StreamWindow, WindowLayout, announced_display,
+    ClipboardState, Credentials, EscapeHold, FocusClipboardHandle, HoldEffect, HoldIndicator,
+    HoldLabel, LogicalArea, OverlayText, PeerRecord, StreamWindow, WindowLayout, announced_display,
 };
 use rusplay_config::{
     Config, FrameRateChoice, InputConfig, PointerMode, ReleaseChord, UNDETECTED_FRAME_RATE,
@@ -521,6 +521,7 @@ impl StreamView {
         }
 
         self.follow_fullscreen(window.is_fullscreen(), Instant::now());
+        self.sync_hold_indicator(window.is_fullscreen());
 
         let generation = self
             .live
@@ -585,6 +586,12 @@ impl StreamView {
         }
 
         true
+    }
+
+    fn sync_hold_indicator(&self, fullscreen: bool) {
+        if let Some(window) = &self.live.borrow().window {
+            window.set_hold_indicator(hold_indicator(window.escape_hold(), fullscreen));
+        }
     }
 
     fn finish(&mut self, cx: &mut Context<Self>) {
@@ -815,6 +822,21 @@ fn fullscreen_hint(input: &InputConfig) -> Vec<String> {
     lines
 }
 
+fn hold_indicator(hold: Option<EscapeHold>, fullscreen: bool) -> Option<HoldIndicator> {
+    let hold = hold?;
+    let label = match (fullscreen, hold.effect) {
+        (true, _) => HoldLabel::ExitFullscreen,
+        (false, HoldEffect::ReleaseInput) => HoldLabel::ReleaseInput,
+        (false, HoldEffect::ExitFullscreen) => return None,
+    };
+
+    Some(HoldIndicator {
+        since: hold.since,
+        hold: hold.hold,
+        label,
+    })
+}
+
 fn pointer_label(mode: PointerMode, active: ActivePointer) -> String {
     let active = match active {
         ActivePointer::Absolute => "absolute",
@@ -994,6 +1016,40 @@ mod tests {
         assert!(toggles_fullscreen(ClientAction::ToggleFullscreen, false));
         assert!(!toggles_fullscreen(ClientAction::ToggleStats, true));
         assert!(!toggles_fullscreen(ClientAction::Disconnect, true));
+    }
+
+    #[test]
+    fn the_hold_indicator_names_what_the_hold_will_do_and_hides_when_it_does_nothing() {
+        let since = Instant::now();
+        let hold = |effect| EscapeHold {
+            since,
+            hold: Duration::from_secs(1),
+            effect,
+        };
+        let label = |hold, fullscreen| {
+            hold_indicator(Some(hold), fullscreen).map(|indicator| indicator.label)
+        };
+
+        let shown = hold_indicator(Some(hold(HoldEffect::ReleaseInput)), true);
+
+        assert_eq!(
+            shown,
+            Some(HoldIndicator {
+                since,
+                hold: Duration::from_secs(1),
+                label: HoldLabel::ExitFullscreen,
+            })
+        );
+        assert_eq!(
+            label(hold(HoldEffect::ExitFullscreen), true),
+            Some(HoldLabel::ExitFullscreen)
+        );
+        assert_eq!(
+            label(hold(HoldEffect::ReleaseInput), false),
+            Some(HoldLabel::ReleaseInput)
+        );
+        assert_eq!(label(hold(HoldEffect::ExitFullscreen), false), None);
+        assert_eq!(hold_indicator(None, true), None);
     }
 
     #[test]

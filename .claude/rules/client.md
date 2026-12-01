@@ -492,6 +492,22 @@ paths:
   encoded and dithered with everything else. `None`, blank text or a mask past
   `max_texture_dimension_2d` draws nothing. The overlay is stored in `Pending` like the layout,
   so setting it wakes the window thread and a static picture redraws with the retained frame.
+- Hold indicator (`window/indicator.rs`): `StreamWindow::set_hold_indicator(Option<HoldIndicator
+  { since, hold, label }>)` shows the Esc hold countdown (`input.md`); `HoldLabel` is
+  `ExitFullscreen` or `ReleaseInput`, drawn as `HOLD ESC TO EXIT FULLSCREEN` / `HOLD ESC TO
+  RELEASE INPUT`. It is the last layer of `compose.wgsl` (`with_indicator`, after the overlay): a
+  plate centred horizontally `16 * scale` pixels below the top of the picture (scale twice the
+  overlay's, `2 * max(1, height / 540)`), darkened like the overlay plate, holding the label in
+  the overlay font and a bar under it, the filled part in reference white and the track at 0.3
+  ink. The label is rasterized with the overlay's `rasterize` and uploaded as an `r8unorm` mask
+  (`overlay::upload_mask`) once per label and scale, and kept while the indicator is hidden. The
+  geometry (`placement_for`: plate, label and bar rectangles, a plate wider than the picture stays
+  centred and is clipped) and the fill (`fill_width`, `round(bar * progress)` with progress
+  `(now - since) / hold` clamped to 0..1) are pure and unit tested; the fill is computed on every
+  draw and goes to the shader as a uniform, so the bar animates with no texture upload. A
+  changed indicator wakes the window thread like the overlay; while one is set the thread also
+  wakes `redraw_interval` after each draw (the last presented `refresh`, 1/60 s without one, at
+  least 2 ms) and redraws the retained frame, and setting `None` redraws once and stops the timer.
 - Input: `capture_input(&ClientStream, &InputConfig)` attaches a `WaylandCapture` to the same
   `WaylandTarget` (the window's own surface) with `CaptureOptions::from(input)`, sending into
   `ClientStream::input()`, and sets its region from the current layout; every later `set_layout`
@@ -560,7 +576,9 @@ paths:
   compositor advertises `wp_commit_timing_manager_v1` and `wp_fifo_manager_v1`.
 - GPU tests (no compositor needed) compose into an offscreen texture: 1:1 copy, premultiplied
   blend inside the cursor rectangle only, clipping at the edge, the cursor layer's scaled size
-  and origin, the overlay's pixels inside its rectangle only and nothing drawn without one, and the encodings and dithering listed in `color.md`. The subsurface and swapchain paths need a running compositor and are only checked
+  and origin, the overlay's pixels inside its rectangle only and nothing drawn without one, the same
+  for the hold indicator's plate, label ink, bar fill and track (and its label uploaded once per
+  label), and the encodings and dithering listed in `color.md`. The subsurface and swapchain paths need a running compositor and are only checked
   by running the app.
 
 ## Host book
@@ -591,4 +609,4 @@ paths:
   staging file and rename), then forgets store records no host references. A failed write leaves
   the in-memory list as it was.
 
-Composition caches up to sixteen bind groups by picture, cursor and overlay texture views; uniform uploads occur only when their bytes change.
+Composition caches up to sixteen bind groups by picture, cursor, overlay and hold indicator label texture views; uniform uploads occur only when their bytes change, which while the hold indicator animates is every draw (its fill is a uniform).

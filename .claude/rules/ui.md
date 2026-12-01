@@ -174,7 +174,14 @@ paths:
   `input.fullscreen_hint_ms` (default 3000, 0 turns it off), above any statistics lines, listing
   each way out that is turned on (`fullscreen_hint`: hold Esc, the fullscreen hotkey, the release
   chord); `Screen` in `stream.rs` tracks the window state and the hint's deadline from the 50 ms
-  poll. A fullscreen switch changes no focus: engagement lives in the
+  poll. The same poll shows the Esc hold countdown (`sync_hold_indicator`): it hands
+  `hold_indicator(StreamWindow::escape_hold(), fullscreen)` to `StreamWindow::set_hold_indicator`
+  (which ignores an unchanged value), labelled `ExitFullscreen` while the window is fullscreen,
+  `ReleaseInput` while windowed and engaged, and nothing for a hold that would do nothing (windowed
+  and released); the indicator goes away on the first poll after Esc is released, the hold
+  completes or another key flushes the withheld Esc, because `escape_hold` is `None` then, and
+  when input is released while windowed, because the hold then does nothing. It appears only after
+  `input.escape_hold_indicator_delay_ms`, so an Esc tapped for the game never shows it. A fullscreen switch changes no focus: engagement lives in the
   capture's `CaptureCore`, the pointer lock and shortcuts inhibitor are bound to the surface, and
   the layout follows through the canvas prepaint's `set_region`. Engagement is dropped only if the
   compositor itself moves keyboard focus off the surface (`wl_keyboard.leave`, an inhibitor

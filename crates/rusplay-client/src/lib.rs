@@ -41,7 +41,7 @@ pub use rusplay_clipboard::{
 pub use rusplay_clipboard::{DataControl, DataControlOptions};
 pub use rusplay_core::{StatsPhase, StatsSchedule, unix_millis_now};
 #[cfg(feature = "window")]
-pub use rusplay_input::capture::{ActivePointer, ClientAction};
+pub use rusplay_input::capture::{ActivePointer, ClientAction, EscapeHold, HoldEffect};
 pub use rusplay_net::{
     DiscoveredHost, DiscoveryBrowser, DiscoveryOptions, MAX_PEER_NAME_BYTES, PeerRecord,
     PeerSecret, Pin,
@@ -54,8 +54,8 @@ pub use rusplay_scale::{ColorVolume, OutputLight};
 
 #[cfg(feature = "window")]
 pub use crate::window::{
-    LogicalArea, OverlayText, PresentationFlags, PresentationStats, StreamWindow, WaylandTarget,
-    WindowLayout, WindowSink,
+    HoldIndicator, HoldLabel, LogicalArea, OverlayText, PresentationFlags, PresentationStats,
+    StreamWindow, WaylandTarget, WindowLayout, WindowSink,
 };
 pub use crate::{
     announce::announced_display,

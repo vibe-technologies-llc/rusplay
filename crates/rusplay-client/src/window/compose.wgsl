@@ -17,6 +17,13 @@ struct Params {
     bayer_bits: u32,
     overlay_origin: vec2<i32>,
     overlay_size: vec2<i32>,
+    indicator_plate_origin: vec2<i32>,
+    indicator_plate_size: vec2<i32>,
+    indicator_label_origin: vec2<i32>,
+    indicator_label_size: vec2<i32>,
+    indicator_bar_origin: vec2<i32>,
+    indicator_bar_size: vec2<i32>,
+    indicator_fill: i32,
 }
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -24,6 +31,7 @@ struct Params {
 @group(0) @binding(2) var<uniform> params: Params;
 @group(0) @binding(3) var noise: texture_2d<f32>;
 @group(0) @binding(4) var overlay: texture_2d<f32>;
+@group(0) @binding(5) var indicator_label: texture_2d<f32>;
 
 const TRANSFER_LINEAR: u32 = 0u;
 const TRANSFER_SRGB: u32 = 1u;
@@ -34,6 +42,7 @@ const TRANSFER_HLG: u32 = 5u;
 const TRANSFER_EXTENDED_LINEAR: u32 = 6u;
 
 const OVERLAY_PLATE: f32 = 0.55;
+const INDICATOR_TRACK: f32 = 0.3;
 
 const DITHER_ORDERED: u32 = 1u;
 const DITHER_BLUE_NOISE: u32 = 2u;
@@ -166,9 +175,34 @@ fn with_overlay(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
     return mix(below * (1.0 - OVERLAY_PLATE), vec3<f32>(1.0), ink);
 }
 
+fn within(local: vec2<i32>, size: vec2<i32>) -> bool {
+    return all(local >= vec2<i32>(0)) && all(local < size);
+}
+
+fn with_indicator(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
+    if !within(pixel - params.indicator_plate_origin, params.indicator_plate_size) {
+        return below;
+    }
+
+    let dimmed = below * (1.0 - OVERLAY_PLATE);
+    let label = pixel - params.indicator_label_origin;
+    if within(label, params.indicator_label_size) {
+        let ink = clamp(textureLoad(indicator_label, label, 0).r, 0.0, 1.0);
+        return mix(dimmed, vec3<f32>(1.0), ink);
+    }
+
+    let bar = pixel - params.indicator_bar_origin;
+    if within(bar, params.indicator_bar_size) {
+        let ink = select(INDICATOR_TRACK, 1.0, bar.x < params.indicator_fill);
+        return mix(dimmed, vec3<f32>(1.0), ink);
+    }
+
+    return dimmed;
+}
+
 fn composed(pixel: vec2<i32>) -> vec3<f32> {
     let below = textureLoad(picture, pixel, 0).rgb;
-    return with_overlay(pixel, with_cursor(pixel, below));
+    return with_indicator(pixel, with_overlay(pixel, with_cursor(pixel, below)));
 }
 
 @vertex

@@ -9,7 +9,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
@@ -25,7 +25,7 @@ use wayland_client::{
 
 use crate::{
     InputError, InputEvent,
-    capture::{ActivePointer, CaptureCore, CaptureOptions, ClientAction, StreamRegion},
+    capture::{ActivePointer, CaptureCore, CaptureOptions, ClientAction, EscapeHold, StreamRegion},
     wayland::handlers::{Command, State},
 };
 
@@ -132,6 +132,10 @@ impl WaylandCapture {
 
     pub fn take_actions(&self) -> Vec<ClientAction> {
         self.core.lock().take_actions()
+    }
+
+    pub fn escape_hold(&self) -> Option<EscapeHold> {
+        self.core.lock().escape_hold(Instant::now())
     }
 
     pub fn engage(&self) {

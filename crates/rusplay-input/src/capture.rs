@@ -8,8 +8,8 @@ mod slots;
 pub use self::{
     coalesce::EventCoalescer,
     core::{
-        ActivePointer, Advance, CaptureCore, CaptureOptions, ClientAction, Hotkeys, StreamRegion,
-        Transition,
+        ActivePointer, Advance, CaptureCore, CaptureOptions, ClientAction, EscapeHold, HoldEffect,
+        Hotkeys, StreamRegion, Transition,
     },
     pad::{FaceLayout, PadCaps, PadTranslator, RawAxis, RawEvent},
     sensor::{MotionCaps, MotionTranslator, SiblingTranslator, TouchpadRange, TouchpadTranslator},

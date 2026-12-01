@@ -91,8 +91,10 @@ fn render_view(
             &gpu.queue,
             encoder,
             picture,
-            cursor.as_ref().map(|(view, placement)| (view, *placement)),
-            None,
+            Layers {
+                cursor: cursor.as_ref().map(|(view, placement)| (view, *placement)),
+                ..Layers::default()
+            },
             &target_view,
             format,
         );
@@ -512,4 +514,127 @@ fn an_identity_chain_reproduces_the_source_codes() {
             "{expected}: {found:?}"
         );
     }
+}
+
+const INDICATOR_WIDTH: u32 = 32;
+const INDICATOR_HEIGHT: u32 = 24;
+const GREY_CODE: u8 = 64;
+const PLATE_CODE: u8 = 29;
+const TRACK_CODE: u8 = 97;
+const INK_CODE: u8 = 255;
+
+fn indicator_placement() -> IndicatorPlacement {
+    IndicatorPlacement {
+        plate: Placement {
+            origin: [4, 2],
+            size: [16, 12],
+        },
+        label: Placement {
+            origin: [4, 2],
+            size: [16, 8],
+        },
+        bar: Placement {
+            origin: [6, 10],
+            size: [12, 2],
+        },
+        fill: 6,
+    }
+}
+
+fn composed_indicator(gpu: &Gpu, indicator: Option<IndicatorPlacement>) -> Vec<u8> {
+    let picture = testing::upload(
+        gpu,
+        INDICATOR_WIDTH,
+        INDICATOR_HEIGHT,
+        &flat(INDICATOR_WIDTH, INDICATOR_HEIGHT, [0.25, 0.25, 0.25, 1.0]),
+    )
+    .create_view(&wgpu::TextureViewDescriptor::default());
+    let label_texels: Vec<[f32; 4]> = (0..16 * 8)
+        .map(|index| {
+            let ink = if index % 16 == 0 { 1.0 } else { 0.0 };
+            [ink, 0.0, 0.0, 1.0]
+        })
+        .collect();
+    let label = testing::upload(gpu, 16, 8, &label_texels)
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let output = testing::texture(
+        gpu,
+        INDICATOR_WIDTH,
+        INDICATOR_HEIGHT,
+        EIGHT_BIT,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
+    let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut composer = Composer::new(&gpu.device, &gpu.queue, &linear_encoding());
+
+    testing::submit(gpu, |encoder| {
+        composer.encode(
+            &gpu.device,
+            &gpu.queue,
+            encoder,
+            &picture,
+            Layers {
+                indicator: indicator.map(|placement| (&label, placement)),
+                ..Layers::default()
+            },
+            &output_view,
+            EIGHT_BIT,
+        );
+    });
+
+    testing::read_bytes(gpu, &output)
+}
+
+fn red_at(bytes: &[u8], x: u32, y: u32) -> u8 {
+    bytes[((y * INDICATOR_WIDTH + x) * 4) as usize]
+}
+
+#[test]
+fn the_hold_indicator_is_drawn_inside_its_plate_only() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+
+    let bytes = composed_indicator(&gpu, Some(indicator_placement()));
+
+    let expected = [
+        ((4, 2), INK_CODE),
+        ((4, 9), INK_CODE),
+        ((5, 2), PLATE_CODE),
+        ((19, 9), PLATE_CODE),
+        ((6, 10), INK_CODE),
+        ((11, 11), INK_CODE),
+        ((12, 10), TRACK_CODE),
+        ((17, 11), TRACK_CODE),
+        ((5, 10), PLATE_CODE),
+        ((18, 10), PLATE_CODE),
+        ((4, 13), PLATE_CODE),
+        ((19, 13), PLATE_CODE),
+        ((3, 2), GREY_CODE),
+        ((20, 2), GREY_CODE),
+        ((4, 1), GREY_CODE),
+        ((4, 14), GREY_CODE),
+        ((31, 23), GREY_CODE),
+    ];
+
+    for ((x, y), code) in expected {
+        let found = red_at(&bytes, x, y);
+
+        assert!(found.abs_diff(code) <= 1, "({x}, {y}): {found} != {code}");
+    }
+}
+
+#[test]
+fn nothing_is_drawn_without_a_hold_indicator() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+
+    let bytes = composed_indicator(&gpu, None);
+
+    assert!(
+        bytes
+            .chunks(4)
+            .all(|texel| texel[..3].iter().all(|code| code.abs_diff(GREY_CODE) <= 1))
+    );
 }
