@@ -39,7 +39,7 @@ use pipewire::{
 };
 use rusplay_capture::{
     CaptureSource, DRM_FORMAT_MOD_LINEAR, DrmFourcc, FrameBuffer, PipeWireCapture, PortalSession,
-    Received, RestoreTokenStore, StreamOptions,
+    Received, RestoreTokenStore, Signal, StreamOptions, StreamTarget,
 };
 use rusplay_config::Config;
 use rusplay_core::{ColorPrimaries, Resolution, TransferFunction};
@@ -101,6 +101,43 @@ fn local_source_delivers_shared_memory_frames() {
 
     assert_eq!(stride, SOURCE_STRIDE);
     assert!(data.iter().all(|byte| *byte == SOURCE_FILL));
+}
+
+#[test]
+#[ignore = "needs a running PipeWire daemon"]
+fn two_sources_stream_on_one_connection_and_wake_one_signal() {
+    let first = TestSource::spawn(SourceMemory::Shared);
+    let second = TestSource::spawn(SourceMemory::Shared);
+    let config = Config::default();
+    let options = StreamOptions::new(&config.capture, &config.video);
+
+    let targets = [first.node_id, second.node_id].map(|node_id| StreamTarget {
+        node_id,
+        options: options.clone(),
+    });
+    let signal = Signal::default();
+
+    let mut captures =
+        PipeWireCapture::connect_streams(pipewire_socket(), targets.to_vec(), || {}).unwrap();
+
+    for capture in &captures {
+        capture.signal_frames(signal.clone());
+    }
+
+    let woken = signal.wait(FRAME_WAIT);
+    let frames: Vec<_> = captures
+        .iter_mut()
+        .map(|capture| capture.next_frame_timeout(FRAME_WAIT).unwrap().unwrap())
+        .collect();
+
+    drop(captures.pop());
+
+    let still_streaming = captures[0].next_frame_timeout(FRAME_WAIT).unwrap();
+
+    assert!(woken);
+    assert_eq!(frames.len(), 2);
+    assert!(frames.iter().all(|frame| frame.resolution == SOURCE_SIZE));
+    assert!(still_streaming.is_some());
 }
 
 #[test]

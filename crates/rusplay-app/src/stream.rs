@@ -19,8 +19,9 @@ use gpui::{
 use parking_lot::{Condvar, Mutex};
 use rusplay_client::{
     ActivePointer, BackendKind, ClientAction, ClientDisplay, ClientError, ClientStream,
-    ClipboardState, Credentials, EscapeHold, FocusClipboardHandle, HoldEffect, HoldIndicator,
-    HoldLabel, LogicalArea, OverlayText, PeerRecord, StreamWindow, WindowLayout, announced_display,
+    ClipboardState, Credentials, DisplaySelection, EscapeHold, FocusClipboardHandle, HoldEffect,
+    HoldIndicator, HoldLabel, HostDisplays, LogicalArea, OverlayText, PeerRecord, StreamWindow,
+    WindowLayout, announced_display,
 };
 use rusplay_config::{
     Config, FrameRateChoice, InputConfig, PointerMode, ReleaseChord, UNDETECTED_FRAME_RATE,
@@ -40,7 +41,7 @@ use crate::{
     theme,
     units::{bitrate_input_text, parse_bitrate_kbps},
     widgets::{
-        controls::{ButtonStyle, Tone, button, button_toggled, status_dot},
+        controls::{ButtonStyle, Tone, button, button_toggled, segment, segmented, status_dot},
         text_field::{TextField, TextFieldEvent},
     },
 };
@@ -166,6 +167,7 @@ pub struct StreamView {
     decoder: VideoDecoderConfig,
     engaged: bool,
     pointer: Option<(PointerMode, ActivePointer)>,
+    displays: Option<HostDisplays>,
     clipboard_slot: FocusSlot,
     clipboard: Option<FocusClipboardHandle>,
     show_stats: bool,
@@ -262,6 +264,7 @@ impl StreamView {
             decoder,
             engaged: false,
             pointer: None,
+            displays: None,
             clipboard_slot,
             clipboard: None,
             show_stats: true,
@@ -461,6 +464,18 @@ impl StreamView {
         }
     }
 
+    fn select_display(&mut self, selection: DisplaySelection) {
+        if let Some(stream) = &self.live.borrow().stream {
+            stream.select_display(selection);
+        }
+    }
+
+    fn next_display(&mut self) {
+        if let Some(list) = self.displays {
+            self.select_display(list.active().next(list.displays().len()));
+        }
+    }
+
     fn toggle_quality(&mut self, cx: &mut Context<Self>) {
         if let Some(stream) = &self.live.borrow().stream {
             stream.set_quality_metrics(!stream.quality_metrics());
@@ -476,7 +491,7 @@ impl StreamView {
 
     fn sync_overlay(&self) {
         let hint = if self.screen.shows_hint() {
-            fullscreen_hint(&self.input)
+            fullscreen_hint(&self.input, display_count(self.displays))
         } else {
             Vec::new()
         };
@@ -505,6 +520,7 @@ impl StreamView {
             ClientAction::ToggleFullscreen | ClientAction::ExitFullscreen => {}
             ClientAction::ToggleStats => self.toggle_stats(cx),
             ClientAction::Disconnect => self.disconnect(cx),
+            ClientAction::NextDisplay => self.next_display(),
         }
     }
 
@@ -730,6 +746,19 @@ impl StreamView {
 
         if pointer != self.pointer {
             self.pointer = pointer;
+            cx.notify();
+        }
+
+        let displays = self
+            .live
+            .borrow()
+            .stream
+            .as_ref()
+            .and_then(ClientStream::displays);
+
+        if displays != self.displays {
+            self.displays = displays;
+            self.sync_overlay();
             cx.notify();
         }
 
@@ -1016,7 +1045,31 @@ fn escape_hint(input: &InputConfig) -> &'static str {
     }
 }
 
-fn fullscreen_hint(input: &InputConfig) -> Vec<String> {
+fn display_count(displays: Option<HostDisplays>) -> usize {
+    displays.map_or(1, |list| list.displays().len())
+}
+
+fn display_segments(displays: Option<HostDisplays>) -> Vec<(DisplaySelection, String, bool)> {
+    let Some(list) = displays.filter(|list| list.displays().len() > 1) else {
+        return Vec::new();
+    };
+    let active = list.active();
+
+    (0..list.displays().len())
+        .filter_map(|index| u8::try_from(index).ok().map(DisplaySelection::One))
+        .chain([DisplaySelection::All])
+        .map(|selection| {
+            let label = match selection {
+                DisplaySelection::One(index) => (u16::from(index) + 1).to_string(),
+                DisplaySelection::All => "All".to_owned(),
+            };
+
+            (selection, label, selection == active)
+        })
+        .collect()
+}
+
+fn fullscreen_hint(input: &InputConfig, displays: usize) -> Vec<String> {
     let mut lines = Vec::new();
 
     if input.escape_hold_ms != 0 {
@@ -1027,6 +1080,13 @@ fn fullscreen_hint(input: &InputConfig) -> Vec<String> {
             "{}+{:?} TOGGLES FULLSCREEN",
             chord_label(input.hotkey_chord),
             input.hotkey_fullscreen
+        ));
+    }
+    if input.hotkeys && displays > 1 {
+        lines.push(format!(
+            "{}+{:?} NEXT DISPLAY",
+            chord_label(input.hotkey_chord),
+            input.hotkey_next_display
         ));
     }
     lines.push(format!(
@@ -1080,7 +1140,42 @@ impl Focusable for StreamView {
 }
 
 impl StreamView {
+    fn render_display_picker(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let segments = display_segments(self.displays);
+
+        if segments.is_empty() {
+            return None;
+        }
+
+        let buttons =
+            segments
+                .into_iter()
+                .enumerate()
+                .map(|(position, (selection, label, selected))| {
+                    segment(("display", position), label, selected)
+                        .on_click(cx.listener(move |this, _, _, _| this.select_display(selection)))
+                });
+
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .px_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme::text_faint())
+                        .child("Display"),
+                )
+                .child(segmented(buttons)),
+        )
+    }
+
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let picker = self.render_display_picker(cx);
+
         div()
             .flex()
             .flex_none()
@@ -1145,6 +1240,7 @@ impl StreamView {
                         button_toggled("stats", "Details", self.show_stats)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_stats(cx))),
                     )
+                    .children(picker)
                     .child(
                         button("stream-settings", "Settings", ButtonStyle::Quiet, true)
                             .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
@@ -1219,7 +1315,7 @@ const fn toggles_fullscreen(action: ClientAction, fullscreen: bool) -> bool {
     match action {
         ClientAction::ToggleFullscreen => true,
         ClientAction::ExitFullscreen => fullscreen,
-        ClientAction::ToggleStats | ClientAction::Disconnect => false,
+        ClientAction::ToggleStats | ClientAction::Disconnect | ClientAction::NextDisplay => false,
     }
 }
 
@@ -1235,6 +1331,7 @@ mod tests {
         assert!(toggles_fullscreen(ClientAction::ToggleFullscreen, false));
         assert!(!toggles_fullscreen(ClientAction::ToggleStats, true));
         assert!(!toggles_fullscreen(ClientAction::Disconnect, true));
+        assert!(!toggles_fullscreen(ClientAction::NextDisplay, true));
     }
 
     #[test]
@@ -1351,14 +1448,23 @@ mod tests {
         };
 
         assert_eq!(
-            fullscreen_hint(&on),
+            fullscreen_hint(&on, 1),
             [
                 "HOLD ESC TO EXIT FULLSCREEN",
                 "Ctrl+Alt+F TOGGLES FULLSCREEN",
                 "Ctrl+Alt+Shift RELEASES INPUT"
             ]
         );
-        assert_eq!(fullscreen_hint(&bare), ["Ctrl+Alt+Shift RELEASES INPUT"]);
+        assert_eq!(
+            fullscreen_hint(&on, 2),
+            [
+                "HOLD ESC TO EXIT FULLSCREEN",
+                "Ctrl+Alt+F TOGGLES FULLSCREEN",
+                "Ctrl+Alt+N NEXT DISPLAY",
+                "Ctrl+Alt+Shift RELEASES INPUT"
+            ]
+        );
+        assert_eq!(fullscreen_hint(&bare, 2), ["Ctrl+Alt+Shift RELEASES INPUT"]);
         assert_eq!(escape_hint(&on), " or hold Esc");
         assert_eq!(escape_hint(&bare), "");
     }
@@ -1379,6 +1485,46 @@ mod tests {
         assert!(!expired.shows_hint());
         assert_eq!(left, Screen::Windowed);
         assert!(!silent.shows_hint() && !already.shows_hint());
+    }
+
+    fn host_displays(count: usize, active: DisplaySelection) -> HostDisplays {
+        let display = rusplay_client::HostDisplay {
+            resolution: Resolution::new(1920, 1080),
+            position: None,
+        };
+
+        HostDisplays::new(&vec![display; count], active).unwrap()
+    }
+
+    #[test]
+    fn the_display_picker_offers_each_display_then_all_and_marks_the_active_one() {
+        let two = display_segments(Some(host_displays(2, DisplaySelection::One(1))));
+        let all = display_segments(Some(host_displays(3, DisplaySelection::All)));
+
+        assert_eq!(
+            two,
+            [
+                (DisplaySelection::One(0), "1".to_owned(), false),
+                (DisplaySelection::One(1), "2".to_owned(), true),
+                (DisplaySelection::All, "All".to_owned(), false),
+            ]
+        );
+        assert_eq!(all.len(), 4);
+        assert!(all.last().unwrap().2);
+        assert_eq!(
+            display_count(Some(host_displays(3, DisplaySelection::All))),
+            3
+        );
+    }
+
+    #[test]
+    fn the_display_picker_is_hidden_for_a_single_display_or_an_unknown_list() {
+        assert_eq!(
+            display_segments(Some(host_displays(1, DisplaySelection::One(0)))),
+            []
+        );
+        assert_eq!(display_segments(None), []);
+        assert_eq!(display_count(None), 1);
     }
 
     #[test]

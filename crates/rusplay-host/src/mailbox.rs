@@ -135,6 +135,22 @@ impl<T> Mailbox<T> {
         Ok(replaced)
     }
 
+    pub(crate) fn put_forcing_keyframe(&self, frame: T) -> Result<Option<T>, Closed> {
+        let mut state = self.state.lock();
+
+        if state.closed {
+            return Err(Closed);
+        }
+
+        let replaced = state.frame.replace(frame);
+
+        state.keyframe_forced = true;
+        drop(state);
+        self.changed.notify_one();
+
+        Ok(replaced)
+    }
+
     pub(crate) fn request_keyframe(&self, frame: u32) {
         let mut state = self.state.lock();
 

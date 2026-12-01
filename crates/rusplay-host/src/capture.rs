@@ -4,17 +4,25 @@ use std::{
 };
 
 use rusplay_capture::Frame;
-use rusplay_core::FrameRate;
+use rusplay_core::{FrameRate, Resolution};
+use rusplay_protocol::DisplaySelection;
 
-use crate::{CaptureFeed, HostError, shared::Shared};
+use crate::{
+    CaptureFeed, FrameSource, HostError,
+    displays::{DisplaySet, active, lay_out},
+    picture::{Composite, Picture},
+    shared::Shared,
+    source::LatestFrames,
+};
 
 const CAPTURE_POLL: Duration = Duration::from_millis(20);
+const UNSIGNALLED_POLL: Duration = Duration::from_millis(2);
 const ARRIVAL_HISTORY: usize = 8;
 const SUCCESSOR_GRACE_SHARE: u32 = 8;
 
 #[derive(Debug)]
 pub(crate) struct Captured {
-    pub frame: Frame,
+    pub picture: Picture,
     pub captured_micros: u64,
 }
 
@@ -23,7 +31,11 @@ pub(crate) fn run(
     shared: &Arc<Shared>,
     frame_rate: FrameRate,
 ) -> Result<(), HostError> {
-    let result = capture(feed, shared, frame_rate);
+    let result = if feed.displays().is_multiple() {
+        capture_displays(feed, shared, frame_rate)
+    } else {
+        capture(feed, shared, frame_rate)
+    };
 
     shared.stop();
 
@@ -31,12 +43,16 @@ pub(crate) fn run(
 }
 
 fn capture(feed: &CaptureFeed, shared: &Shared, frame_rate: FrameRate) -> Result<(), HostError> {
-    let mut source = feed.source();
+    let mut sources = feed.sources();
+
+    let Some(source) = sources.first_mut() else {
+        return Ok(());
+    };
     let mut cadence = Cadence::default();
 
-    if let Some(frame) = feed.take_retained() {
+    if let Some(picture) = feed.take_retained() {
         cadence.admit(Instant::now(), frame_rate.frame_interval());
-        offer(feed, shared, frame);
+        offer(feed, shared, picture);
     }
 
     let mut pending = None;
@@ -52,7 +68,7 @@ fn capture(feed: &CaptureFeed, shared: &Shared, frame_rate: FrameRate) -> Result
             shared.counters.frames_captured.increment();
 
             let captured = Captured {
-                frame,
+                picture: Picture::single(frame),
                 captured_micros: shared.clock.micros(),
             };
 
@@ -66,7 +82,7 @@ fn capture(feed: &CaptureFeed, shared: &Shared, frame_rate: FrameRate) -> Result
         if pending.is_some() && cadence.admit(Instant::now(), interval) {
             let captured = pending.take().unwrap();
 
-            feed.observe(&captured.frame);
+            feed.observe(&captured.picture);
             if let Ok(Some(_)) = shared.mailbox.put(captured) {
                 shared.counters.frames_superseded.increment();
             }
@@ -76,15 +92,204 @@ fn capture(feed: &CaptureFeed, shared: &Shared, frame_rate: FrameRate) -> Result
     Ok(())
 }
 
-fn offer(feed: &CaptureFeed, shared: &Shared, frame: Frame) {
-    feed.observe(&frame);
+fn offer(feed: &CaptureFeed, shared: &Shared, picture: Picture) {
+    feed.observe(&picture);
 
     let captured = Captured {
-        frame,
+        picture,
         captured_micros: shared.clock.micros(),
     };
     if let Ok(Some(_)) = shared.mailbox.put(captured) {
         shared.counters.frames_superseded.increment();
+    }
+}
+
+fn capture_displays(
+    feed: &CaptureFeed,
+    shared: &Shared,
+    frame_rate: FrameRate,
+) -> Result<(), HostError> {
+    let mut sources = feed.sources();
+    let mut latest = feed.take_latest();
+
+    latest.resize(sources.len(), None);
+
+    let mut stage = DisplayCapture {
+        feed,
+        shared,
+        latest,
+        selection: feed.displays().selection(),
+        keyframe_owed: false,
+        cadence: Cadence::default(),
+        pending: None,
+    };
+
+    let result = stage.serve(&mut sources, frame_rate);
+
+    feed.keep_latest(stage.latest);
+
+    result
+}
+
+struct DisplayCapture<'a> {
+    feed: &'a CaptureFeed,
+    shared: &'a Shared,
+    latest: LatestFrames,
+    selection: DisplaySelection,
+    keyframe_owed: bool,
+    cadence: Cadence,
+    pending: Option<Captured>,
+}
+
+impl DisplayCapture<'_> {
+    fn serve(
+        &mut self,
+        sources: &mut [Box<dyn FrameSource>],
+        frame_rate: FrameRate,
+    ) -> Result<(), HostError> {
+        let retained = self.feed.take_retained();
+
+        if let Some(picture) = self.picture().or(retained) {
+            self.cadence
+                .admit(Instant::now(), frame_rate.frame_interval());
+            offer(self.feed, self.shared, picture);
+        }
+
+        while !self.shared.stopped() {
+            self.follow_selection();
+
+            let wait = if self.pending.is_some() {
+                self.cadence.wait(Instant::now()).min(CAPTURE_POLL)
+            } else {
+                CAPTURE_POLL
+            };
+
+            if self.poll(sources, wait)? {
+                self.shared.counters.frames_captured.increment();
+                self.cadence.arrive(Instant::now());
+                if let Some(picture) = self.picture() {
+                    self.hold(picture);
+                }
+            }
+
+            let interval = self.shared.frame_rate(frame_rate).frame_interval();
+            if self.pending.is_some() && self.cadence.admit(Instant::now(), interval) {
+                self.release();
+            }
+        }
+
+        Ok(())
+    }
+
+    fn displays(&self) -> &DisplaySet {
+        self.feed.displays()
+    }
+
+    fn follow_selection(&mut self) {
+        let selection = self.displays().selection();
+
+        if selection == self.selection {
+            return;
+        }
+
+        self.selection = selection;
+        self.keyframe_owed = true;
+        match self.picture() {
+            Some(picture) => self.hold(picture),
+            None => self.pending = None,
+        }
+    }
+
+    fn hold(&mut self, picture: Picture) {
+        let captured = Captured {
+            picture,
+            captured_micros: self.shared.clock.micros(),
+        };
+
+        if self.pending.replace(captured).is_some() {
+            self.shared.counters.frames_superseded.increment();
+        }
+    }
+
+    fn release(&mut self) {
+        let Some(captured) = self.pending.take() else {
+            return;
+        };
+
+        self.feed.observe(&captured.picture);
+
+        let put = if std::mem::take(&mut self.keyframe_owed) {
+            self.shared.mailbox.put_forcing_keyframe(captured)
+        } else {
+            self.shared.mailbox.put(captured)
+        };
+        if let Ok(Some(_)) = put {
+            self.shared.counters.frames_superseded.increment();
+        }
+    }
+
+    fn poll(
+        &mut self,
+        sources: &mut [Box<dyn FrameSource>],
+        wait: Duration,
+    ) -> Result<bool, HostError> {
+        let indices = active(self.selection, sources.len());
+        let signalled = self.feed.signalled();
+        let mut arrived = false;
+
+        if signalled {
+            self.displays().signal().wait(wait);
+        }
+
+        for (position, index) in indices.into_iter().enumerate() {
+            let timeout = if signalled || position > 0 {
+                Duration::ZERO
+            } else {
+                wait.min(UNSIGNALLED_POLL)
+            };
+            let Some(source) = sources.get_mut(index) else {
+                continue;
+            };
+
+            if let Some(frame) = source.next_frame(timeout)? {
+                self.store(index, frame);
+                arrived = true;
+            }
+        }
+
+        Ok(arrived)
+    }
+
+    fn store(&mut self, index: usize, frame: Frame) {
+        self.displays().observe(index, frame.resolution);
+        if let Some(slot) = self.latest.get_mut(index) {
+            *slot = Some(Arc::new(frame));
+        }
+    }
+
+    fn picture(&self) -> Option<Picture> {
+        picture_for(self.selection, &self.latest, self.displays())
+    }
+}
+
+fn picture_for(
+    selection: DisplaySelection,
+    latest: &[Option<Arc<Frame>>],
+    displays: &DisplaySet,
+) -> Option<Picture> {
+    match selection {
+        DisplaySelection::One(index) => latest
+            .get(usize::from(index))
+            .cloned()
+            .flatten()
+            .map(Picture::Single),
+        DisplaySelection::All => {
+            let frames = latest.iter().cloned().collect::<Option<Vec<_>>>()?;
+            let natives: Vec<Resolution> = frames.iter().map(|frame| frame.resolution).collect();
+            let layout = lay_out(&displays.placements(&natives));
+
+            Some(Picture::Composite(Composite::new(frames, &layout)))
+        }
     }
 }
 

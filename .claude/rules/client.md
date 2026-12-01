@@ -373,6 +373,16 @@ paths:
   `ClientStats` gains `input_packets_sent`, `input_events_sent`, `rumble_commands`,
   `rumble_failures`, `feedback_commands`, `feedback_dropped`, `feedback_failures` and `gamepad_failures`.
 - `ClientStats` copies the output's `underruns`, `trims` and `overflows` after every packet.
+- Host displays (`host_displays.rs`): the receive stage keeps the newest `DisplayList` in a
+  `DisplayLink` shared with the `ClientStream` (`ClientStream::displays`, `None` until a list
+  arrives, which a host capturing one display never sends). `ClientStream::select_display` stores
+  the newest wish there; once the handshake is done the receive stage sends it as `SelectDisplay`,
+  one request in flight at a time (`DisplaySelector`): a newer wish waits for the ack, an
+  undeliverable one is sent again unless a newer wish replaced it, and a full control window
+  leaves it for the next pass. The selection the host applied is the list's `active`, which the
+  host resends after every change, so nothing on the client assumes the switch happened. The
+  stream that follows a switch needs nothing new: a new size arrives as a `StreamFormat` and a
+  keyframe like any capture resize.
 - Encode quality (`quality.rs`): `video.quality_metrics` (default off) is the initial wish and
   `ClientStream::set_quality_metrics` changes it for the session (`quality_metrics` reads it).
   The wish lives in `Counters::quality` (`QualityLink`); the receive stage sends

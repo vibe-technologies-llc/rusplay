@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusplay_capture::{Frame, OutputRequest};
+use rusplay_capture::OutputRequest;
 use rusplay_core::{CodecFormat, EncodedFrame, FormatSet, FrameRate, Resolution, Timestamp};
 
 use crate::{
@@ -16,6 +16,7 @@ use crate::{
     mailbox::{Delivery, RecoveryRequest, Waited},
     negotiate::NegotiatedFormat,
     outbox::ControlOutbox,
+    picture::Picture,
     pipeline::{
         OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline,
     },
@@ -298,12 +299,7 @@ impl EncodeStage {
                 self.force_keyframe = true;
             }
             if let Some(frame) = keyframe_for {
-                counters.keyframe_requests.increment();
-                if self.keyframe_follows(frame) {
-                    counters.keyframe_requests_ignored.increment();
-                } else {
-                    self.force_keyframe = true;
-                }
+                self.request_keyframe(frame, counters);
             }
             if let Some(frame) = acknowledged {
                 self.acknowledge(pipeline, frame, counters);
@@ -321,7 +317,10 @@ impl EncodeStage {
 
             let frame = match self.held.take() {
                 Some(captured) => {
-                    match self.hold.judge(captured.frame.resolution, Instant::now()) {
+                    match self
+                        .hold
+                        .judge(captured.picture.resolution(), Instant::now())
+                    {
                         Held::Encode => Some(captured),
                         Held::Wait => {
                             self.held = Some(captured);
@@ -334,16 +333,16 @@ impl EncodeStage {
 
             let (encoded, captured_micros) = match frame {
                 Some(Captured {
-                    frame,
+                    picture,
                     captured_micros,
                 }) => {
                     drop(links.feed.take_retained());
                     plan_sample(pipeline, sampler, links);
 
-                    let encoded = self.encode_trying_size(pipeline, &frame, links)?;
+                    let encoded = self.encode_trying_size(pipeline, &picture, links)?;
 
-                    self.last_input = Some((frame.timestamp, Instant::now()));
-                    links.feed.retain(frame);
+                    self.last_input = Some((picture.timestamp(), Instant::now()));
+                    links.feed.retain(picture);
                     (encoded, captured_micros)
                 }
                 None if self.force_keyframe || self.recovering.is_some() => {
@@ -381,6 +380,15 @@ impl EncodeStage {
         }
     }
 
+    fn request_keyframe(&mut self, frame: u32, counters: &Counters) {
+        counters.keyframe_requests.increment();
+        if self.keyframe_follows(frame) {
+            counters.keyframe_requests_ignored.increment();
+        } else {
+            self.force_keyframe = true;
+        }
+    }
+
     fn resize(&mut self, pipeline: &mut dyn VideoPipeline, size: StreamSize, links: &EncodeLinks) {
         if !pipeline.resize(size) {
             return;
@@ -394,8 +402,8 @@ impl EncodeStage {
         }
         self.force_keyframe = true;
         if self.held.is_none() {
-            self.held = links.feed.take_retained().map(|frame| Captured {
-                frame,
+            self.held = links.feed.take_retained().map(|picture| Captured {
+                picture,
                 captured_micros: links.shared.clock.micros(),
             });
         }
@@ -404,11 +412,11 @@ impl EncodeStage {
     fn encode_trying_size(
         &mut self,
         pipeline: &mut dyn VideoPipeline,
-        frame: &Frame,
+        picture: &Picture,
         links: &EncodeLinks,
     ) -> Result<Option<EncodedFrame>, HostError> {
         let counters = &links.shared.counters;
-        let encoded = pipeline.encode(frame, self.force_keyframe);
+        let encoded = encode_picture(pipeline, picture, self.force_keyframe);
 
         record_notices(pipeline.take_notices(), counters);
 
@@ -429,7 +437,7 @@ impl EncodeStage {
         }
         self.force_keyframe = true;
 
-        let encoded = pipeline.encode(frame, true);
+        let encoded = encode_picture(pipeline, picture, true);
 
         record_notices(pipeline.take_notices(), counters);
         encoded
@@ -562,6 +570,17 @@ fn plan_sample(
     }
 }
 
+fn encode_picture(
+    pipeline: &mut dyn VideoPipeline,
+    picture: &Picture,
+    keyframe: bool,
+) -> Result<Option<EncodedFrame>, HostError> {
+    match picture {
+        Picture::Single(frame) => pipeline.encode(frame, keyframe),
+        Picture::Composite(composite) => pipeline.encode_composite(composite, keyframe),
+    }
+}
+
 fn follows(refresh: Option<u32>, frame: u32) -> bool {
     refresh.is_some_and(|refresh| refresh.wrapping_sub(frame).cast_signed() > 0)
 }
@@ -588,7 +607,7 @@ mod tests {
 
     fn captured(resolution: Resolution) -> Captured {
         Captured {
-            frame: Frame {
+            picture: Picture::single(Frame {
                 resolution,
                 format: DrmFourcc::from_code(*b"XR24"),
                 color: ColorSpace::default(),
@@ -597,7 +616,7 @@ mod tests {
                     data: vec![0; 4].into(),
                     stride: 4,
                 },
-            },
+            }),
             captured_micros: 0,
         }
     }

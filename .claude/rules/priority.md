@@ -29,7 +29,8 @@ paths:
   rav1d's pool from decode).
 - `rusplay-capture` and `rusplay-input` sit below `rusplay-priority` in the dependency
   direction, so their threads are tuned by a thread-start hook the composing crate fills:
-  `PipeWireCapture::connect_with_thread_start` / `from_portal_with_thread_start` and
+  `PipeWireCapture::connect_with_thread_start` / `from_portal_with_thread_start` /
+  `connect_streams` / `from_portal_streams` and
   `WaylandCapture::attach_with_thread_start` take an `FnOnce() + Send` that runs first on the
   new thread (`spawn_worker`, `spawn_capture`, each unit tested for the order and the thread).
 - A thread that outlives a session cannot add to that session's counter when it starts. On the

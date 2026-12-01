@@ -19,8 +19,8 @@ use rusplay_net::{
 };
 use rusplay_priority::ThreadTuning;
 use rusplay_protocol::{
-    ClientDisplay, ClipboardChunk, ControlMessage, FecHeader, PacketHeader, PeerId,
-    ProtocolVersion, StreamKind,
+    ClientDisplay, ClipboardChunk, ControlMessage, DisplaySelection, FecHeader, HostDisplays,
+    PacketHeader, PeerId, ProtocolVersion, StreamKind,
 };
 
 use crate::{
@@ -142,6 +142,7 @@ pub(crate) struct ControlStage {
     streaming: bool,
     unanswered_hello: Option<FormatSet>,
     ceiling_owed: bool,
+    displays_sent: Option<HostDisplays>,
     display: Option<ClientDisplay>,
     resize: ResizeGate,
     probe: Option<ProbeSender>,
@@ -176,6 +177,7 @@ impl ControlStage {
             streaming: false,
             unanswered_hello: None,
             ceiling_owed: false,
+            displays_sent: None,
             display: None,
             resize,
             probe: None,
@@ -241,6 +243,7 @@ impl ControlStage {
             self.answer_hello(now)?;
             self.report_probes(now)?;
             self.announce_ceiling(now)?;
+            self.announce_displays(now)?;
             self.apply_resize(now);
             self.keep_alive(now)?;
             self.service_clipboard(now);
@@ -385,6 +388,7 @@ impl ControlStage {
         self.ceiling_owed = false;
         self.probe = None;
         self.reports_owed.clear();
+        self.displays_sent = None;
         self.started = now;
         self.last_heard = now;
     }
@@ -567,6 +571,9 @@ impl ControlStage {
                         now,
                     )?;
                 }
+                ControlEvent::Received(ControlMessage::SelectDisplay(selection)) => {
+                    self.select_display(selection);
+                }
                 ControlEvent::Undeliverable { message, .. } => self.undeliverable(message)?,
                 ControlEvent::Received(
                     ControlMessage::Keepalive
@@ -580,7 +587,6 @@ impl ControlStage {
                     | ControlMessage::QualityReport(_)
                     | ControlMessage::QualityUnavailable { .. }
                     | ControlMessage::DisplayList(_)
-                    | ControlMessage::SelectDisplay(_)
                     | ControlMessage::ResolutionRejected { .. }
                     | ControlMessage::LinkTestSent { .. },
                 )
@@ -604,6 +610,9 @@ impl ControlStage {
             ControlMessage::BitrateCeiling { .. } => self.ceiling_owed = true,
             ControlMessage::LinkTestSent { step, datagrams } if self.probe.is_some() => {
                 self.reports_owed.push_back(ProbeReport { step, datagrams });
+            }
+            ControlMessage::DisplayList(list) if self.displays_sent == Some(list) => {
+                self.displays_sent = None;
             }
             _ => {}
         }
@@ -838,6 +847,37 @@ impl ControlStage {
 
         if self.send(ceiling, now)? {
             self.ceiling_owed = false;
+        }
+        Ok(())
+    }
+
+    fn select_display(&mut self, selection: DisplaySelection) {
+        let counters = &self.links.shared.counters;
+
+        match self.links.source.displays().select(selection) {
+            Ok(true) => counters.display_switches.increment(),
+            Ok(false) => {}
+            Err(_) => {
+                counters.display_selections_refused.increment();
+                self.displays_sent = None;
+            }
+        }
+    }
+
+    fn announce_displays(&mut self, now: Instant) -> Result<(), HostError> {
+        if !self.streaming {
+            return Ok(());
+        }
+
+        let Some(list) = self.links.source.displays().list() else {
+            return Ok(());
+        };
+
+        if self.displays_sent == Some(list) {
+            return Ok(());
+        }
+        if self.send(ControlMessage::DisplayList(list), now)? {
+            self.displays_sent = Some(list);
         }
         Ok(())
     }

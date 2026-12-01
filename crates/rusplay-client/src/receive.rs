@@ -27,6 +27,7 @@ use crate::{
     audio::EncodedAudio,
     bitrate::{BitrateSettings, BitrateSteering},
     clock::ClockSync,
+    host_displays::{DisplayLink, DisplaySelector},
     live::{LiveLink, ResolutionRequester},
     quality::QualityRequester,
     resize::DisplayAnnouncer,
@@ -242,6 +243,7 @@ pub(crate) struct Links {
     pub handshake: Sender<()>,
     pub display: ClientDisplay,
     pub display_updates: DisplayUpdates,
+    pub displays: Arc<DisplayLink>,
     pub display_debounce: Duration,
     pub live: Arc<LiveLink>,
     pub stop: Arc<AtomicBool>,
@@ -267,6 +269,7 @@ pub(crate) struct ReceiveStage {
     announcer: DisplayAnnouncer,
     resolution: ResolutionRequester,
     quality: QualityRequester,
+    selector: DisplaySelector,
     clock_sync: ClockSync,
     last_heard: Instant,
 }
@@ -316,6 +319,7 @@ impl ReceiveStage {
             announcer,
             resolution: ResolutionRequester::default(),
             quality: QualityRequester::default(),
+            selector: DisplaySelector::default(),
             clock_sync: ClockSync::new(network.clock_sync_interval_ms, now),
             last_heard: now,
         }
@@ -400,6 +404,7 @@ impl ReceiveStage {
             self.announce_display(now)?;
             self.request_resolution(now)?;
             self.request_quality(now)?;
+            self.select_display(now)?;
             self.service_clipboard(now);
 
             self.control.flush(&self.transport, self.host)?;
@@ -711,12 +716,14 @@ impl ReceiveStage {
                     self.announcer.undeliverable(id, now);
                     self.resolution.undeliverable(id);
                     self.quality.undeliverable(id);
+                    self.selector.undeliverable(id, &self.links.displays);
                 }
                 ControlEvent::Acked { id } => {
                     self.announcer.acked(id);
                     self.resolution.acked(id);
                     self.quality.acked(id);
                     self.steering.acked(id);
+                    self.selector.acked(id);
                 }
                 ControlEvent::Received(ControlMessage::Clipboard(chunk)) => {
                     self.receive_clipboard(&chunk);
@@ -726,6 +733,9 @@ impl ReceiveStage {
                 }
                 ControlEvent::Received(ControlMessage::QualityUnavailable { reason }) => {
                     self.links.counters.quality.unavailable(reason);
+                }
+                ControlEvent::Received(ControlMessage::DisplayList(list)) => {
+                    self.links.displays.listed(list);
                 }
                 ControlEvent::Received(
                     ControlMessage::Keepalive
@@ -737,7 +747,6 @@ impl ReceiveStage {
                     | ControlMessage::RequestRecovery { .. }
                     | ControlMessage::Display(_)
                     | ControlMessage::QualityRequest { .. }
-                    | ControlMessage::DisplayList(_)
                     | ControlMessage::SelectDisplay(_)
                     | ControlMessage::RequestResolution(_)
                     | ControlMessage::LinkTestStep { .. }
@@ -915,6 +924,30 @@ impl ReceiveStage {
                 Ok(())
             }
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn select_display(&mut self, now: Instant) -> Result<(), ClientError> {
+        if !self.handshake_done {
+            return Ok(());
+        }
+
+        let Some(selection) = self.selector.ready(&self.links.displays) else {
+            return Ok(());
+        };
+        match self
+            .control
+            .send(ControlMessage::SelectDisplay(selection), now)
+        {
+            Ok(id) => {
+                self.selector.sent(selection, id);
+                Ok(())
+            }
+            Err(NetError::ControlWindowFull { .. }) => {
+                DisplaySelector::unsent(&self.links.displays, selection);
+                Ok(())
+            }
             Err(error) => Err(error.into()),
         }
     }
@@ -1117,6 +1150,7 @@ mod tests {
         decode: Receiver<DecodeInput>,
         feedback: Sender<Feedback>,
         live: Arc<LiveLink>,
+        displays: Arc<DisplayLink>,
     }
 
     impl Rig {
@@ -1169,6 +1203,7 @@ mod tests {
             let counters = Arc::new(Counters::default());
             let stop = Arc::new(AtomicBool::new(false));
             let format = Arc::new(Mutex::new(None));
+            let displays = Arc::new(DisplayLink::default());
 
             let links = Links {
                 decode_queue,
@@ -1182,6 +1217,7 @@ mod tests {
                 display: crate::announce::default_display(&rusplay_config::Config::default())
                     .unwrap(),
                 display_updates: Arc::new(Mutex::new(None)),
+                displays: Arc::clone(&displays),
                 display_debounce: Duration::ZERO,
                 live: Arc::clone(&live),
                 stop: Arc::clone(&stop),
@@ -1212,6 +1248,7 @@ mod tests {
                 decode,
                 feedback: feedback_sender,
                 live,
+                displays,
             }
         }
 
@@ -2477,6 +2514,56 @@ mod tests {
         assert!(reported);
         assert_eq!(stats.quality_report, Some(report));
         assert!(stats.quality_age.is_some());
+
+        rig.finish().unwrap();
+    }
+
+    #[test]
+    fn the_host_display_list_is_kept_and_a_selection_follows_the_hello() {
+        let rig = Rig::start(None);
+        let display = rusplay_protocol::HostDisplay {
+            resolution: Resolution::new(1920, 1080),
+            position: Some((0, 0)),
+        };
+        let list = rusplay_protocol::HostDisplays::new(
+            &[display, display],
+            rusplay_protocol::DisplaySelection::One(0),
+        )
+        .unwrap();
+        let hello = ControlMessage::Hello {
+            version: ProtocolVersion::CURRENT,
+            formats: FormatSet::ALL,
+        };
+
+        rig.displays
+            .request(rusplay_protocol::DisplaySelection::All);
+        rig.send(&[
+            ControlPacket::Message {
+                id: 0,
+                message: hello,
+            }
+            .to_datagram()
+            .unwrap(),
+            ControlPacket::Message {
+                id: 1,
+                message: ControlMessage::DisplayList(list),
+            }
+            .to_datagram()
+            .unwrap(),
+        ]);
+
+        let selection = next_message_matching(&rig, |message| {
+            matches!(message, ControlMessage::SelectDisplay(_))
+        });
+        let kept = rig.wait_until(|rig| rig.displays.list() == Some(list));
+
+        assert_eq!(
+            selection,
+            Some(ControlMessage::SelectDisplay(
+                rusplay_protocol::DisplaySelection::All
+            ))
+        );
+        assert!(kept);
 
         rig.finish().unwrap();
     }

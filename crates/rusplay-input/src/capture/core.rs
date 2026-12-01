@@ -58,6 +58,7 @@ pub struct Hotkeys {
     pub stats: u32,
     pub disconnect: u32,
     pub pointer_mode: u32,
+    pub next_display: u32,
 }
 
 impl From<&InputConfig> for Hotkeys {
@@ -68,6 +69,7 @@ impl From<&InputConfig> for Hotkeys {
             stats: keycode(config.hotkey_stats),
             disconnect: keycode(config.hotkey_disconnect),
             pointer_mode: keycode(config.hotkey_pointer_mode),
+            next_display: keycode(config.hotkey_next_display),
         }
     }
 }
@@ -78,6 +80,7 @@ pub enum ClientAction {
     ExitFullscreen,
     ToggleStats,
     Disconnect,
+    NextDisplay,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -782,6 +785,7 @@ impl CaptureCore {
             key if key == hotkeys.stats => Some(Hotkey::Client(ClientAction::ToggleStats)),
             key if key == hotkeys.disconnect => Some(Hotkey::Client(ClientAction::Disconnect)),
             key if key == hotkeys.pointer_mode => Some(Hotkey::CyclePointerMode),
+            key if key == hotkeys.next_display => Some(Hotkey::Client(ClientAction::NextDisplay)),
             _ => None,
         }
     }
@@ -833,6 +837,7 @@ mod tests {
     const KEY_D: u32 = 32;
     const KEY_F: u32 = 33;
     const KEY_P: u32 = 25;
+    const KEY_N: u32 = 49;
     const BTN_LEFT: u32 = 0x110;
 
     fn options() -> CaptureOptions {
@@ -1374,6 +1379,7 @@ mod tests {
         assert_eq!(hotkeys.stats, KEY_S);
         assert_eq!(hotkeys.disconnect, KEY_D);
         assert_eq!(hotkeys.pointer_mode, KEY_P);
+        assert_eq!(hotkeys.next_display, KEY_N);
         assert_eq!(keycode(HotkeyKey::F11), 87);
         assert_eq!(keycode(HotkeyKey::A), KEY_A);
     }
@@ -1403,6 +1409,7 @@ mod tests {
         core.key(KEY_F, false, &mut out);
         core.key(KEY_S, true, &mut out);
         core.key(KEY_D, true, &mut out);
+        core.key(KEY_N, true, &mut out);
 
         assert_eq!(out, Vec::new());
         assert_eq!(
@@ -1411,6 +1418,7 @@ mod tests {
                 ClientAction::ToggleFullscreen,
                 ClientAction::ToggleStats,
                 ClientAction::Disconnect,
+                ClientAction::NextDisplay,
             ]
         );
         assert_eq!(core.take_actions(), Vec::new());

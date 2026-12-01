@@ -66,8 +66,10 @@ mod shared {
         gamepad::VirtualGamepads,
         libei::{
             AbsoluteTarget, LibeiInjector, LibeiOptions, PortalInputOptions, RemoteDesktopSession,
+            TargetHandle,
         },
     };
+    use rusplay_protocol::DisplaySelection;
 
     use super::PortalHost;
     use crate::{
@@ -110,11 +112,12 @@ mod shared {
 
     pub(super) fn open(config: &Config, gpu: &Gpu) -> Result<PortalHost, HostError> {
         let capture = open_capture_session(config)?;
-        let target = capture
+        let mapping_ids: Vec<Option<String>> = capture
             .streams
-            .first()
-            .and_then(|stream| stream.mapping_id.clone())
-            .map_or(AbsoluteTarget::Bounds, AbsoluteTarget::Mapping);
+            .iter()
+            .map(|stream| stream.mapping_id.clone())
+            .collect();
+        let target = TargetHandle::new(target_for(DisplaySelection::One(0), &mapping_ids));
         let opened = match open_input(config) {
             Ok(opened) => Some(opened),
             Err(error) if error.denies_input_permission() => None,
@@ -136,13 +139,15 @@ mod shared {
             Some(eis) => {
                 let input_config = config.input;
                 let session = Arc::clone(&opened.session);
+                let followed = target.clone();
                 match InputFeed::spawn(&config.network, move || {
                     let options = LibeiOptions {
-                        target,
+                        target: followed.current(),
                         ..LibeiOptions::default()
                     };
                     let mut injector = LibeiInjector::connect(eis, &input_config, options)?;
 
+                    injector.follow_target(followed);
                     injector.attach_session(session);
                     match injector.wait_ready(READY_TIMEOUT) {
                         Ok(()) | Err(InputError::DevicesNotResumed) => {}
@@ -163,14 +168,39 @@ mod shared {
         };
 
         let input_unavailable = requested && input.is_none();
+        let feed = feed_from_session(capture, config, gpu)?;
+
+        feed.displays()
+            .follow(move |selection| target.set(target_for(selection, &mapping_ids)));
 
         Ok(PortalHost {
-            feed: feed_from_session(capture, config, gpu)?,
+            feed,
             input,
             clipboard: opened.clipboard,
             input_unavailable,
             keepalive: Some(Box::new(opened.session)),
         })
+    }
+
+    pub(super) fn target_for(
+        selection: DisplaySelection,
+        mapping_ids: &[Option<String>],
+    ) -> AbsoluteTarget {
+        let target = match selection {
+            DisplaySelection::One(index) => mapping_ids
+                .get(usize::from(index))
+                .cloned()
+                .flatten()
+                .map(AbsoluteTarget::Mapping),
+            DisplaySelection::All => mapping_ids
+                .iter()
+                .cloned()
+                .collect::<Option<Vec<_>>>()
+                .filter(|ids| !ids.is_empty())
+                .map(AbsoluteTarget::Regions),
+        };
+
+        target.unwrap_or(AbsoluteTarget::Bounds)
     }
 
     fn open_input(config: &Config) -> Result<Opened, HostError> {
@@ -290,6 +320,35 @@ mod shared {
 #[cfg(test)]
 mod tests {
     use super::restore_hid_the_prompt;
+
+    #[cfg(all(feature = "pipewire", feature = "input"))]
+    #[test]
+    fn the_pointer_follows_the_selected_displays() {
+        use rusplay_input::libei::AbsoluteTarget;
+        use rusplay_protocol::DisplaySelection;
+
+        use super::shared::target_for;
+
+        let ids = [Some("left".to_owned()), Some("right".to_owned())];
+        let partial = [Some("left".to_owned()), None];
+
+        assert_eq!(
+            target_for(DisplaySelection::One(1), &ids),
+            AbsoluteTarget::Mapping("right".into())
+        );
+        assert_eq!(
+            target_for(DisplaySelection::All, &ids),
+            AbsoluteTarget::Regions(vec!["left".into(), "right".into()])
+        );
+        assert_eq!(
+            target_for(DisplaySelection::One(1), &partial),
+            AbsoluteTarget::Bounds
+        );
+        assert_eq!(
+            target_for(DisplaySelection::All, &partial),
+            AbsoluteTarget::Bounds
+        );
+    }
 
     #[test]
     fn a_restore_token_that_skipped_input_asks_again() {

@@ -122,6 +122,24 @@ impl StreamView {
             .on_click(cx.listener(move |this, _, _, cx| this.choose_resolution(resolution, cx)))
         });
         let host_limit = stats.and_then(|stats| stats.host_limit_kbps);
+        let displays = super::display_segments(self.displays);
+        let display_row =
+            (!displays.is_empty()).then(|| {
+                let buttons = displays.into_iter().enumerate().map(
+                    |(position, (selection, label, selected))| {
+                        segment(("details-display", position), label, selected).on_click(
+                            cx.listener(move |this, _, _, _| this.select_display(selection)),
+                        )
+                    },
+                );
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(control_label("Display"))
+                    .child(segmented(buttons))
+            });
 
         div()
             .flex()
@@ -138,6 +156,7 @@ impl StreamView {
                     .text_color(theme::text())
                     .child(CONTROLS_TITLE),
             )
+            .children(display_row)
             .child(control_label("Resolution"))
             .child(segmented(segments))
             .child(self.resolution_field.clone())

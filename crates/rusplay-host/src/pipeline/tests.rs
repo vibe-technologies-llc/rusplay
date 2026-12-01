@@ -148,7 +148,7 @@ fn ten_bit_code(value: f64) -> u32 {
 }
 
 fn luma_row(pipeline: &mut GpuPipeline, frame: &Frame) -> Vec<u32> {
-    let mut source = pipeline.upload(frame).unwrap().unwrap();
+    let mut source = pipeline.upload(0, frame).unwrap().unwrap();
 
     pipeline.convert(&mut source).unwrap();
     pipeline.read_back(frame.timestamp).unwrap();
@@ -170,6 +170,48 @@ fn luma_row(pipeline: &mut GpuPipeline, frame: &Frame) -> Vec<u32> {
             _ => unreachable!("samples are one or two bytes"),
         })
         .collect()
+}
+
+fn first_row(pipeline: &GpuPipeline) -> Vec<u32> {
+    let input = pipeline.input.as_ref().unwrap();
+    let FrameBuffer::Shm { data, .. } = &input.buffer else {
+        unreachable!("the encoder input is always shared memory");
+    };
+
+    data.iter()
+        .take(input.resolution.width as usize)
+        .map(|code| u32::from(*code))
+        .collect()
+}
+
+fn composite_row(
+    pipeline: &mut GpuPipeline,
+    frames: Vec<Frame>,
+    origins: Vec<(u32, u32)>,
+) -> Vec<u32> {
+    let canvas =
+        frames
+            .iter()
+            .zip(&origins)
+            .fold(Resolution::new(0, 0), |canvas, (frame, origin)| {
+                Resolution::new(
+                    canvas.width.max(origin.0 + frame.resolution.width),
+                    canvas.height.max(origin.1 + frame.resolution.height),
+                )
+            });
+    let layout = crate::displays::Layout { canvas, origins };
+    let composite = Composite::new(
+        frames.into_iter().map(std::sync::Arc::new).collect(),
+        &layout,
+    );
+
+    let mut source = pipeline.compose(&composite).unwrap().unwrap();
+
+    pipeline.convert(&mut source).unwrap();
+    pipeline.read_back(Timestamp::ZERO).unwrap();
+    pipeline.gpu.faults.check().unwrap();
+
+    first_row(pipeline)
 }
 
 fn assert_codes(row: &[u32], expected: u32, slack: u32, what: &str) {
@@ -689,4 +731,42 @@ fn a_conversion_the_handoff_refuses_falls_back_to_the_readback() {
         })
     ));
     assert_eq!(pipeline.take_notices().handoff_disabled, 1);
+}
+
+#[test]
+fn the_place_pass_lays_displays_side_by_side_on_one_canvas() {
+    let Some(mut pipeline) = pipeline(config(ColorSpace::default(), BitDepth::Eight)) else {
+        return;
+    };
+    let black = || frame(*b"XR24", srgb(), |_| xrgb8888(0, 0, 0));
+    let white = || frame(*b"XR24", srgb(), |_| xrgb8888(255, 255, 255));
+
+    let black_code = luma_row(&mut pipeline, &black())[0];
+    let white_code = luma_row(&mut pipeline, &white())[0];
+
+    let row = composite_row(&mut pipeline, vec![black(), white()], vec![(0, 0), (16, 0)]);
+    let swapped = composite_row(&mut pipeline, vec![black(), white()], vec![(16, 0), (0, 0)]);
+
+    assert_eq!(row.len(), 32);
+
+    assert_codes(&row[..16], black_code, 0, "left display");
+    assert_codes(&row[16..], white_code, 0, "right display");
+    assert_codes(&swapped[..16], white_code, 0, "white moved left");
+    assert_codes(&swapped[16..], black_code, 0, "black moved right");
+}
+
+#[test]
+fn the_canvas_outside_every_display_is_black() {
+    let Some(mut pipeline) = pipeline(config(ColorSpace::default(), BitDepth::Eight)) else {
+        return;
+    };
+    let white = || frame(*b"XR24", srgb(), |_| xrgb8888(255, 255, 255));
+    let black_code = luma_row(&mut pipeline, &frame(*b"XR24", srgb(), |_| 0xff00_0000))[0];
+
+    let white_code = luma_row(&mut pipeline, &white())[0];
+
+    let row = composite_row(&mut pipeline, vec![white(), white()], vec![(0, 0), (16, 4)]);
+
+    assert_codes(&row[..16], white_code, 0, "the upper display");
+    assert_codes(&row[16..], black_code, 0, "the gap above the lower display");
 }

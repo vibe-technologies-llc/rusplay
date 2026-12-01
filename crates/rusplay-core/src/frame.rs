@@ -51,8 +51,8 @@ pub struct Frame {
     pub buffer: FrameBuffer,
 }
 
-type Release = Box<dyn FnOnce() + Send>;
-type Recycle = Box<dyn FnOnce(Vec<u8>) + Send>;
+type Release = Box<dyn FnOnce() + Send + Sync>;
+type Recycle = Box<dyn FnOnce(Vec<u8>) + Send + Sync>;
 
 pub struct ShmBytes {
     bytes: Vec<u8>,
@@ -60,7 +60,7 @@ pub struct ShmBytes {
 }
 
 impl ShmBytes {
-    pub fn recycled(bytes: Vec<u8>, recycle: impl FnOnce(Vec<u8>) + Send + 'static) -> Self {
+    pub fn recycled(bytes: Vec<u8>, recycle: impl FnOnce(Vec<u8>) + Send + Sync + 'static) -> Self {
         Self {
             bytes,
             recycle: Some(Box::new(recycle)),
@@ -125,7 +125,7 @@ pub struct BufferLease {
 }
 
 impl BufferLease {
-    pub fn new(release: impl FnOnce() + Send + 'static) -> Self {
+    pub fn new(release: impl FnOnce() + Send + Sync + 'static) -> Self {
         Self {
             release: Some(Box::new(release)),
         }

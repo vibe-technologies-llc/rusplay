@@ -14,6 +14,7 @@ mod formats;
 #[cfg(test)]
 mod hardware;
 mod host_book;
+mod host_displays;
 mod input;
 mod link_test;
 mod live;
@@ -49,8 +50,8 @@ pub use rusplay_net::{
     PeerSecret, Pin,
 };
 pub use rusplay_protocol::{
-    ClientDisplay, CursorImage, HostId, QualityDecibels, QualityPlanes, QualityReport,
-    QualityUnavailableReason, StreamDescription,
+    ClientDisplay, CursorImage, DisplaySelection, HostDisplay, HostDisplays, HostId,
+    QualityDecibels, QualityPlanes, QualityReport, QualityUnavailableReason, StreamDescription,
 };
 pub use rusplay_scale::{ColorVolume, OutputLight};
 

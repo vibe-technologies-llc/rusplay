@@ -77,8 +77,14 @@ paths:
   is not fought. `LockSync` is pure and unit-tested.
 - Absolute motion maps onto the bounding box of the regions selected by `AbsoluteTarget`:
   `Bounds` takes every region of the device, `Mapping(id)` only those whose mapping id equals the
-  id the ScreenCast stream reported (`PortalStream::mapping_id`). The upper edge maps just inside
-  the region, because a point on the far edge lies outside it.
+  id the ScreenCast stream reported (`PortalStream::mapping_id`), `Regions(ids)` those whose id is
+  in the list (the union of several captured displays, which is what the host's composite of all
+  displays covers when every portal position is known); `Mapping` and `Regions` fall back to
+  `Bounds` when nothing matches. The upper edge maps just inside the region, because a point on the
+  far edge lies outside it. The target can change while the injector runs: `TargetHandle` (a
+  cloneable target and a generation counter, bumped only by a real change) is followed with
+  `LibeiInjector::follow_target`, and before each send the injector compares the generation and,
+  on a change, rebuilds every device's mapper from the regions it kept when the device was added.
 - Touch (`input.touch`, default on): the portal request adds `DeviceType::TOUCHSCREEN`
   (`PortalInputOptions::touch`, `StartedPortal::touch`) and the injector binds `Touch`. A touchscreen
   device gets the same `AbsoluteMapper` as an absolute pointer, selected by the same
@@ -118,8 +124,9 @@ sessions apart: the capture is a plain ScreenCast session whose screen chooser d
 `connect_to_eis`, whose restore token is stored beside the capture one as `input-restore-token`.
 A restore token from before the split (one file covering both) is just stale for the ScreenCast
 session, so the first start after an update shows the chooser and the input dialog once. The
-absolute pointer maps onto the capture stream's `mapping_id`, and onto the bounds of every region
-when no region carries that id (`AbsoluteMapper::new_or_bounds`).
+absolute pointer maps onto the `mapping_id` of the display the client is viewing, or onto every
+captured display's for the composite (the host sets the `TargetHandle`, `host.md`), and onto the
+bounds of every region when no region carries that id (`AbsoluteMapper::new_or_bounds`).
 
 Live tests need a Wayland session with the portal and a person to confirm its dialog, so they are
 `#[ignore]`d.
@@ -311,12 +318,14 @@ Live tests need a Wayland session with the portal and a person to confirm its di
 - Client hotkeys are a chord-plus-key layer in `CaptureCore::key`, active only while engaged and
   gated by `input.hotkeys` (default on). With every modifier of `input.hotkey_chord` down
   (`ctrl-alt` by default), the press of `input.hotkey_fullscreen`, `hotkey_stats`,
-  `hotkey_disconnect` or `hotkey_pointer_mode` (`f`, `s`, `d`, `p`) is consumed: it is not
+  `hotkey_disconnect`, `hotkey_pointer_mode` or `hotkey_next_display` (`f`, `s`, `d`, `p`, `n`) is
+  consumed: it is not
   forwarded, and its release is not either because it never entered `held_keys`. The chord's
   own modifiers were forwarded as they were pressed and are released with the user's fingers, so
   the host briefly sees Ctrl+Alt held with no key. The pointer key cycles the mode inside the core
-  (the wayland handler re-syncs the pointer lock after every key); the other three queue a
-  `ClientAction` (`ToggleFullscreen`, `ToggleStats`, `Disconnect`, at most eight pending) that the
+  (the wayland handler re-syncs the pointer lock after every key); the others queue a
+  `ClientAction` (`ToggleFullscreen`, `ToggleStats`, `Disconnect`, `NextDisplay`, at most eight
+  pending) that the
   owner drains with `WaylandCapture::take_actions` / `StreamWindow::take_actions`; the app does it
   in its 50 ms poll. `HotkeyKey` is a closed set of letters and F1 to F12, mapped to evdev codes in
   `core.rs`. The release chord is checked first, so `validate` rejects a hotkey chord holding every

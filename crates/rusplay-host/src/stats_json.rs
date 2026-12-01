@@ -38,6 +38,11 @@ pub fn host_stats_json_line(
         .number("virtual_resizes", stats.virtual_resizes)
         .number("resolution_requests", stats.resolution_requests)
         .number("resolution_rejections", stats.resolution_rejections)
+        .number("display_switches", stats.display_switches)
+        .number(
+            "display_selections_refused",
+            stats.display_selections_refused,
+        )
         .number("control_undeliverable", stats.control_undeliverable)
         .number("malformed_datagrams", stats.malformed_datagrams)
         .number("rejected_datagrams", stats.rejected_datagrams)

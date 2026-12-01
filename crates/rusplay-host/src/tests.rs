@@ -1,4 +1,5 @@
 mod clipboard;
+mod displays;
 mod input;
 mod link_test;
 mod media;
@@ -40,6 +41,7 @@ use tempfile::TempDir;
 use crate::{
     Admission, CaptureFeed, FrameSource, HostError, HostSession, HostStream, Stage,
     encode::PipelineFactory,
+    picture::Composite,
     pipeline::{OutputRef, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline},
     quality::{PictureSample, Sample, SampleKind},
 };
@@ -280,6 +282,20 @@ impl VideoPipeline for FakePipeline {
             keyframe || resized,
             frame.timestamp,
         )))
+    }
+
+    fn encode_composite(
+        &mut self,
+        composite: &Composite,
+        keyframe: bool,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        let fill = displays::composite_fill(composite);
+        let resized = self.resolution.is_some_and(|size| size != composite.canvas);
+
+        self.last = Some(fill);
+        self.resolution = Some(composite.canvas);
+
+        Ok(Some(self.emit(fill, keyframe || resized, Timestamp::ZERO)))
     }
 
     fn repeat(

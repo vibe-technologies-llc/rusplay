@@ -264,6 +264,7 @@ fn the_shortcuts_list_every_way_out_that_is_turned_on() {
         ("Release input", Reading::Value("Ctrl+Alt+Shift".to_owned()))
     );
     assert!(on.contains(&("Fullscreen", Reading::Value("Ctrl+Alt+F".to_owned()))));
+    assert!(on.contains(&("Next display", Reading::Value("Ctrl+Alt+N".to_owned()))));
     assert_eq!(bare.len(), 1);
 }
 

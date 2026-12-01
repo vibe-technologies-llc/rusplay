@@ -71,6 +71,12 @@ paths:
   `$XDG_STATE_HOME/rusplay/restore-token` (ignored unless absolute, per the XDG spec) or
   `~/.local/state/rusplay/restore-token`; it is written to a staging file with mode 0600 and
   renamed into place. With persistence off the store is neither read nor written.
+- Several displays: with `capture.multiple_displays` (default on) and `capture.source =
+  "monitor"`, both `PortalSession` and `SharedScreencast` call `set_multiple(true)`, so the
+  chooser lets the user pick several monitors at once and the restore token remembers them all
+  (`selects_multiple`, unit tested; window, any and virtual sources stay single). Each
+  `PortalStream` carries the portal's `size` and `position` (logical compositor coordinates,
+  `None` when the portal leaves them out) and its `mapping_id`.
 - `SharedScreencast` joins a ScreenCast to a session another portal owns (any
   `IsScreencastSession`, today the RemoteDesktop session of `rusplay-input`): `select_sources`
   sends the cursor mode and source types but not persistence, which a RemoteDesktop session takes
@@ -81,13 +87,39 @@ paths:
   loop runs on its own `rusplay-pipewire` thread; setup errors come back synchronously from
   `connect`, later ones (stream error state, a malformed buffer) are stored and returned by the
   next `next_frame` once the handoff closes. Every captured frame crosses that thread, so
-  `connect_with_thread_start` and `from_portal_with_thread_start` take an `FnOnce() + Send`
-  hook that runs on it before anything else (`spawn_worker`, unit tested), and has returned by
-  the time `connect` does. Capture builds on `core` and `config` only, so it never applies
+  `connect_with_thread_start`, `from_portal_with_thread_start`, `connect_streams` and
+  `from_portal_streams` take an `FnOnce() + Send` hook that runs on it before anything else (`spawn_worker`, unit tested), and has returned by
+  the time `connect` does.
+- One connection, one thread, many streams: `PipeWireCapture::connect_streams(remote,
+  Vec<StreamTarget>, hook)` connects one `pw_stream` per target on a single core and a single
+  `rusplay-pipewire` thread and returns one `PipeWireCapture` per stream, all sharing that
+  thread (an `Arc`; the last one dropped stops and joins it). `from_portal_streams` does it for
+  every stream of a `PortalSession`, pairing each capture with its `PortalStream` and taking the
+  stream's portal size as the size hint when the options have none; `connect`,
+  `connect_with_thread_start` and `from_portal_with_thread_start` are the one-stream case. A
+  portal remote fd is one socket, so the streams cannot have a thread each without asking the
+  portal for more remotes. Per stream: its own frame and cursor handoffs, failure slot, offer
+  slot, refresh and held buffers (commands carry the stream index); shared: the `ShmFallback`
+  (one request renegotiates every stream to shared memory, since they come from the same
+  compositor and GPU) and the timestamp epoch, so frames of different displays compare. A stream
+  that fails or goes `Unconnected` closes only its own handoffs; the loop quits when every stream
+  has stopped, on `Stop`, or when an offer fails. `tests/live.rs` connects two in-process sources
+  on one socket and reads a frame from each.
+- Unviewed streams are not paused: the host only stops consuming them, and each keeps its newest
+  frame in its single-slot handoff (one buffer of the four it asked for). `pw_stream_set_active`
+  would save the compositor's copy, but nothing makes a producer send a frame when a stream is made
+  active again, so a static display switched to would show its stale picture until something
+  draws on it; whether KWin and Mutter do send one is part of `capture-multi-display-live` in
+  `docs/FEATURES.md`. Capture builds on `core` and `config` only, so it never applies
   `rusplay-priority` itself: the host passes the hook (`priority.md`, `host.md`).
 - Frames cross threads through `handoff::latest`, a single-slot mailbox: a new frame replaces an
   unconsumed one (counted by `superseded_frames`), so the consumer always gets the newest frame
-  and nothing queues. `process` also drains PipeWire's queue down to the newest buffer. `latest`,
+  and nothing queues. `process` also drains PipeWire's queue down to the newest buffer.
+  `Subscriber::notify(Signal)` attaches a `Signal` (a flag and a condvar) that every publish,
+  merge and close raises, raised at once when a value or the close is already waiting, so one
+  thread can wait on many handoffs (`Signal::wait(timeout)` consumes the flag);
+  `PipeWireCapture::signal_frames` attaches one to its frame handoff. A signal stays attached for
+  the subscriber's life, so attach it once, not per wait. `latest`,
   `Publisher` and `Subscriber` are public so other crates can build a feed (the host's tests make
   cursor feeds with them), which also keeps them used without the `pipewire` feature.
 - The format pods, the buffer → `Frame` conversion and the SPA ↔ DRM fourcc table are pure
@@ -154,7 +186,9 @@ paths:
   `DEFAULT_MODIFIERS`: `DRM_FORMAT_MOD_INVALID` (implicit, preferred) then
   `DRM_FORMAT_MOD_LINEAR`; Vulkan cannot import the implicit modifier.
 - `Frame`, `FrameBuffer`, `Plane`, `DrmFourcc` and `BufferLease` live in `rusplay-core` (`frame.rs`) so
-  `rusplay-encode` needs no edge to capture; `rusplay-capture` re-exports them.
+  `rusplay-encode` needs no edge to capture; `rusplay-capture` re-exports them. The release closure
+  of a `BufferLease` and the recycle closure of `ShmBytes` are `Send + Sync`, so a `Frame` is `Sync`
+  and the host can share one as an `Arc<Frame>` between its capture and encode stages.
 - A DMA-BUF `Frame` owns a duplicate of the plane fd (`FrameBuffer::DmaBuf { fd, modifier,
   planes, lease }`, one `Plane { offset, stride }` per `spa_data`, e.g. AMD DCC metadata planes).
   Every plane must live in the same buffer (compared by device and inode), otherwise
@@ -198,8 +232,8 @@ paths:
   keeps the stale bitmap when the newer update has none, so a shape change is never lost to
   coalescing. On the wire the update becomes `rusplay_protocol::CursorMessage` on
   `StreamKind::Cursor`.
-- `tests/live.rs` holds `#[ignore]`d tests. Five run an in-process PipeWire video source and
-  capture from it (needs only a PipeWire daemon): shared memory, DMA-BUF (fake dma-bufs backed by
+- `tests/live.rs` holds `#[ignore]`d tests. Six run in-process PipeWire video sources and
+  capture from them (the sixth two sources on one connection) (needs only a PipeWire daemon): shared memory, DMA-BUF (fake dma-bufs backed by
   temp files, exercising modifier fixation and lease release across a dozen frames) and the
   `prefer_dmabuf = false` path, plus cursor metadata (bitmap sent once, then position only) and
   colour: an undescribed source is captured as sRGB/BT.709 although the default stream prefers

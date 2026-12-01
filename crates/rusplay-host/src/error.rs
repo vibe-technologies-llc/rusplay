@@ -146,6 +146,12 @@ pub enum HostError {
     MicrophoneNotCompiled,
     #[error("the {width}x{height} cursor image does not fit the wire format")]
     CursorImageTooLarge { width: u32, height: u32 },
+    #[error("display {index} is not one of the {count} captured displays")]
+    DisplayOutOfRange { index: u8, count: usize },
+    #[error("showing every display needs more than the {count} captured")]
+    CompositeNeedsDisplays { count: usize },
+    #[error("this video pipeline cannot composite several displays")]
+    CompositeUnsupported,
 }
 
 impl HostError {

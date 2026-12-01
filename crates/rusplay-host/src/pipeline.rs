@@ -1,3 +1,4 @@
+mod place;
 mod sample;
 #[cfg(test)]
 mod tests;
@@ -19,22 +20,29 @@ use rusplay_protocol::StreamDescription;
 use rusplay_scale::{
     ColorConverter, ColorMapSettings, ColorMapper, ConvertSettings, DmaBuf, DmaBufImporter,
     DmaBufPlane, ExportedFrame, GpuFenceWait, GpuFenceWaiter, InputLight, LineariseSettings,
-    Lineariser, PlaneLayout, ScaleError, ScalePipelines, ScaleSettings, Scaler, WriteFence,
-    YuvFrame, can_export, wait_for_writes,
+    Lineariser, PlaneLayout, ScaleError, ScalePipelines, ScaleSettings, Scaler, SourceChannels,
+    WriteFence, YuvFrame, can_export, wait_for_writes,
 };
 
+use self::place::{Canvas, Placer};
 use crate::{
     Gpu, HostError,
     encode::PipelineFactory,
     handoff::{HANDOFF_ROW_ALIGNMENT, Handoff},
+    picture::Composite,
     quality::{Sample, SampleKind},
-    route::{Route, RouteKey, SourceRead},
+    route::{Route, RouteKey, SourceRead, linearise_settings},
     upload::{EncoderPlanes, UploadFormat, check_shm_frame, upload_format_for},
 };
 
 const CONVERT_ROW_ALIGNMENT: u32 = 4;
 const UNPADDED_EXTENT: u32 = 1;
 const LINEAR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const CANVAS_UPLOAD: UploadFormat = UploadFormat {
+    texture: LINEAR_FORMAT,
+    srgb_view: None,
+    channels: SourceChannels::RGBA,
+};
 const CONSECUTIVE_IMPORT_FAILURES: u32 = 60;
 const GPU_FENCE_POLL_ALLOWANCE: Duration = Duration::from_millis(500);
 
@@ -94,6 +102,14 @@ pub(crate) enum PipelineRecovery {
 pub(crate) trait VideoPipeline {
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Option<EncodedFrame>, HostError>;
 
+    fn encode_composite(
+        &mut self,
+        _composite: &Composite,
+        _keyframe: bool,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        Err(HostError::CompositeUnsupported)
+    }
+
     fn repeat(
         &mut self,
         timestamp: Timestamp,
@@ -140,6 +156,8 @@ struct Source {
     view: wgpu::TextureView,
     srgb_view: Option<wgpu::TextureView>,
     fence: Option<GpuFenceWait>,
+    linear: bool,
+    fenced_upstream: bool,
 }
 
 struct Linear {
@@ -214,8 +232,13 @@ pub(crate) struct GpuPipeline {
     fallback: Option<ShmFallback>,
     importer: Option<DmaBufImporter>,
     fence_waiter: Option<GpuFenceWaiter>,
-    upload: Option<Upload>,
+    uploads: Vec<Option<Upload>>,
     route: Option<(RouteKey, Route)>,
+    composite_route: Option<(RouteKey, Route)>,
+    display_preparers: Vec<Option<Lineariser>>,
+    display_linear: Vec<Option<Linear>>,
+    canvas: Option<Canvas>,
+    placer: Option<Placer>,
     prepared: Option<Linear>,
     scaled: Option<Linear>,
     relinearised: Option<Linear>,
@@ -326,8 +349,13 @@ impl GpuPipeline {
             fallback,
             importer: None,
             fence_waiter,
-            upload: None,
+            uploads: Vec::new(),
             route: None,
+            composite_route: None,
+            display_preparers: Vec::new(),
+            display_linear: Vec::new(),
+            canvas: None,
+            placer: None,
             prepared: None,
             scaled: None,
             relinearised: None,
@@ -358,9 +386,11 @@ impl GpuPipeline {
         self.handoff.active().is_some()
     }
 
-    fn upload(&mut self, frame: &Frame) -> Result<Option<Source>, HostError> {
+    fn upload(&mut self, slot: usize, frame: &Frame) -> Result<Option<Source>, HostError> {
         match &frame.buffer {
-            FrameBuffer::Shm { data, stride } => self.upload_shm(frame, data, *stride).map(Some),
+            FrameBuffer::Shm { data, stride } => {
+                self.upload_shm(slot, frame, data, *stride).map(Some)
+            }
             FrameBuffer::DmaBuf {
                 fd,
                 modifier,
@@ -399,7 +429,13 @@ impl GpuPipeline {
         Ok(None)
     }
 
-    fn upload_shm(&mut self, frame: &Frame, data: &[u8], stride: u32) -> Result<Source, HostError> {
+    fn upload_shm(
+        &mut self,
+        slot: usize,
+        frame: &Frame,
+        data: &[u8],
+        stride: u32,
+    ) -> Result<Source, HostError> {
         check_shm_frame(
             data,
             stride,
@@ -408,7 +444,17 @@ impl GpuPipeline {
         )?;
 
         let format = upload_format_for(frame.format)?;
-        let upload = ensure_upload(&self.gpu.device, &mut self.upload, frame.resolution, format);
+
+        if self.uploads.len() <= slot {
+            self.uploads.resize_with(slot + 1, || None);
+        }
+
+        let upload = ensure_upload(
+            &self.gpu.device,
+            &mut self.uploads[slot],
+            frame.resolution,
+            format,
+        );
 
         self.gpu.queue.write_texture(
             upload.texture.as_image_copy(),
@@ -430,6 +476,8 @@ impl GpuPipeline {
             view: upload.view.clone(),
             srgb_view: upload.srgb_view.clone(),
             fence: None,
+            linear: false,
+            fenced_upstream: false,
         })
     }
 
@@ -486,6 +534,8 @@ impl GpuPipeline {
             view: view.clone(),
             srgb_view,
             fence: self.gate_on_writes(fd)?,
+            linear: false,
+            fenced_upstream: false,
         })
     }
 
@@ -529,8 +579,25 @@ impl GpuPipeline {
         Ok(route)
     }
 
+    fn linear_route(&mut self, key: RouteKey) -> Result<Route, HostError> {
+        if let Some((cached, route)) = &self.composite_route
+            && *cached == key
+        {
+            return Ok(*route);
+        }
+
+        let route = Route::plan_linear(&self.config, &key.color, key.capture)?;
+
+        self.composite_route = Some((key, route));
+        Ok(route)
+    }
+
     fn convert(&mut self, source: &mut Source) -> Result<wgpu::SubmissionIndex, HostError> {
-        let route = self.route(source.key)?;
+        let route = if source.linear {
+            self.linear_route(source.key)?
+        } else {
+            self.route(source.key)?
+        };
         let capture = source.key.capture;
         let stream = self.config.video.resolution.unwrap_or(capture);
         let device = &self.gpu.device;
@@ -625,7 +692,9 @@ impl GpuPipeline {
 
         let submission = self.gpu.queue.submit([encoder.finish()]);
 
-        self.poll_timeout = source.fence.take().map(|_| {
+        let fenced = source.fence.take().is_some() || source.fenced_upstream;
+
+        self.poll_timeout = fenced.then(|| {
             Duration::from_millis(u64::from(self.config.capture.dmabuf_fence_timeout_ms))
                 + GPU_FENCE_POLL_ALLOWANCE
         });
@@ -923,21 +992,139 @@ impl GpuPipeline {
             .check_extent(self.config.video.resolution.unwrap_or(frame.resolution))?;
         self.follow_source_color(frame);
 
-        let Some(mut source) = self.upload(frame)? else {
+        let Some(source) = self.upload(0, frame)? else {
             return Ok(None);
         };
+
+        self.encode_source(source, frame.timestamp, keyframe)
+    }
+
+    fn encode_source(
+        &mut self,
+        mut source: Source,
+        timestamp: Timestamp,
+        keyframe: bool,
+    ) -> Result<Option<EncodedFrame>, HostError> {
         let submission = self.convert(&mut source)?;
 
         if let Some(handoff) = self.handoff.active() {
-            return self.encode_handed_off(
-                handoff,
-                &mut source,
-                submission,
-                frame.timestamp,
-                keyframe,
+            return self.encode_handed_off(handoff, &mut source, submission, timestamp, keyframe);
+        }
+        self.encode_read_back(timestamp, keyframe)
+    }
+
+    fn compose(&mut self, composite: &Composite) -> Result<Option<Source>, HostError> {
+        let mut sources = Vec::with_capacity(composite.frames.len());
+
+        for (display, placed) in composite.frames.iter().enumerate() {
+            let Some(source) = self.upload(display, &placed.frame)? else {
+                return Ok(None);
+            };
+
+            sources.push(source);
+        }
+
+        let count = sources.len();
+
+        if self.display_preparers.len() < count {
+            self.display_preparers.resize_with(count, || None);
+            self.display_linear.resize_with(count, || None);
+        }
+
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rusplay-host-compose"),
+        });
+        let canvas = match self.canvas.take() {
+            Some(canvas) if canvas.resolution == composite.canvas => canvas,
+            _ => Canvas::new(device, composite.canvas),
+        };
+        let canvas = self.canvas.insert(canvas);
+        let placer = self.placer.get_or_insert_with(|| Placer::new(device));
+        let origins: Vec<(u32, u32)> = composite
+            .frames
+            .iter()
+            .map(|placed| placed.origin)
+            .collect();
+
+        canvas.clear_if_moved(&mut encoder, &origins);
+
+        for (display, (source, placed)) in sources.iter().zip(&composite.frames).enumerate() {
+            let size = placed.frame.resolution;
+            let lineariser = ensure_lineariser(
+                &self.pipelines,
+                device,
+                &mut self.display_preparers[display],
+                linearise_settings(&source.key),
+            )?;
+            let target = ensure_linear(
+                device,
+                &mut self.display_linear[display],
+                size,
+                "rusplay-host-display",
+            );
+
+            lineariser.encode(device, &mut encoder, &source.view, &target.view)?;
+            placer.encode(
+                device,
+                queue,
+                &mut encoder,
+                display,
+                &target.view,
+                &canvas.view,
+                placed.origin,
+                size,
             );
         }
-        self.encode_read_back(frame.timestamp, keyframe)
+
+        queue.submit([encoder.finish()]);
+
+        let fenced_upstream = sources.iter().any(|source| source.fence.is_some());
+        let color = composite
+            .frames
+            .first()
+            .map_or(self.config.video.color, |placed| placed.frame.color);
+
+        drop(sources);
+
+        Ok(Some(Source {
+            key: RouteKey {
+                upload: CANVAS_UPLOAD,
+                color,
+                capture: composite.canvas,
+            },
+            view: canvas.view.clone(),
+            srgb_view: None,
+            fence: None,
+            linear: true,
+            fenced_upstream,
+        }))
+    }
+
+    fn encode_composite_frames(
+        &mut self,
+        composite: &Composite,
+        keyframe: bool,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        self.gpu.check_extent(composite.canvas)?;
+        self.gpu
+            .check_extent(self.config.video.resolution.unwrap_or(composite.canvas))?;
+        if let Some(lead) = composite.frames.first() {
+            self.follow_source_color(&lead.frame);
+        }
+
+        let timestamp = composite
+            .frames
+            .iter()
+            .map(|placed| placed.frame.timestamp)
+            .max()
+            .unwrap_or(Timestamp::ZERO);
+        let Some(source) = self.compose(composite)? else {
+            return Ok(None);
+        };
+
+        self.encode_source(source, timestamp, keyframe)
     }
 }
 
@@ -949,6 +1136,24 @@ impl VideoPipeline for GpuPipeline {
         self.captured_source = None;
 
         let encoded = gpu.guard(|| self.encode_frame(frame, keyframe));
+
+        self.sampling = None;
+        self.captured_source = None;
+
+        encoded
+    }
+
+    fn encode_composite(
+        &mut self,
+        composite: &Composite,
+        keyframe: bool,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        let gpu = self.gpu.clone();
+
+        self.sample = None;
+        self.captured_source = None;
+
+        let encoded = gpu.guard(|| self.encode_composite_frames(composite, keyframe));
 
         self.sampling = None;
         self.captured_source = None;
@@ -991,6 +1196,7 @@ impl VideoPipeline for GpuPipeline {
 
         self.config.video.resolution = wanted;
         self.route = None;
+        self.composite_route = None;
         true
     }
 

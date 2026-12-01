@@ -80,6 +80,69 @@ paths:
   screen chooser and the new choice is stored. The input session's own token is untouched, so
   the input permission is not asked again. The old token is written back if the start fails (a
   cancelled chooser), so a cancel keeps the previous display. The desktop app's `Choose display` button uses it.
+  It is the host-side re-pick of which displays are captured at all; switching among the displays
+  picked there is the client's, live, through `SelectDisplay` (below), with no restart.
+- Displays (`displays.rs`, `picture.rs`): the `CaptureFeed` holds one `FrameSource` per captured
+  display and a `DisplaySet` of their `DisplayEntry`s (portal size, position and mapping id), the
+  latest size seen of each, and the active `DisplaySelection` behind a mutex. The feed lives as
+  long as the `HostService`, so the selection persists across sessions; it starts from
+  `capture.initial_display` (`first`, or `all` when there are several). At most
+  `HostDisplays::MAX_DISPLAYS` (8) are kept. `select` refuses an index past the count
+  (`DisplayOutOfRange`) and `All` with a single display (`CompositeNeedsDisplays`), tells every
+  `follow` listener (the input target) and raises the feed's `Signal` so the capture stage wakes.
+  A feed with one display (`CaptureFeed::new`, every test source, a single pick in the chooser)
+  takes exactly the one-display paths below and never sends a `DisplayList`.
+  - Layout (`lay_out`, pure and unit tested): with every position known, the canvas is the
+    bounding box of the portal positions scaled by the largest native-to-logical width ratio of
+    the displays (so a scaled output never overlaps its neighbour; a lower-scaled one leaves a
+    gap), moved so the top-left display sits at the origin (negative positions included). Without
+    every position the displays go left to right in portal order, top aligned. Each display keeps
+    its native size, never resampled, and the canvas is rounded up to even on both axes; gaps
+    are black.
+  - Capture stage with several displays (`DisplayCapture` in `capture.rs`): it keeps the newest
+    frame of every display as an `Arc<Frame>` (`LatestFrames`, put back on the feed at the end of
+    a session so the next one can show a static display at once), waits on the feed's `Signal`
+    (every PipeWire source raises it; a source that cannot falls back to polling the first
+    active source in 2 ms slices) and then takes, without waiting, a frame from each active
+    source only: the selected display, or all of them for `All`. Unselected sources are left to
+    supersede in their own handoff. A new frame makes a `Picture`: `Single` for one display,
+    `Composite` (every display's latest frame with its layout origin) for `All`, built only once
+    every display has delivered a frame. The cadence and the pending slot are the one-display
+    ones. A selection change rebuilds the pending picture from the cache at once and puts the
+    first picture of the new selection with `Mailbox::put_forcing_keyframe`, so the switch is a
+    keyframe and never waits for the old display's last frame to be repeated as one. The size a
+    display last delivered is what `DisplaySet::list` reports, falling back to the portal size.
+  - Control stage: once the `Hello` is answered (after the `BitrateCeiling`), and again whenever
+    `DisplaySet::list` differs from the last one delivered, it sends `ControlMessage::DisplayList`
+    (sizes, positions and the active selection); a full window retries on the next pass, an
+    undeliverable list that is still current is sent again, and a takeover sends it to the new
+    client. A `SelectDisplay` goes to `DisplaySet::select` (`display_switches` counts the real
+    changes); a refused one counts `display_selections_refused` and resends the list so the client
+    resyncs. Nothing on the frame path waits for it.
+  - Encode and GPU: `Captured` carries the `Picture`; `VideoPipeline::encode_composite` takes a
+    `Composite` (the default refuses with `CompositeUnsupported`). `GpuPipeline` uploads or
+    imports each frame into its own slot (`uploads`), runs each through a `Lineariser` with that
+    display's own description (`route::linearise_settings`) into a per-display linear texture, and
+    the `place` compute pass (`pipeline/place.rs`, `place.wgsl`) copies each into an `rgba16float`
+    canvas at its origin, cleared to black by a render pass whenever the origins or size change.
+    The route then starts from the canvas (`Route::plan_linear`: scale, map, convert in linear
+    light; a gamma-space downscale setting does not apply to a composite), described with the
+    first display's colour (`composite-mixed-color` in `docs/FEATURES.md`). The canvas size is the
+    capture size, so a switch changes the stream through the existing encoder reopen, keyframe and
+    new `StreamFormat` generation. A client's `RequestResolution` (`StreamSize::Requested`) scales whatever picture is
+    selected, the composite included (`GpuPipeline::resize` drops the cached composite route as
+    well), and with the host's own size the stream follows the selected display's or the canvas's
+    size. Fence waits staged for any display bound the following poll
+    like a single frame's. One extra copy per display is the cost of `All`; the single path is
+    unchanged. Each frame stays leased while any picture holding it lives: per display the handoff
+    slot, the cached latest frame (also the one in the mailbox) and the picture being encoded or
+    retained, within the four buffers a stream asks for.
+  - Cursor stage: it reads every display's cursor handoff (one `Signal` for all, made once on the
+    feed when more than one has a cursor) and keeps a state per display (on the feed between
+    sessions). For one display it sends that display's cursor in its own capture space; for `All`
+    the cursor of the display it is visible on (the most recently moved visible one first), moved
+    by that display's canvas origin (`CaptureFeed::layout`, set when a composite is observed), in
+    the canvas space. A selection change or a move to another display resends the image.
 - `serve(&Client, Gpu, &Arc<CaptureFeed>)` returns a `HostStream` at once. The session's
   `ControlChannel` lives in a `ControlOutbox` (`src/outbox.rs`) behind a `parking_lot::Mutex`,
   shared by the control and encode stages; each lock is held for one channel call, never across
@@ -102,13 +165,13 @@ paths:
     core. A refused request leaves the thread at its default and is counted in
     `HostStats::thread_priority_failures`.
   - Two threads on those paths outlive the session and are tuned where they are spawned, as
-    `ThreadRole::Frame`: the PipeWire capture loop, through the thread-start hook
-    `feed_from_session` passes to `PipeWireCapture::from_portal_with_thread_start`
+    `ThreadRole::Frame`: the PipeWire capture loop (one for every display), through the
+    thread-start hook `feed_from_session` passes to `PipeWireCapture::from_portal_streams`
     (`capture.md`), and the injector thread in `InputFeed::spawn(&NetworkConfig, build)`, before
     it builds its target. Each keeps what it was refused in a `TuningRefusals` (`tuning.rs`) on
     its feed, and `serve_with` adds both tallies to the new stream's
     `thread_priority_failures`, so every session's stats show them.
-  - `rusplay-host-capture` locks the `CaptureFeed`'s `FrameSource` for the session and polls
+  - `rusplay-host-capture` locks the `CaptureFeed`'s sources for the session; with one display it polls
     `next_frame` with a 20 ms timeout so it sees the stop flag. It stamps each frame with the
     session's `StreamClock` the moment `next_frame` returns (`Captured`), and that stamp travels
     with the frame through the mailbox and `Outgoing` to the send stage; a keyframe repeat is
@@ -337,7 +400,14 @@ paths:
     stage sends nothing until a frame has been captured, and a capture resize counts as a
     change, so it sends a message even while the cursor sits still.
 - Encode → send is a `sync_channel` of one encoded frame filled with `try_send` (a deeper queue
-  only adds latency behind a frame still being paced). A full queue
+  only adds latency behind a frame still being paced).
+- `src/tests/displays.rs` drives two signalling synthetic displays through the loopback harness:
+  the `DisplayList` after the `Hello`, a switch to the second display arriving as a keyframe of its
+  frames, `All` arriving as a keyframe of the composite (the fake pipeline encodes the sum of the
+  fills), a refused index resending the list, a requested resolution scaling the composite while the host's
+  own size follows the canvas and then the single display, and a one-display host sending no list. The GPU
+  place pass is covered in `src/pipeline/tests.rs` (two displays side by side and swapped, and the
+  black gap of a lower display). A full queue
   drops the frame without consuming a frame number and forces the next frame to be a keyframe,
   because later frames would reference the dropped one.
 - Keyframes: a `RequestKeyframe { frame }` forces the next encode to be a keyframe unless a
@@ -401,7 +471,8 @@ paths:
     `max_texture_dimension_2d` is refused up front with `GpuFault::TextureTooLarge`. A `Gpu` built
     some other way needs its own `GpuFaults::install`.
   - `feed_from_session(session, config, gpu)`, behind both `open_portal_capture(config, gpu)` and
-    the combined input session of `open_portal`, keeps the capture's own format order (10-bit
+    the combined input session of `open_portal`, connects every portal stream on the one PipeWire
+    connection (a `DisplayEntry` and a source each, `CaptureFeed::with_displays`), keeps the capture's own format order (10-bit
     first above 8 bits) restricted to `UPLOAD_FORMATS`, and offers for each one the modifiers
     `DmaBufImporter::modifiers` says the device imports (`capture_options`, unit tested), never
     the implicit one. With no importer or no importable modifier at all, `prefer_dmabuf` is turned
@@ -520,7 +591,8 @@ paths:
   - The encoder is opened on the first frame and reopened when the stream resolution changes
     (a capture resize with `video.resolution` unset); the new encoder starts with a keyframe and
     keeps the last bitrate hint.
-- `FrameSource` (`next_frame(timeout)`) is the capture seam: `PipeWireCapture` implements it
+- `FrameSource` (`next_frame(timeout)`, and `signal_frames(&Signal)`, false by default, for a
+  source that can wake the multi-display wait) is the capture seam: `PipeWireCapture` implements it
   behind the `pipewire` feature, tests feed synthetic frames. `open_portal_capture(config, gpu)`
   opens the portal on the calling thread (`pollster`, restore token as configured) and returns the
   feed;
@@ -614,7 +686,11 @@ paths:
     `NotAllowed`, or a failure whose text says permission), the capture is kept and `input` stays
     empty. The remote desktop session stays alive for
     the host (`PortalHost::keepalive`, held by the serve closure) so the clipboard and the injector
-    keep it. The absolute pointer maps onto the capture stream's `mapping_id`
+    keep it. The absolute pointer maps onto the selected displays: `target_for` (pure, unit tested)
+    gives `AbsoluteTarget::Mapping` of the selected stream's `mapping_id`, `Regions` of every
+    stream's id for `All`, and `Bounds` when an id is missing; a `TargetHandle` the injector
+    follows (`LibeiInjector::follow_target`) is set by a `DisplaySet::follow` listener, so a
+    switch moves the pointer's area with no round trip to the injector thread
     (`AbsoluteMapper::new_or_bounds` falls back to the bounds of every region when the compositor's
     regions carry no such id, so the pointer still works but spans all outputs). Either way `input_unavailable` is set when a requested device was not granted,
     and `HostService` emits `InputForwardingDisabled` once before

@@ -20,7 +20,7 @@ use rusplay_net::{
     pair_as_client, reconnect_as_client,
 };
 use rusplay_priority::{ThreadRole, ThreadTuning};
-use rusplay_protocol::{ClientDisplay, StreamDescription};
+use rusplay_protocol::{ClientDisplay, DisplaySelection, HostDisplays, StreamDescription};
 use rusplay_scale::{GpuFaults, check_extent};
 
 use crate::{
@@ -32,6 +32,7 @@ use crate::{
     clipboard::{default_clipboard_opener, open_link},
     decode::{self, DecodeLinks},
     display::resolve_target,
+    host_displays::DisplayLink,
     input::{self, GamepadLinks, InputHandle, InputLinks, InputStage, InputTiming},
     live::LiveLink,
     microphone::{self, MicrophoneLinks, default_microphone},
@@ -203,6 +204,7 @@ impl ClientSession {
         )
     }
 
+    #[allow(clippy::too_many_lines)]
     fn connect_stream(
         &self,
         host: SocketAddr,
@@ -265,6 +267,7 @@ impl ClientSession {
             display,
             display_updates: Arc::clone(&stream.display_updates),
             live: Arc::clone(&stream.live),
+            displays: Arc::clone(&stream.displays),
             display_debounce: Duration::from_millis(u64::from(
                 self.config.video.display_debounce_ms,
             )),
@@ -374,6 +377,7 @@ pub struct ClientStream {
     format: SharedFormat,
     display_updates: DisplayUpdates,
     live: Arc<LiveLink>,
+    displays: Arc<DisplayLink>,
     cursor: LatestCursor,
     input: InputHandle,
     gamepads_done: Arc<AtomicBool>,
@@ -392,6 +396,7 @@ impl ClientStream {
             decoded: Arc::new(Slot::new()),
             format: Arc::new(Mutex::new(None)),
             display_updates: Arc::new(Mutex::new(None)),
+            displays: Arc::default(),
             live: Arc::new(LiveLink::new(
                 config.video.bitrate_kbps,
                 config.video.resolution,
@@ -446,6 +451,14 @@ impl ClientStream {
 
     pub fn take_resolution_rejection(&self) -> Option<Resolution> {
         self.live.take_rejection()
+    }
+
+    pub fn displays(&self) -> Option<HostDisplays> {
+        self.displays.list()
+    }
+
+    pub fn select_display(&self, selection: DisplaySelection) {
+        self.displays.request(selection);
     }
 
     pub fn set_quality_metrics(&self, enabled: bool) {

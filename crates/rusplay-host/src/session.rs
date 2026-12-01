@@ -360,11 +360,10 @@ impl HostSession {
             )?;
         }
 
-        if let Some(subscriber) = feed.cursor_subscriber() {
+        if feed.has_cursor() {
             let links = CursorLinks {
                 shared: Arc::clone(&shared),
                 feed: Arc::clone(feed),
-                subscriber,
                 transport: Arc::clone(&self.transport),
             };
             let repeat = image_repeat(&self.config);

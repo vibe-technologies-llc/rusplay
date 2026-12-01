@@ -4,36 +4,143 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusplay_capture::{CursorBitmap, CursorUpdate, Received, Subscriber};
+use rusplay_capture::{CursorBitmap, CursorUpdate, Received, Signal, Subscriber};
 use rusplay_core::Resolution;
 use rusplay_net::{FecScheme, Packetizer, Transport};
-use rusplay_protocol::{CursorImage, CursorMessage, StreamKind};
+use rusplay_protocol::{CursorImage, CursorMessage, DisplaySelection, StreamKind};
 
-use crate::{CaptureFeed, HostError, datagrams, shared::Shared};
+use crate::{CaptureFeed, HostError, datagrams, displays::Layout, shared::Shared};
 
 const POLL: Duration = Duration::from_millis(20);
 
 pub(crate) struct CursorLinks {
     pub shared: Arc<Shared>,
     pub feed: Arc<CaptureFeed>,
-    pub subscriber: Subscriber<CursorUpdate>,
     pub transport: Arc<Transport>,
 }
 
 pub(crate) fn run(image_repeat: Option<Duration>, links: &CursorLinks) -> Result<(), HostError> {
-    let mut state = links.feed.take_cursor_state();
+    let mut states = links.feed.take_cursor_state();
 
-    let result = serve(image_repeat, &mut state, links);
+    states.resize(links.feed.cursor_subscribers().len(), None);
 
-    links.feed.keep_cursor_state(state);
+    let result = serve(image_repeat, &mut states, links);
+
+    links.feed.keep_cursor_state(states);
     links.shared.stop();
 
     result
 }
 
+struct CursorSources<'a> {
+    subscribers: &'a [Option<Subscriber<CursorUpdate>>],
+    signal: Option<&'a Signal>,
+}
+
+impl CursorSources<'_> {
+    fn receive(&self, timeout: Duration, updates: &mut Vec<(usize, CursorUpdate)>) -> bool {
+        let Some(signal) = self.signal else {
+            let Some((index, subscriber)) = self
+                .subscribers
+                .iter()
+                .enumerate()
+                .find_map(|(index, subscriber)| subscriber.as_ref().map(|found| (index, found)))
+            else {
+                return true;
+            };
+
+            return match subscriber.recv_timeout(timeout) {
+                Received::Value(update) => {
+                    updates.push((index, update));
+                    false
+                }
+                Received::Empty => false,
+                Received::Closed => true,
+            };
+        };
+
+        signal.wait(timeout);
+
+        let mut open = false;
+
+        for (index, subscriber) in self.subscribers.iter().enumerate() {
+            let Some(subscriber) = subscriber else {
+                continue;
+            };
+
+            match subscriber.try_recv() {
+                Received::Value(update) => {
+                    updates.push((index, update));
+                    open = true;
+                }
+                Received::Empty => open = true,
+                Received::Closed => {}
+            }
+        }
+
+        !open
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Shown {
+    display: usize,
+    offset: (i32, i32),
+}
+
+fn shown_cursor(
+    selection: DisplaySelection,
+    states: &[Option<CursorUpdate>],
+    layout: Option<&Layout>,
+    recent: Option<usize>,
+) -> Option<Shown> {
+    match selection {
+        DisplaySelection::One(index) => {
+            let display = usize::from(index);
+
+            states.get(display)?.as_ref()?;
+            Some(Shown {
+                display,
+                offset: (0, 0),
+            })
+        }
+        DisplaySelection::All => {
+            let visible = |display: usize| {
+                states
+                    .get(display)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|state| state.visible)
+            };
+            let display = recent
+                .filter(|display| visible(*display))
+                .or_else(|| (0..states.len()).find(|display| visible(*display)))
+                .or_else(|| (0..states.len()).find(|display| states[*display].is_some()))?;
+            let origin = layout
+                .and_then(|layout| layout.origins.get(display))
+                .copied()
+                .unwrap_or_default();
+
+            Some(Shown {
+                display,
+                offset: (
+                    i32::try_from(origin.0).unwrap_or(i32::MAX),
+                    i32::try_from(origin.1).unwrap_or(i32::MAX),
+                ),
+            })
+        }
+    }
+}
+
+const fn concerns(selection: DisplaySelection, display: usize) -> bool {
+    match selection {
+        DisplaySelection::One(index) => index as usize == display,
+        DisplaySelection::All => true,
+    }
+}
+
 fn serve(
     image_repeat: Option<Duration>,
-    state: &mut Option<CursorUpdate>,
+    states: &mut [Option<CursorUpdate>],
     links: &CursorLinks,
 ) -> Result<(), HostError> {
     let mut packetizer = Packetizer::new(
@@ -43,12 +150,21 @@ fn serve(
             .max_datagram_len(&links.shared.client.address()),
         FecScheme::None,
     )?;
+    let sources = CursorSources {
+        subscribers: links.feed.cursor_subscribers(),
+        signal: links.feed.cursor_signal(),
+    };
+    let displays = links.feed.displays();
     let mut number = 0u32;
-    let mut changed = state.is_some();
+    let mut changed = states.iter().any(Option::is_some);
     let mut image_pending = true;
     let mut image_sent_at: Option<Instant> = None;
     let mut space_sent: Option<Resolution> = None;
     let mut epoch = links.shared.client.epoch();
+    let mut selection = displays.selection();
+    let mut shown_sent: Option<Shown> = None;
+    let mut recent = None;
+    let mut updates = Vec::new();
     let counters = &links.shared.counters;
 
     while !links.shared.stopped() {
@@ -62,28 +178,48 @@ fn serve(
             space_sent = None;
         }
 
-        match links.subscriber.recv_timeout(POLL) {
-            Received::Value(update) => {
-                image_pending |= update.bitmap.is_some();
-                changed = true;
-                *state = Some(match state.take() {
-                    Some(previous) => update.absorb(previous),
-                    None => update,
-                });
-            }
-            Received::Empty => {}
-            Received::Closed => thread::sleep(POLL),
+        let current_selection = displays.selection();
+
+        if current_selection != selection {
+            selection = current_selection;
+            changed = true;
+            image_pending = true;
         }
 
-        let Some((current, space)) = state
-            .as_ref()
+        if sources.receive(POLL, &mut updates) {
+            thread::sleep(POLL);
+        }
+        for (display, update) in updates.drain(..) {
+            let state = &mut states[display];
+
+            if concerns(selection, display) {
+                image_pending |= update.bitmap.is_some();
+                changed = true;
+            }
+            if update.visible {
+                recent = Some(display);
+            }
+            *state = Some(match state.take() {
+                Some(previous) => update.absorb(previous),
+                None => update,
+            });
+        }
+
+        let layout = links.feed.layout();
+        let Some((shown, space)) = shown_cursor(selection, states, layout.as_ref(), recent)
             .zip(links.feed.capture_size())
             .filter(|_| links.shared.streaming())
         else {
             continue;
         };
+        let Some(current) = states[shown.display].as_ref() else {
+            continue;
+        };
 
-        changed |= space_sent != Some(space);
+        if shown_sent.is_some_and(|sent| sent.display != shown.display) {
+            image_pending = true;
+        }
+        changed |= space_sent != Some(space) || shown_sent != Some(shown);
 
         let now = Instant::now();
         let repeat_due = image_repeat
@@ -95,7 +231,7 @@ fn serve(
         }
 
         let with_image = (image_pending || repeat_due) && current.bitmap.is_some();
-        let message = message_for(current, space, with_image)?;
+        let message = message_for(current, shown.offset, space, with_image)?;
         let mut encoded = Vec::with_capacity(message.encoded_len());
 
         message.encode(&mut encoded)?;
@@ -107,6 +243,7 @@ fn serve(
         number = number.wrapping_add(1);
         changed = false;
         space_sent = Some(space);
+        shown_sent = Some(shown);
         counters.cursor_messages_sent.increment();
         if with_image {
             image_pending = false;
@@ -120,6 +257,7 @@ fn serve(
 
 fn message_for(
     update: &CursorUpdate,
+    offset: (i32, i32),
     space: Resolution,
     with_image: bool,
 ) -> Result<CursorMessage, HostError> {
@@ -131,8 +269,8 @@ fn message_for(
         .transpose()?;
 
     Ok(CursorMessage {
-        x: update.x,
-        y: update.y,
+        x: update.x.saturating_add(offset.0),
+        y: update.y.saturating_add(offset.1),
         space,
         visible: update.visible,
         image,
@@ -182,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_position_message_leaves_the_image_out() {
-        let message = message_for(&update(Some(bitmap(2, 1))), SPACE, false).unwrap();
+        let message = message_for(&update(Some(bitmap(2, 1))), (0, 0), SPACE, false).unwrap();
 
         assert_eq!((message.x, message.y, message.visible), (3, -4, true));
         assert_eq!(message.space, SPACE);
@@ -191,7 +329,7 @@ mod tests {
 
     #[test]
     fn an_image_message_carries_the_bitmap() {
-        let message = message_for(&update(Some(bitmap(2, 1))), SPACE, true).unwrap();
+        let message = message_for(&update(Some(bitmap(2, 1))), (0, 0), SPACE, true).unwrap();
 
         assert_eq!(
             message.image,
@@ -222,9 +360,65 @@ mod tests {
         ));
     }
 
+    fn layout() -> Layout {
+        Layout {
+            canvas: Resolution::new(4480, 1440),
+            origins: vec![(0, 0), (2560, 180)],
+        }
+    }
+
+    fn hidden(mut update: CursorUpdate) -> CursorUpdate {
+        update.visible = false;
+        update
+    }
+
+    #[test]
+    fn one_display_shows_its_own_cursor_without_an_offset() {
+        let states = [Some(update(None)), Some(hidden(update(None)))];
+
+        let first = shown_cursor(DisplaySelection::One(0), &states, Some(&layout()), Some(1));
+        let missing = shown_cursor(
+            DisplaySelection::One(1),
+            &[Some(update(None)), None],
+            None,
+            None,
+        );
+
+        assert_eq!(
+            first,
+            Some(Shown {
+                display: 0,
+                offset: (0, 0)
+            })
+        );
+        assert_eq!(missing, None);
+    }
+
+    #[test]
+    fn all_displays_show_the_visible_cursor_moved_to_its_place_on_the_canvas() {
+        let states = [Some(hidden(update(None))), Some(update(None))];
+
+        let shown = shown_cursor(DisplaySelection::All, &states, Some(&layout()), Some(0)).unwrap();
+        let message = message_for(states[1].as_ref().unwrap(), shown.offset, SPACE, false).unwrap();
+
+        assert_eq!(shown.display, 1);
+        assert_eq!((message.x, message.y), (2563, 176));
+    }
+
+    #[test]
+    fn all_displays_prefer_the_display_the_cursor_last_moved_on() {
+        let states = [Some(update(None)), Some(update(None))];
+
+        let recent = shown_cursor(DisplaySelection::All, &states, Some(&layout()), Some(1));
+        let unknown = shown_cursor(DisplaySelection::All, &states, Some(&layout()), None);
+
+        assert_eq!(recent.map(|shown| shown.display), Some(1));
+        assert_eq!(unknown.map(|shown| shown.display), Some(0));
+    }
+
     #[test]
     fn an_update_without_a_bitmap_has_no_image_even_when_asked() {
-        let message = message_for(&update(None), SPACE, true).unwrap();
+        let message = message_for(&update(None), (0, 0), SPACE, true).unwrap();
 
         assert_eq!(message.image, None);
     }

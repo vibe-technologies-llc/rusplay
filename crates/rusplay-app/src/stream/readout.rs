@@ -401,6 +401,10 @@ impl Sources<'_> {
                     "Pointer mode",
                     format!("{chord}+{:?}", input.hotkey_pointer_mode),
                 ),
+                Row::value(
+                    "Next display",
+                    format!("{chord}+{:?}", input.hotkey_next_display),
+                ),
             ]);
         }
 

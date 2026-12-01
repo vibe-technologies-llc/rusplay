@@ -181,7 +181,15 @@ paths:
   input. A click on the picture or the release chord engages, the chord releases again; the
   header (state dot, host name, address, one status line) shows which, naming the chord
   (`chord_label`), and a pointer button next to `Details` names the active pointer
-  (`Pointer: auto (relative)`) and cycles `input.pointer_mode` for the session on click. The
+  (`Pointer: auto (relative)`) and cycles `input.pointer_mode` for the session on click. When the
+  host captures several displays (`ClientStream::displays` has more than one), a faint `Display`
+  label and a segmented control (`1`, `2`, ..., `All`; `display_segments`, unit tested) sit
+  next to the header's `Settings` button, and the same control is the first row of the details
+  panel's Stream settings block, the host's active selection shown as the selected segment in
+  both; a click calls
+  `ClientStream::select_display`, and the segment moves only when the host's next `DisplayList`
+  says so. The next display hotkey (`ClientAction::NextDisplay`) cycles `DisplaySelection::next`
+  through each display then `All`. The
   client hotkeys are not repeated in the header; the details panel lists them under Shortcuts. Losing window activation
   (`observe_window_activation`) releases. `Quit` and `F11` are ignored while input is engaged,
   because the keyboard also reaches gpui and `ctrl-q` and `F11` belong to the game then; the
@@ -195,8 +203,8 @@ paths:
   `toggles_fullscreen` in `stream.rs`, unit tested for both states), and the engaged header names
   it beside the release chord. Entering fullscreen draws a hint in the picture's overlay for
   `input.fullscreen_hint_ms` (default 3000, 0 turns it off), above any statistics lines, listing
-  each way out that is turned on (`fullscreen_hint`: hold Esc, the fullscreen hotkey, the release
-  chord); `Screen` in `stream.rs` tracks the window state and the hint's deadline from the 50 ms
+  each way out that is turned on (`fullscreen_hint`: hold Esc, the fullscreen hotkey, the next
+  display hotkey when the host has several displays, the release chord); `Screen` in `stream.rs` tracks the window state and the hint's deadline from the 50 ms
   poll. The same poll shows the Esc hold countdown (`sync_hold_indicator`): it hands
   `hold_indicator(StreamWindow::escape_hold(), fullscreen)` to `StreamWindow::set_hold_indicator`
   (which ignores an unchanged value), labelled `ExitFullscreen` while the window is fullscreen,
@@ -304,7 +312,9 @@ paths:
   `hosting::start_choosing_display`, which calls `HostService::start_choosing_display`: the portal
   screen chooser is shown even when a restore token exists (`host.md`). A connected client is dropped, as
   with a settings save. The wish lives in `choose_display_on_start` and is cleared when the stop
-  fails, so a later plain `Start hosting` keeps using the remembered display.
+  fails, so a later plain `Start hosting` keeps using the remembered display. The chooser takes
+  several monitors at once (`capture.multiple_displays`), and a connected client switches among
+  them itself, so `Choose display` is only needed to change which displays are captured.
 - `rusplay_host::HostService` (`host.md`) is the one accept and serve loop the app runs. The page
   polls it every 250 ms on the foreground executor: `poll_events` yields `HostEvent`s
   (`PairingOpened` with the PIN and window length, `ClientAdmitted`, `ClientLeft`,

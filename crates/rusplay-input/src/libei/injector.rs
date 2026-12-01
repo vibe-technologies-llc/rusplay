@@ -23,7 +23,7 @@ use crate::{
     InputError, InputEvent, InputSink, LockMasks, LockSync, TouchSet,
     libei::{
         AbsoluteMapper, AbsoluteTarget, Capability, EiRequest, MappedRegion, PortalInputOptions,
-        Region, RemoteDesktopSession, StartedPortal, translate,
+        Region, RemoteDesktopSession, StartedPortal, TargetHandle, translate,
     },
     locks::read_keymap,
 };
@@ -50,6 +50,7 @@ struct DeviceSlot {
     device: event::Device,
     resumed: bool,
     emulating: bool,
+    regions: Option<Vec<MappedRegion>>,
     absolute: Option<AbsoluteMapper>,
     lock_masks: LockMasks,
 }
@@ -170,6 +171,7 @@ pub struct LibeiInjector {
     lock_sync: LockSync,
     touches: TouchSet,
     session: Option<Arc<RemoteDesktopSession>>,
+    followed: Option<(TargetHandle, u64)>,
 }
 
 impl LibeiInjector {
@@ -196,6 +198,7 @@ impl LibeiInjector {
             lock_sync: LockSync::new(),
             touches: TouchSet::default(),
             session: None,
+            followed: None,
         })
     }
 
@@ -218,6 +221,30 @@ impl LibeiInjector {
 
     pub fn attach_session(&mut self, session: impl Into<Arc<RemoteDesktopSession>>) {
         self.session = Some(session.into());
+    }
+
+    pub fn follow_target(&mut self, handle: TargetHandle) {
+        self.followed = Some((handle, u64::MAX));
+        self.refresh_target();
+    }
+
+    fn refresh_target(&mut self) {
+        let Some((handle, seen)) = &mut self.followed else {
+            return;
+        };
+        let generation = handle.generation();
+
+        if generation == *seen {
+            return;
+        }
+
+        *seen = generation;
+        self.options.target = handle.current();
+        for slot in &mut self.devices {
+            slot.absolute = slot.regions.as_deref().and_then(|regions| {
+                AbsoluteMapper::new_or_bounds(regions, &self.options.target).ok()
+            });
+        }
     }
 
     pub fn wait_ready(&mut self, timeout: Duration) -> Result<(), InputError> {
@@ -293,13 +320,17 @@ impl LibeiInjector {
         match event {
             EiEvent::SeatAdded(added) => added.seat.bind_capabilities(self.bound),
             EiEvent::DeviceAdded(added) => {
-                let absolute = self.absolute_mapper(&added.device);
+                let regions = absolute_regions(&added.device);
+                let absolute = regions.as_deref().and_then(|regions| {
+                    AbsoluteMapper::new_or_bounds(regions, &self.options.target).ok()
+                });
                 let lock_masks = lock_masks_of(&added.device);
 
                 self.devices.push(DeviceSlot {
                     device: added.device,
                     resumed: false,
                     emulating: false,
+                    regions,
                     absolute,
                     lock_masks,
                 });
@@ -342,31 +373,9 @@ impl LibeiInjector {
         }
     }
 
-    fn absolute_mapper(&self, device: &event::Device) -> Option<AbsoluteMapper> {
-        if !device.has_capability(DeviceCapability::PointerAbsolute)
-            && !device.has_capability(DeviceCapability::Touch)
-        {
-            return None;
-        }
-
-        let regions: Vec<MappedRegion> = device
-            .regions()
-            .iter()
-            .map(|region| MappedRegion {
-                region: Region {
-                    x: pixels(region.x),
-                    y: pixels(region.y),
-                    width: pixels(region.width),
-                    height: pixels(region.height),
-                },
-                mapping_id: region.mapping_id.clone(),
-            })
-            .collect();
-
-        AbsoluteMapper::new_or_bounds(&regions, &self.options.target).ok()
-    }
-
     fn send(&mut self, request: EiRequest) -> Result<(), InputError> {
+        self.refresh_target();
+
         let capability = request.capability();
         let serial = self.converter.connection().serial();
         let timestamp = now_micros();
@@ -593,6 +602,30 @@ fn now_micros() -> u64 {
     let nanos = u64::try_from(now.tv_nsec).unwrap_or_default();
 
     seconds * MICROS_PER_SECOND + nanos / NANOS_PER_MICRO
+}
+
+fn absolute_regions(device: &event::Device) -> Option<Vec<MappedRegion>> {
+    if !device.has_capability(DeviceCapability::PointerAbsolute)
+        && !device.has_capability(DeviceCapability::Touch)
+    {
+        return None;
+    }
+
+    Some(
+        device
+            .regions()
+            .iter()
+            .map(|region| MappedRegion {
+                region: Region {
+                    x: pixels(region.x),
+                    y: pixels(region.y),
+                    width: pixels(region.width),
+                    height: pixels(region.height),
+                },
+                mapping_id: region.mapping_id.clone(),
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

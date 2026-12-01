@@ -9,11 +9,17 @@ use std::{
 
 use parking_lot::{Mutex, MutexGuard};
 use rusplay_capture::{
-    CaptureError, CursorUpdate, Frame, OutputOffer, ShmFallback, SourceRefresh, Subscriber,
+    CaptureError, CursorUpdate, Frame, OutputOffer, ShmFallback, Signal, SourceRefresh, Subscriber,
 };
+use rusplay_config::InitialDisplay;
 use rusplay_core::{BitDepth, ColorSpace, FrameRate, Resolution};
 
-use crate::{tuning::TuningRefusals, upload::source_depth};
+use crate::{
+    displays::{DisplayEntry, DisplaySet, Layout},
+    picture::Picture,
+    tuning::TuningRefusals,
+    upload::source_depth,
+};
 
 pub trait FrameSource: Send {
     fn next_frame(&mut self, timeout: Duration) -> Result<Option<Frame>, CaptureError>;
@@ -32,6 +38,10 @@ pub trait FrameSource: Send {
 
     fn source_refresh(&self) -> Option<SourceRefresh> {
         None
+    }
+
+    fn signal_frames(&self, _signal: &Signal) -> bool {
+        false
     }
 }
 
@@ -55,11 +65,19 @@ impl SourceTraits {
     }
 }
 
+pub(crate) type Sources = Vec<Box<dyn FrameSource>>;
+pub(crate) type LatestFrames = Vec<Option<Arc<Frame>>>;
+
 pub struct CaptureFeed {
-    source: Mutex<Box<dyn FrameSource>>,
-    retained: Mutex<Option<Frame>>,
-    cursor: Option<Subscriber<CursorUpdate>>,
-    cursor_state: Mutex<Option<CursorUpdate>>,
+    sources: Mutex<Sources>,
+    displays: DisplaySet,
+    signalled: bool,
+    retained: Mutex<Option<Picture>>,
+    latest: Mutex<LatestFrames>,
+    layout: Mutex<Option<Layout>>,
+    cursors: Vec<Option<Subscriber<CursorUpdate>>>,
+    cursor_signal: Option<Signal>,
+    cursor_state: Mutex<Vec<Option<CursorUpdate>>>,
     fallback: Option<ShmFallback>,
     offer: Option<OutputOffer>,
     refresh: Option<SourceRefresh>,
@@ -74,35 +92,105 @@ impl CaptureFeed {
     }
 
     pub(crate) fn tuned(source: impl FrameSource + 'static, refusals: TuningRefusals) -> Arc<Self> {
+        Self::with_displays(
+            vec![(DisplayEntry::default(), Box::new(source))],
+            InitialDisplay::First,
+            refusals,
+        )
+    }
+
+    pub(crate) fn with_displays(
+        mut displays: Vec<(DisplayEntry, Box<dyn FrameSource>)>,
+        initial: InitialDisplay,
+        refusals: TuningRefusals,
+    ) -> Arc<Self> {
+        displays.truncate(rusplay_protocol::HostDisplays::MAX_DISPLAYS);
+
+        let (entries, sources): (Vec<_>, Sources) = displays.into_iter().unzip();
+        let displays = DisplaySet::new(entries, initial);
+        let count = sources.len();
+        let lead = sources.first();
+
+        let mut signalled = count > 1;
+
+        if signalled {
+            for source in &sources {
+                signalled &= source.signal_frames(displays.signal());
+            }
+        }
+
+        let cursors: Vec<_> = sources.iter().map(|source| source.cursor_feed()).collect();
+        let cursor_signal = (cursors.iter().flatten().count() > 1).then(|| {
+            let signal = Signal::default();
+
+            for subscriber in cursors.iter().flatten() {
+                subscriber.notify(signal.clone());
+            }
+            signal
+        });
+
         Arc::new(Self {
             refusals,
-            cursor: source.cursor_feed(),
-            fallback: source.shm_fallback(),
-            offer: source.output_offer(),
-            refresh: source.source_refresh(),
+            cursors,
+            cursor_signal,
+            fallback: lead.and_then(|source| source.shm_fallback()),
+            offer: lead.and_then(|source| source.output_offer()),
+            refresh: lead.and_then(|source| source.source_refresh()),
             traits: Mutex::new(None),
-            source: Mutex::new(Box::new(source)),
+            signalled,
+            displays,
+            sources: Mutex::new(sources),
             retained: Mutex::new(None),
-            cursor_state: Mutex::new(None),
+            latest: Mutex::new(vec![None; count]),
+            layout: Mutex::new(None),
+            cursor_state: Mutex::new(vec![None; count]),
             capture_size: AtomicU64::new(0),
         })
     }
 
-    pub(crate) fn source(&self) -> MutexGuard<'_, Box<dyn FrameSource>> {
-        self.source.lock()
+    pub(crate) fn sources(&self) -> MutexGuard<'_, Sources> {
+        self.sources.lock()
+    }
+
+    pub(crate) fn displays(&self) -> &DisplaySet {
+        &self.displays
+    }
+
+    pub(crate) fn signalled(&self) -> bool {
+        self.signalled
     }
 
     pub(crate) fn thread_priority_failures(&self) -> u64 {
         self.refusals.count()
     }
 
-    pub(crate) fn retain(&self, frame: Frame) {
-        *self.retained.lock() = Some(frame);
+    pub(crate) fn retain(&self, picture: Picture) {
+        *self.retained.lock() = Some(picture);
     }
 
-    pub(crate) fn observe(&self, frame: &Frame) {
-        self.set_capture_size(frame.resolution);
-        *self.traits.lock() = Some(SourceTraits::of(frame));
+    pub(crate) fn observe(&self, picture: &Picture) {
+        self.set_capture_size(picture.resolution());
+        if let Some(frame) = picture.lead() {
+            *self.traits.lock() = Some(SourceTraits::of(frame));
+        }
+
+        let layout = match picture {
+            Picture::Single(_) => None,
+            Picture::Composite(composite) => Some(Layout {
+                canvas: composite.canvas,
+                origins: composite
+                    .frames
+                    .iter()
+                    .map(|placed| placed.origin)
+                    .collect(),
+            }),
+        };
+
+        *self.layout.lock() = layout;
+    }
+
+    pub(crate) fn layout(&self) -> Option<Layout> {
+        self.layout.lock().clone()
     }
 
     pub(crate) fn source_traits(&self) -> Option<SourceTraits> {
@@ -131,8 +219,16 @@ impl CaptureFeed {
         (size.pixel_count() > 0).then_some(size)
     }
 
-    pub(crate) fn take_retained(&self) -> Option<Frame> {
+    pub(crate) fn take_retained(&self) -> Option<Picture> {
         self.retained.lock().take()
+    }
+
+    pub(crate) fn take_latest(&self) -> LatestFrames {
+        std::mem::take(&mut *self.latest.lock())
+    }
+
+    pub(crate) fn keep_latest(&self, latest: LatestFrames) {
+        *self.latest.lock() = latest;
     }
 
     pub(crate) fn shm_fallback(&self) -> Option<ShmFallback> {
@@ -143,15 +239,23 @@ impl CaptureFeed {
         self.offer.clone()
     }
 
-    pub(crate) fn cursor_subscriber(&self) -> Option<Subscriber<CursorUpdate>> {
-        self.cursor.clone()
+    pub(crate) fn cursor_subscribers(&self) -> &[Option<Subscriber<CursorUpdate>>] {
+        &self.cursors
     }
 
-    pub(crate) fn take_cursor_state(&self) -> Option<CursorUpdate> {
-        self.cursor_state.lock().take()
+    pub(crate) fn cursor_signal(&self) -> Option<&Signal> {
+        self.cursor_signal.as_ref()
     }
 
-    pub(crate) fn keep_cursor_state(&self, state: Option<CursorUpdate>) {
+    pub(crate) fn has_cursor(&self) -> bool {
+        self.cursors.iter().any(Option::is_some)
+    }
+
+    pub(crate) fn take_cursor_state(&self) -> Vec<Option<CursorUpdate>> {
+        std::mem::take(&mut *self.cursor_state.lock())
+    }
+
+    pub(crate) fn keep_cursor_state(&self, state: Vec<Option<CursorUpdate>>) {
         *self.cursor_state.lock() = state;
     }
 }
@@ -160,6 +264,7 @@ impl fmt::Debug for CaptureFeed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("CaptureFeed")
+            .field("displays", &self.displays)
             .field("retained", &self.retained.lock().is_some())
             .finish_non_exhaustive()
     }
@@ -171,15 +276,16 @@ mod portal {
 
     use rusplay_capture::{
         CaptureError, CaptureSource, CursorUpdate, DrmFourcc, FormatModifiers, Frame, OutputOffer,
-        PipeWireCapture, PortalSession, RestoreTokenStore, ShmFallback, SourceRefresh,
-        StreamOptions, Subscriber,
+        PipeWireCapture, PortalSession, PortalStream, RestoreTokenStore, ShmFallback, Signal,
+        SourceRefresh, StreamOptions, Subscriber,
     };
     use rusplay_config::Config;
     use rusplay_priority::{ThreadRole, ThreadTuning};
     use rusplay_scale::{DmaBufFormat, DmaBufImporter};
 
     use crate::{
-        CaptureFeed, FrameSource, Gpu, HostError, tuning::TuningRefusals, upload::upload_format_for,
+        CaptureFeed, FrameSource, Gpu, HostError, displays::DisplayEntry, tuning::TuningRefusals,
+        upload::upload_format_for,
     };
 
     const CAPTURE_LOOP_ROLE: ThreadRole = ThreadRole::Frame;
@@ -203,6 +309,11 @@ mod portal {
 
         fn source_refresh(&self) -> Option<SourceRefresh> {
             Some(PipeWireCapture::source_refresh(self))
+        }
+
+        fn signal_frames(&self, signal: &Signal) -> bool {
+            PipeWireCapture::signal_frames(self, signal.clone());
+            true
         }
     }
 
@@ -236,12 +347,32 @@ mod portal {
         let refusals = TuningRefusals::default();
         let tally = refusals.clone();
 
-        let capture =
-            PipeWireCapture::from_portal_with_thread_start(session, options, move || {
-                tally.tune(tuning, CAPTURE_LOOP_ROLE);
-            })?;
+        let captures = PipeWireCapture::from_portal_streams(session, &options, move || {
+            tally.tune(tuning, CAPTURE_LOOP_ROLE);
+        })?;
+        let displays = captures
+            .into_iter()
+            .map(|(stream, capture)| {
+                (
+                    display_entry(stream),
+                    Box::new(capture) as Box<dyn FrameSource>,
+                )
+            })
+            .collect();
 
-        Ok(CaptureFeed::tuned(capture, refusals))
+        Ok(CaptureFeed::with_displays(
+            displays,
+            config.capture.initial_display,
+            refusals,
+        ))
+    }
+
+    fn display_entry(stream: PortalStream) -> DisplayEntry {
+        DisplayEntry {
+            size: stream.size,
+            position: stream.position,
+            mapping_id: stream.mapping_id,
+        }
     }
 
     fn importable_modifiers(importer: Option<&DmaBufImporter>, fourcc: DrmFourcc) -> Vec<u64> {

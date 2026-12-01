@@ -20,6 +20,44 @@ struct State<T> {
 struct Shared<T> {
     state: Mutex<State<T>>,
     ready: Condvar,
+    signals: Mutex<Vec<Signal>>,
+}
+
+impl<T> Shared<T> {
+    fn wake(&self) {
+        self.ready.notify_all();
+        for signal in self.signals.lock().iter() {
+            signal.raise();
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct SignalState {
+    raised: Mutex<bool>,
+    changed: Condvar,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Signal {
+    state: Arc<SignalState>,
+}
+
+impl Signal {
+    pub fn raise(&self) {
+        *self.state.raised.lock() = true;
+        self.state.changed.notify_all();
+    }
+
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let mut raised = self.state.raised.lock();
+        let _ = self
+            .state
+            .changed
+            .wait_while_for(&mut raised, |raised| !*raised, timeout);
+
+        std::mem::take(&mut *raised)
+    }
 }
 
 #[derive(Debug)]
@@ -48,6 +86,7 @@ pub fn latest<T>() -> (Publisher<T>, Subscriber<T>) {
             superseded: 0,
         }),
         ready: Condvar::new(),
+        signals: Mutex::new(Vec::new()),
     });
 
     (
@@ -71,7 +110,7 @@ impl<T> Publisher<T> {
             stale
         };
 
-        self.shared.ready.notify_all();
+        self.shared.wake();
         stale
     }
 
@@ -90,12 +129,12 @@ impl<T> Publisher<T> {
             guard.pending = Some(merged);
         }
 
-        self.shared.ready.notify_all();
+        self.shared.wake();
     }
 
     pub fn close(&self) {
         self.shared.state.lock().closed = true;
-        self.shared.ready.notify_all();
+        self.shared.wake();
     }
 }
 
@@ -132,6 +171,19 @@ impl<T> Subscriber<T> {
 
     pub fn try_recv(&self) -> Received<T> {
         Self::take(&mut self.shared.state.lock())
+    }
+
+    pub fn notify(&self, signal: Signal) {
+        let waiting = {
+            let state = self.shared.state.lock();
+
+            state.pending.is_some() || state.closed
+        };
+
+        if waiting {
+            signal.raise();
+        }
+        self.shared.signals.lock().push(signal);
     }
 
     pub fn superseded(&self) -> u64 {
@@ -207,6 +259,45 @@ mod tests {
         assert_eq!(subscriber.recv(), Some(42));
 
         producer.join().unwrap();
+    }
+
+    #[test]
+    fn a_signal_wakes_for_every_subscriber_it_watches() {
+        let (first, first_subscriber) = latest::<u8>();
+        let (second, second_subscriber) = latest();
+        let signal = Signal::default();
+
+        first_subscriber.notify(signal.clone());
+        second_subscriber.notify(signal.clone());
+
+        let idle = signal.wait(Duration::from_millis(1));
+
+        second.replace(2);
+
+        let woken = signal.wait(Duration::from_secs(5));
+        let spent = signal.wait(Duration::from_millis(1));
+
+        drop(first);
+
+        let closed = signal.wait(Duration::from_secs(5));
+
+        assert!(!idle);
+        assert!(woken);
+        assert!(!spent);
+        assert!(closed);
+        assert_eq!(second_subscriber.try_recv(), Received::Value(2));
+        assert_eq!(first_subscriber.try_recv(), Received::Closed);
+    }
+
+    #[test]
+    fn a_signal_attached_after_a_value_is_raised_at_once() {
+        let (publisher, subscriber) = latest();
+        let signal = Signal::default();
+
+        publisher.replace(1);
+        subscriber.notify(signal.clone());
+
+        assert!(signal.wait(Duration::ZERO));
     }
 
     #[test]

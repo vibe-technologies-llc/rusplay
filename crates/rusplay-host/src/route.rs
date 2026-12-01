@@ -49,13 +49,7 @@ impl Route {
 
         let encoded = !needs_map && same_encoding(&source, stream) && !linear_scale;
         let map = needs_map.then_some(map);
-        let linearise = LineariseSettings {
-            channels: upload.channels,
-            transfer: source.transfer,
-            hdr: source.hdr,
-            matrix: source.matrix_coefficients(),
-            output: OutputLight::Linear,
-        };
+        let linearise = linearise_settings(key);
         let prepare_encoded =
             (!upload.channels.reads_as_rgba()).then(|| LineariseSettings::encoded(upload.channels));
 
@@ -100,6 +94,39 @@ impl Route {
             map,
             input: InputLight::Linear,
         })
+    }
+}
+
+impl Route {
+    pub(crate) fn plan_linear(
+        config: &Config,
+        source: &ColorSpace,
+        capture: Resolution,
+    ) -> Result<Self, ScaleError> {
+        let resolution = config.video.resolution.unwrap_or(capture);
+        let scale = (resolution != capture)
+            .then(|| scale_settings(config, capture, resolution, !source.transfer.is_hdr()));
+        let map = map_settings(config, source);
+        let needs_map = !ColorPlan::new(&map)?.is_identity();
+
+        Ok(Self {
+            read: SourceRead::Raw,
+            prepare: None,
+            scale,
+            relinearise: None,
+            map: needs_map.then_some(map),
+            input: InputLight::Linear,
+        })
+    }
+}
+
+pub(crate) fn linearise_settings(key: &RouteKey) -> LineariseSettings {
+    LineariseSettings {
+        channels: key.upload.channels,
+        transfer: key.color.transfer,
+        hdr: key.color.hdr,
+        matrix: key.color.matrix_coefficients(),
+        output: OutputLight::Linear,
     }
 }
 
@@ -207,6 +234,28 @@ mod tests {
         config.video.color = color;
         config.video.resolution = resolution;
         config
+    }
+
+    #[test]
+    fn a_composite_canvas_starts_linear_and_scales_maps_and_converts() {
+        let native = stream(ColorSpace::default(), None);
+        let scaled = stream(ColorSpace::default(), Some(Resolution::new(32, 16)));
+
+        let same = Route::plan_linear(&native, &srgb(), CAPTURE).unwrap();
+        let smaller = Route::plan_linear(&scaled, &srgb(), CAPTURE).unwrap();
+        let hdr = Route::plan_linear(&native, &pq_bt2020(), CAPTURE).unwrap();
+
+        assert_eq!(same.read, SourceRead::Raw);
+        assert_eq!(same.prepare, None);
+        assert_eq!(same.scale, None);
+        assert_eq!(same.relinearise, None);
+        assert_eq!(same.map, None);
+        assert_eq!(same.input, InputLight::Linear);
+        assert_eq!(
+            smaller.scale.map(|scale| (scale.source, scale.target)),
+            Some((CAPTURE, Resolution::new(32, 16)))
+        );
+        assert!(hdr.map.is_some());
     }
 
     #[test]

@@ -14,14 +14,14 @@ mod token;
 pub use rusplay_core::{BufferLease, DrmFourcc, Frame, FrameBuffer, Plane, ShmBytes};
 
 #[cfg(feature = "pipewire")]
-pub use crate::pipewire::{PipeWireCapture, StreamOptions, default_formats};
+pub use crate::pipewire::{PipeWireCapture, StreamOptions, StreamTarget, default_formats};
 pub use crate::{
     cursor::{
         CursorBitmap, CursorObservation, CursorPixelOrder, CursorPixels, CursorShape,
         CursorTracker, CursorUpdate,
     },
     error::CaptureError,
-    handoff::{Publisher, Received, Subscriber, latest},
+    handoff::{Publisher, Received, Signal, Subscriber, latest},
     lease::ShmFallback,
     modifier::{
         DEFAULT_MODIFIERS, DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR, FormatModifiers,

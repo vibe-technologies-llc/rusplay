@@ -1,4 +1,12 @@
-use std::ops::Range;
+use std::{
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use parking_lot::Mutex;
 
 use crate::{InputError, InputEvent, KeySet, TouchEvent};
 
@@ -141,6 +149,7 @@ pub enum AbsoluteTarget {
     #[default]
     Bounds,
     Mapping(String),
+    Regions(Vec<String>),
 }
 
 impl AbsoluteTarget {
@@ -148,7 +157,50 @@ impl AbsoluteTarget {
         match self {
             Self::Bounds => true,
             Self::Mapping(id) => region.mapping_id.as_deref() == Some(id.as_str()),
+            Self::Regions(ids) => region
+                .mapping_id
+                .as_ref()
+                .is_some_and(|mapping| ids.contains(mapping)),
         }
+    }
+}
+
+#[derive(Debug, Default)]
+struct TargetState {
+    generation: AtomicU64,
+    target: Mutex<AbsoluteTarget>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TargetHandle {
+    state: Arc<TargetState>,
+}
+
+impl TargetHandle {
+    pub fn new(target: AbsoluteTarget) -> Self {
+        Self {
+            state: Arc::new(TargetState {
+                generation: AtomicU64::new(0),
+                target: Mutex::new(target),
+            }),
+        }
+    }
+
+    pub fn set(&self, target: AbsoluteTarget) {
+        let mut current = self.state.target.lock();
+
+        if *current != target {
+            *current = target;
+            self.state.generation.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn current(&self) -> AbsoluteTarget {
+        self.state.target.lock().clone()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.state.generation.load(Ordering::Acquire)
     }
 }
 
@@ -201,7 +253,9 @@ impl AbsoluteMapper {
         target: &AbsoluteTarget,
     ) -> Result<Self, InputError> {
         Self::new(regions, target).or_else(|error| match target {
-            AbsoluteTarget::Mapping(_) => Self::new(regions, &AbsoluteTarget::Bounds),
+            AbsoluteTarget::Mapping(_) | AbsoluteTarget::Regions(_) => {
+                Self::new(regions, &AbsoluteTarget::Bounds)
+            }
             AbsoluteTarget::Bounds => Err(error),
         })
     }
@@ -476,6 +530,75 @@ mod tests {
 
         assert_eq!(mapper.map(0.5, 0.0), (1600.0, 0.0));
         assert_eq!(known.map(0.0, 0.0), (1920.0, 0.0));
+    }
+
+    fn three_outputs() -> [MappedRegion; 3] {
+        [
+            region(0.0, 0.0, 1920.0, 1080.0, Some("left")),
+            region(1920.0, 0.0, 2560.0, 1440.0, Some("middle")),
+            region(4480.0, 200.0, 1280.0, 1024.0, Some("right")),
+        ]
+    }
+
+    #[test]
+    fn a_regions_target_spans_the_union_of_the_listed_outputs() {
+        let regions = three_outputs();
+
+        let pair = AbsoluteMapper::new(
+            &regions,
+            &AbsoluteTarget::Regions(vec!["middle".into(), "right".into()]),
+        )
+        .unwrap();
+        let all = AbsoluteMapper::new(
+            &regions,
+            &AbsoluteTarget::Regions(vec!["left".into(), "middle".into(), "right".into()]),
+        )
+        .unwrap();
+
+        assert_eq!(pair.map(0.0, 0.0), (1920.0, 0.0));
+        assert_eq!(pair.map(0.5, 0.5), (3840.0, 720.0));
+        assert_eq!(all.map(0.0, 0.0), (0.0, 0.0));
+        assert_eq!(all.map(0.5, 0.0), (2880.0, 0.0));
+    }
+
+    #[test]
+    fn a_regions_target_ignores_unknown_ids_and_falls_back_when_none_match() {
+        let regions = three_outputs();
+
+        let partial = AbsoluteMapper::new(
+            &regions,
+            &AbsoluteTarget::Regions(vec!["left".into(), "gone".into()]),
+        )
+        .unwrap();
+        let none = AbsoluteMapper::new(&regions, &AbsoluteTarget::Regions(vec!["gone".into()]));
+        let fallback =
+            AbsoluteMapper::new_or_bounds(&regions, &AbsoluteTarget::Regions(vec!["gone".into()]))
+                .unwrap();
+
+        assert_eq!(partial.map(1.0, 1.0).0.ceil(), 1920.0);
+        assert!(matches!(none, Err(InputError::NoRegion { .. })));
+        assert_eq!(fallback.map(0.5, 0.0), (2880.0, 0.0));
+    }
+
+    #[test]
+    fn a_target_handle_counts_only_real_changes() {
+        let handle = TargetHandle::new(AbsoluteTarget::Mapping("left".into()));
+        let follower = handle.clone();
+
+        let start = follower.generation();
+
+        handle.set(AbsoluteTarget::Mapping("left".into()));
+
+        let unchanged = follower.generation();
+
+        handle.set(AbsoluteTarget::Regions(vec!["left".into(), "right".into()]));
+
+        assert_eq!(unchanged, start);
+        assert_eq!(follower.generation(), start + 1);
+        assert_eq!(
+            follower.current(),
+            AbsoluteTarget::Regions(vec!["left".into(), "right".into()])
+        );
     }
 
     #[test]

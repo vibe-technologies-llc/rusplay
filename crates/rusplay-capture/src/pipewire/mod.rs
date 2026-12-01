@@ -5,7 +5,7 @@ mod format;
 mod raw;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     os::fd::OwnedFd,
     rc::Rc,
     sync::{Arc, mpsc},
@@ -47,9 +47,9 @@ use self::{
 };
 use crate::{
     BufferLease, CaptureError, CaptureSource, DrmFourcc, Frame, FrameBuffer, OutputOffer,
-    OutputRequest, PortalSession, ShmFallback, SourceRefresh,
+    OutputRequest, PortalSession, PortalStream, ShmFallback, SourceRefresh,
     cursor::{CursorTracker, CursorUpdate},
-    handoff::{Publisher, Received, Subscriber, latest},
+    handoff::{Publisher, Received, Signal, Subscriber, latest},
     modifier::FormatModifiers,
     pool::ShmPool,
 };
@@ -102,6 +102,13 @@ impl StreamOptions {
         }
     }
 
+    fn sized_for(&self, stream: &PortalStream) -> Self {
+        Self {
+            size_hint: self.size_hint.or(stream.size),
+            ..self.clone()
+        }
+    }
+
     #[must_use]
     pub fn with_modifiers(mut self, modifiers: Vec<FormatModifiers>) -> Self {
         self.modifiers = modifiers;
@@ -126,13 +133,39 @@ impl StreamOptions {
 }
 
 enum Command {
-    Release(BufferHandle),
-    Offer,
+    Release { stream: usize, handle: BufferHandle },
+    Offer(usize),
     Stop,
 }
 
 type Failure = Arc<Mutex<Option<CaptureError>>>;
 type OfferSlot = Arc<Mutex<Option<OutputRequest>>>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamTarget {
+    pub node_id: u32,
+    pub options: StreamOptions,
+}
+
+struct WorkerThread {
+    control: channel::Sender<Command>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl WorkerThread {
+    fn shutdown(&self) {
+        let _ = self.control.send(Command::Stop);
+        if let Some(worker) = self.worker.lock().take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for WorkerThread {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
 
 pub struct PipeWireCapture {
     deliveries: Subscriber<Frame>,
@@ -141,8 +174,8 @@ pub struct PipeWireCapture {
     fallback: ShmFallback,
     offer: OfferSlot,
     refresh: SourceRefresh,
-    control: channel::Sender<Command>,
-    worker: Option<JoinHandle<()>>,
+    stream: usize,
+    thread: Arc<WorkerThread>,
 }
 
 impl PipeWireCapture {
@@ -160,25 +193,60 @@ impl PipeWireCapture {
         options: StreamOptions,
         on_thread_start: impl FnOnce() + Send + 'static,
     ) -> Result<Self, CaptureError> {
-        let (publisher, deliveries) = latest();
-        let (cursor_publisher, cursor) = latest();
-        let failure = Failure::default();
-        let fallback = ShmFallback::default();
-        let offer = OfferSlot::default();
-        let refresh = SourceRefresh::default();
+        Self::connect_streams(
+            remote,
+            vec![StreamTarget { node_id, options }],
+            on_thread_start,
+        )?
+        .pop()
+        .ok_or(CaptureError::NoStreams)
+    }
+
+    pub fn connect_streams(
+        remote: OwnedFd,
+        targets: Vec<StreamTarget>,
+        on_thread_start: impl FnOnce() + Send + 'static,
+    ) -> Result<Vec<Self>, CaptureError> {
+        if targets.is_empty() {
+            return Err(CaptureError::NoStreams);
+        }
+
         let (control, commands) = channel::channel();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let fallback = ShmFallback::default();
+        let mut setups = Vec::with_capacity(targets.len());
+        let mut handles = Vec::with_capacity(targets.len());
+
+        for StreamTarget { node_id, options } in targets {
+            let (publisher, deliveries) = latest();
+            let (cursor_publisher, cursor) = latest();
+            let failure = Failure::default();
+            let offer = OfferSlot::default();
+            let refresh = SourceRefresh::default();
+
+            setups.push(StreamSetup {
+                node_id,
+                options,
+                publisher,
+                cursor_publisher,
+                failure: Arc::clone(&failure),
+                fallback: fallback.clone(),
+                offer: Arc::clone(&offer),
+                refresh: refresh.clone(),
+            });
+            handles.push((
+                deliveries,
+                cursor,
+                failure,
+                fallback.clone(),
+                offer,
+                refresh,
+            ));
+        }
 
         let setup = WorkerSetup {
             remote,
-            node_id,
-            options,
-            publisher,
-            cursor_publisher,
-            failure: Arc::clone(&failure),
-            fallback: fallback.clone(),
-            offer: Arc::clone(&offer),
-            refresh: refresh.clone(),
+            streams: setups,
             control: control.clone(),
             commands,
         };
@@ -187,25 +255,34 @@ impl PipeWireCapture {
                 let _ = started_tx.send(Err(error));
             }
         })?;
-
-        let mut capture = Self {
-            deliveries,
-            cursor,
-            failure,
-            fallback,
-            offer,
-            refresh,
+        let thread = Arc::new(WorkerThread {
             control,
-            worker: Some(worker),
-        };
+            worker: Mutex::new(Some(worker)),
+        });
+
         match started_rx.recv() {
-            Ok(Ok(())) => Ok(capture),
+            Ok(Ok(())) => Ok(handles
+                .into_iter()
+                .enumerate()
+                .map(
+                    |(stream, (deliveries, cursor, failure, fallback, offer, refresh))| Self {
+                        deliveries,
+                        cursor,
+                        failure,
+                        fallback,
+                        offer,
+                        refresh,
+                        stream,
+                        thread: Arc::clone(&thread),
+                    },
+                )
+                .collect()),
             Ok(Err(error)) => {
-                capture.shutdown();
+                thread.shutdown();
                 Err(error)
             }
             Err(mpsc::RecvError) => {
-                capture.shutdown();
+                thread.shutdown();
                 Err(CaptureError::ThreadExited)
             }
         }
@@ -235,6 +312,27 @@ impl PipeWireCapture {
         Self::connect_with_thread_start(remote, stream.node_id, options, on_thread_start)
     }
 
+    pub fn from_portal_streams(
+        session: PortalSession,
+        options: &StreamOptions,
+        on_thread_start: impl FnOnce() + Send + 'static,
+    ) -> Result<Vec<(PortalStream, Self)>, CaptureError> {
+        let PortalSession {
+            remote, streams, ..
+        } = session;
+        let targets = streams
+            .iter()
+            .map(|stream| StreamTarget {
+                node_id: stream.node_id,
+                options: options.sized_for(stream),
+            })
+            .collect();
+
+        let captures = Self::connect_streams(remote, targets, on_thread_start)?;
+
+        Ok(streams.into_iter().zip(captures).collect())
+    }
+
     pub fn try_next_frame(&mut self) -> Result<Option<Frame>, CaptureError> {
         let received = self.deliveries.try_recv();
         self.resolve(received)
@@ -243,6 +341,10 @@ impl PipeWireCapture {
     pub fn next_frame_timeout(&mut self, timeout: Duration) -> Result<Option<Frame>, CaptureError> {
         let received = self.deliveries.recv_timeout(timeout);
         self.resolve(received)
+    }
+
+    pub fn signal_frames(&self, signal: Signal) {
+        self.deliveries.notify(signal);
     }
 
     pub fn superseded_frames(&self) -> u64 {
@@ -259,12 +361,13 @@ impl PipeWireCapture {
 
     pub fn output_offer(&self) -> OutputOffer {
         let slot = Arc::clone(&self.offer);
-        let control = self.control.clone();
+        let control = self.thread.control.clone();
+        let stream = self.stream;
 
         OutputOffer::new(move |request| {
             *slot.lock() = Some(request);
 
-            let _ = control.send(Command::Offer);
+            let _ = control.send(Command::Offer(stream));
         })
     }
 
@@ -282,13 +385,6 @@ impl PipeWireCapture {
             .take()
             .unwrap_or(CaptureError::StreamEnded)
     }
-
-    fn shutdown(&mut self) {
-        let _ = self.control.send(Command::Stop);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
 }
 
 impl CaptureSource for PipeWireCapture {
@@ -298,12 +394,6 @@ impl CaptureSource for PipeWireCapture {
 
     fn cursor_feed(&self) -> Option<Subscriber<CursorUpdate>> {
         Some(self.cursor.clone())
-    }
-}
-
-impl Drop for PipeWireCapture {
-    fn drop(&mut self) {
-        self.shutdown();
     }
 }
 
@@ -320,8 +410,7 @@ fn spawn_worker(
         .map_err(CaptureError::ThreadSpawn)
 }
 
-struct WorkerSetup {
-    remote: OwnedFd,
+struct StreamSetup {
     node_id: u32,
     options: StreamOptions,
     publisher: Publisher<Frame>,
@@ -330,11 +419,19 @@ struct WorkerSetup {
     fallback: ShmFallback,
     offer: OfferSlot,
     refresh: SourceRefresh,
+}
+
+struct WorkerSetup {
+    remote: OwnedFd,
+    streams: Vec<StreamSetup>,
     control: channel::Sender<Command>,
     commands: channel::Receiver<Command>,
 }
 
 struct Worker {
+    index: usize,
+    stopped: bool,
+    live: Rc<Cell<usize>>,
     options: StreamOptions,
     format: Option<NegotiatedFormat>,
     publisher: Publisher<Frame>,
@@ -360,7 +457,16 @@ impl Worker {
     fn stop(&mut self) {
         self.publisher.close();
         self.cursor_publisher.close();
-        if let Some(mainloop) = self.mainloop.upgrade() {
+        if std::mem::replace(&mut self.stopped, true) {
+            return;
+        }
+
+        let live = self.live.get().saturating_sub(1);
+
+        self.live.set(live);
+        if live == 0
+            && let Some(mainloop) = self.mainloop.upgrade()
+        {
             mainloop.quit();
         }
     }
@@ -457,9 +563,10 @@ impl Worker {
     fn lease(&self, buffer: DequeuedBuffer<'_>) -> BufferLease {
         let handle = self.held.borrow_mut().hold(buffer);
         let control = self.control.clone();
+        let stream = self.index;
 
         BufferLease::new(move || {
-            let _ = control.send(Command::Release(handle));
+            let _ = control.send(Command::Release { stream, handle });
         })
     }
 
@@ -602,6 +709,27 @@ fn offer_params(stream: &Stream, options: &StreamOptions) -> Result<(), CaptureE
     Ok(())
 }
 
+struct Connected {
+    stream: StreamRc,
+    held: Rc<RefCell<HeldBuffers>>,
+    offer: OfferSlot,
+    fallback: ShmFallback,
+    failure: Failure,
+    base: StreamOptions,
+}
+
+impl Connected {
+    fn offer(&self) -> Result<(), CaptureError> {
+        let Some(request) = *self.offer.lock() else {
+            return Ok(());
+        };
+        let mut options = self.base.offering(request);
+
+        options.prefer_dmabuf &= !self.fallback.is_requested();
+        offer_params(&self.stream, &options)
+    }
+}
+
 fn run_worker(
     setup: WorkerSetup,
     started: &mpsc::SyncSender<Result<(), CaptureError>>,
@@ -611,75 +739,93 @@ fn run_worker(
     let mainloop = MainLoopRc::new(None)?;
     let context = ContextRc::new(&mainloop, None)?;
     let core = context.connect_fd_rc(setup.remote, None)?;
-    let stream = StreamRc::new(
-        core,
-        STREAM_NAME,
-        properties! {
-            *keys::MEDIA_TYPE => "Video",
-            *keys::MEDIA_CATEGORY => "Capture",
-            *keys::MEDIA_ROLE => "Screen",
-        },
-    )?;
+    let drops_unmatched = drops_unmatched_properties(&library_version());
+    let live = Rc::new(Cell::new(setup.streams.len()));
+    let epoch = Instant::now();
+    let mut connected = Vec::with_capacity(setup.streams.len());
+    let mut listeners = Vec::with_capacity(setup.streams.len());
 
-    let mut options = setup.options;
+    for (index, stream_setup) in setup.streams.into_iter().enumerate() {
+        let stream = StreamRc::new(
+            core.clone(),
+            STREAM_NAME,
+            properties! {
+                *keys::MEDIA_TYPE => "Video",
+                *keys::MEDIA_CATEGORY => "Capture",
+                *keys::MEDIA_ROLE => "Screen",
+            },
+        )?;
 
-    if !drops_unmatched_properties(&library_version()) {
-        options.color_preference = None;
+        let mut options = stream_setup.options;
+
+        if !drops_unmatched {
+            options.color_preference = None;
+        }
+
+        let params = options.enum_formats()?;
+        let held = Rc::new(RefCell::new(HeldBuffers::default()));
+        let worker = Worker {
+            index,
+            stopped: false,
+            live: Rc::clone(&live),
+            options: options.clone(),
+            format: None,
+            publisher: stream_setup.publisher,
+            cursor_publisher: stream_setup.cursor_publisher,
+            cursor: CursorTracker::default(),
+            held: Rc::clone(&held),
+            shm_pool: ShmPool::default(),
+            failure: Arc::clone(&stream_setup.failure),
+            fallback: stream_setup.fallback.clone(),
+            offer: Arc::clone(&stream_setup.offer),
+            refresh: stream_setup.refresh,
+            control: setup.control.clone(),
+            mainloop: mainloop.downgrade(),
+            epoch,
+        };
+        let listener = stream
+            .add_local_listener_with_user_data(worker)
+            .state_changed(|_, worker, _, new| worker.on_state_changed(new))
+            .param_changed(|stream, worker, id, param| worker.on_param_changed(stream, id, param))
+            .process(|stream, worker| worker.on_process(stream))
+            .remove_buffer(|_, worker, buffer| worker.held.borrow_mut().forget(buffer))
+            .register()?;
+
+        stream.connect(
+            Direction::Input,
+            Some(stream_setup.node_id),
+            StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
+            &mut as_pods(&params)?,
+        )?;
+
+        listeners.push(listener);
+        connected.push(Connected {
+            stream,
+            held,
+            offer: stream_setup.offer,
+            fallback: stream_setup.fallback,
+            failure: stream_setup.failure,
+            base: options,
+        });
     }
-
-    let params = options.enum_formats()?;
-    let held = Rc::new(RefCell::new(HeldBuffers::default()));
-    let offered_options = options.clone();
-    let offer_failure = Arc::clone(&setup.failure);
-    let worker = Worker {
-        options,
-        format: None,
-        publisher: setup.publisher,
-        cursor_publisher: setup.cursor_publisher,
-        cursor: CursorTracker::default(),
-        held: Rc::clone(&held),
-        shm_pool: ShmPool::default(),
-        failure: setup.failure,
-        fallback: setup.fallback.clone(),
-        offer: Arc::clone(&setup.offer),
-        refresh: setup.refresh.clone(),
-        control: setup.control,
-        mainloop: mainloop.downgrade(),
-        epoch: Instant::now(),
-    };
-    let _listener = stream
-        .add_local_listener_with_user_data(worker)
-        .state_changed(|_, worker, _, new| worker.on_state_changed(new))
-        .param_changed(|stream, worker, id, param| worker.on_param_changed(stream, id, param))
-        .process(|stream, worker| worker.on_process(stream))
-        .remove_buffer(|_, worker, buffer| worker.held.borrow_mut().forget(buffer))
-        .register()?;
-
-    stream.connect(
-        Direction::Input,
-        Some(setup.node_id),
-        StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
-        &mut as_pods(&params)?,
-    )?;
 
     let _commands = setup.commands.attach(mainloop.loop_(), {
         let mainloop = mainloop.downgrade();
-        let stream = stream.clone();
-        let offer = setup.offer;
-        let fallback = setup.fallback;
-        let failure = offer_failure;
-        let base = offered_options;
         move |command| match command {
-            Command::Release(handle) => held.borrow_mut().release(handle, &stream),
-            Command::Offer => {
-                let Some(request) = *offer.lock() else {
+            Command::Release { stream, handle } => {
+                if let Some(connected) = connected.get(stream) {
+                    connected
+                        .held
+                        .borrow_mut()
+                        .release(handle, &connected.stream);
+                }
+            }
+            Command::Offer(stream) => {
+                let Some(connected) = connected.get(stream) else {
                     return;
                 };
-                let mut options = base.offering(request);
-
-                options.prefer_dmabuf &= !fallback.is_requested();
-                if let Err(error) = offer_params(&stream, &options) {
-                    failure.lock().get_or_insert(error);
+                if let Err(error) = connected.offer() {
+                    connected.failure.lock().get_or_insert(error);
                     if let Some(mainloop) = mainloop.upgrade() {
                         mainloop.quit();
                     }
@@ -696,6 +842,7 @@ fn run_worker(
     let _ = started.send(Ok(()));
 
     mainloop.run();
+    drop(listeners);
     Ok(())
 }
 

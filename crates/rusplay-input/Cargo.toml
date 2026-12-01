@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 gamepad = ["dep:evdev", "dep:rustix"]
-libei = ["dep:ashpd", "dep:reis", "dep:rustix"]
+libei = ["dep:ashpd", "dep:parking_lot", "dep:reis", "dep:rustix"]
 wayland = [
     "dep:parking_lot",
     "dep:rustix",

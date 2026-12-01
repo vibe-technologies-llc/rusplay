@@ -16,6 +16,7 @@ use crate::{CaptureError, RestoreTokenStore};
 pub struct PortalStream {
     pub node_id: u32,
     pub size: Option<Resolution>,
+    pub position: Option<(i32, i32)>,
     pub mapping_id: Option<String>,
 }
 
@@ -71,7 +72,7 @@ impl PortalSession {
         let sources = SelectSourcesOptions::default()
             .set_cursor_mode(portal_cursor(config.cursor))
             .set_sources(portal_sources(config.source))
-            .set_multiple(false)
+            .set_multiple(selects_multiple(config))
             .set_persist_mode(persist)
             .set_restore_token(restore_token);
 
@@ -87,6 +88,7 @@ impl PortalSession {
             .map(|stream| PortalStream {
                 node_id: stream.pipe_wire_node_id(),
                 size: stream.size().and_then(resolution_from_portal),
+                position: stream.position(),
                 mapping_id: stream.mapping_id().map(str::to_owned),
             })
             .collect();
@@ -124,7 +126,7 @@ impl SharedScreencast {
         let sources = SelectSourcesOptions::default()
             .set_cursor_mode(portal_cursor(config.cursor))
             .set_sources(portal_sources(config.source))
-            .set_multiple(false);
+            .set_multiple(selects_multiple(config));
 
         proxy.select_sources(session, sources).await?;
 
@@ -156,6 +158,10 @@ impl SharedScreencast {
 
 pub fn portal_resolution(width: i32, height: i32) -> Option<Resolution> {
     resolution_from_portal((width, height))
+}
+
+fn selects_multiple(config: &CaptureConfig) -> bool {
+    config.multiple_displays && config.source == SourceKind::Monitor
 }
 
 fn portal_cursor(mode: CursorMode) -> PortalCursorMode {
@@ -211,6 +217,25 @@ mod tests {
             SourceType::MONITOR | SourceType::WINDOW
         );
         assert_eq!(portal_sources(SourceKind::Virtual), SourceType::VIRTUAL);
+    }
+
+    #[test]
+    fn only_monitor_capture_asks_the_chooser_for_several_displays() {
+        let monitor = CaptureConfig::default();
+        let single = CaptureConfig {
+            multiple_displays: false,
+            ..CaptureConfig::default()
+        };
+        let others = [SourceKind::Window, SourceKind::Any, SourceKind::Virtual].map(|source| {
+            CaptureConfig {
+                source,
+                ..CaptureConfig::default()
+            }
+        });
+
+        assert!(selects_multiple(&monitor));
+        assert!(!selects_multiple(&single));
+        assert!(others.iter().all(|config| !selects_multiple(config)));
     }
 
     #[test]
