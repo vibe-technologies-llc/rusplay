@@ -9,7 +9,7 @@ use crate::{
     chrome::{self, Frame},
     cli::Launch,
     host_page::{HostLaunchPreference, HostPageView},
-    hosts::{ConnectRequested, HostsView},
+    hosts::{ClientBitrateSaved, ConnectRequested, HostsView},
     notice::{Notice, NoticeRaised, error_chain},
     session,
     settings::{FormModel, HostSettingsSaved, SettingsView},
@@ -110,17 +110,7 @@ impl RusplayApp {
         });
 
         hosts.update(cx, HostsView::refresh);
-        subscriptions.push(cx.subscribe(&hosts, |this, _, event: &NoticeRaised, cx| {
-            this.notice = Some(event.0.clone());
-            cx.notify();
-        }));
-        subscriptions.push(cx.subscribe_in(
-            &hosts,
-            window,
-            |this, _, event: &ConnectRequested, window, cx| {
-                this.start_stream(event.clone(), window, cx);
-            },
-        ));
+        subscriptions.extend(hosts_subscriptions(&hosts, window, cx));
 
         let hosting = cx.new(|cx| HostPageView::new(environment.clone(), cx));
 
@@ -250,7 +240,20 @@ impl RusplayApp {
         });
         self.sync_settings_streaming(cx);
         self.notice = Some(Notice::Info(format!("Connecting to {host_name}")));
+        self.sync_streamed(cx);
         cx.notify();
+    }
+
+    fn sync_streamed(&mut self, cx: &mut Context<Self>) {
+        let streamed = self
+            .stream
+            .iter()
+            .chain(&self.abandoned)
+            .map(|active| active.view.read(cx).host_id())
+            .collect();
+
+        self.hosts
+            .update(cx, |hosts, cx| hosts.set_streamed(streamed, cx));
     }
 
     fn stream_event(
@@ -303,6 +306,7 @@ impl RusplayApp {
             }
             cx.quit();
         }
+        self.sync_streamed(cx);
         cx.notify();
     }
 
@@ -477,6 +481,31 @@ impl RusplayApp {
                     .child(KEY_HINTS),
             )
     }
+}
+
+fn hosts_subscriptions(
+    hosts: &Entity<HostsView>,
+    window: &mut Window,
+    cx: &mut Context<RusplayApp>,
+) -> Vec<Subscription> {
+    vec![
+        cx.subscribe(hosts, |this, _, event: &NoticeRaised, cx| {
+            this.notice = Some(event.0.clone());
+            cx.notify();
+        }),
+        cx.subscribe_in(
+            hosts,
+            window,
+            |this, _, event: &ConnectRequested, window, cx| {
+                this.start_stream(event.clone(), window, cx);
+            },
+        ),
+        cx.subscribe(hosts, |this, _, event: &ClientBitrateSaved, cx| {
+            if let Some(settings) = &this.settings {
+                settings.update(cx, |settings, cx| settings.note_client_bitrate(event.0, cx));
+            }
+        }),
+    ]
 }
 
 fn host_subscriptions(

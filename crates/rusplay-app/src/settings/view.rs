@@ -1177,6 +1177,35 @@ impl SettingsView {
         }
     }
 
+    pub fn note_client_bitrate(&mut self, kbps: u32, cx: &mut Context<Self>) {
+        let Some(index) = FIELDS.iter().position(|field| {
+            field.path == "video.bitrate_kbps" && field.audience == Audience::Client
+        }) else {
+            return;
+        };
+        let apply = |saved: &mut Config, form: &mut FormModel| {
+            saved.video.bitrate_kbps = kbps;
+            if let Ok(fresh) = FormModel::from_config(saved, ConfigRole::Client) {
+                form.set_text(index, fresh.text(index).to_owned());
+            }
+        };
+
+        if self.role == ConfigRole::Client {
+            apply(&mut self.saved, &mut self.form);
+            self.dirty = self.form.build().is_ok_and(|config| config != self.saved);
+            self.errors.remove(&index);
+            if let Some(Some(input)) = self.inputs.get(index) {
+                let text = self.form.text(index).to_owned();
+
+                input.update(cx, |input, cx| input.set_text(&text, cx));
+            }
+            cx.notify();
+        } else if let Some(state) = &mut self.parked {
+            apply(&mut state.saved, &mut state.form);
+            state.dirty = state.form.build().is_ok_and(|config| config != state.saved);
+        }
+    }
+
     pub fn note_host_launch(&mut self, enabled: bool) {
         let Some(index) = FIELDS
             .iter()

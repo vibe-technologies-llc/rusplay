@@ -20,6 +20,7 @@ pub enum Stage {
     Microphone,
     Cursor,
     Input,
+    Probe,
 }
 
 impl Stage {
@@ -33,6 +34,7 @@ impl Stage {
             Self::Microphone => "microphone",
             Self::Cursor => "cursor",
             Self::Input => "input",
+            Self::Probe => "probe",
         }
     }
 }

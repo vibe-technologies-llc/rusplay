@@ -91,6 +91,16 @@ pub enum ClientError {
     HelloUndeliverable,
     #[error("nothing arrived from the host for {0:?}")]
     HostSilent(Duration),
+    #[error("the link test was cancelled")]
+    LinkTestCancelled,
+    #[error("the host never reported what it sent for link test step {step}")]
+    LinkTestUnanswered { step: u16 },
+    #[error("the host sent {sent} probe datagrams for the first link test step and none arrived")]
+    LinkTestNoProbes { sent: u32 },
+    #[error("the host sent no probe datagrams for link test step {step}")]
+    LinkTestNothingSent { step: u16 },
+    #[error("the host ended the session during the link test")]
+    LinkTestEndedByHost,
     #[error("audio codec {codec} is not compiled into this client")]
     AudioCodecNotCompiled { codec: AudioCodec },
     #[error("the microphone needs the pipewire feature, or audio.microphone.enabled turned off")]

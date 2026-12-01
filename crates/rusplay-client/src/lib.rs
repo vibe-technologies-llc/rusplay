@@ -15,6 +15,7 @@ mod formats;
 mod hardware;
 mod host_book;
 mod input;
+mod link_test;
 mod microphone;
 mod name;
 mod packet_dump;
@@ -71,6 +72,10 @@ pub use crate::{
     formats::{decoder_formats, resolve_decoder},
     host_book::{HostBook, SavedHost},
     input::InputHandle,
+    link_test::{
+        LinkTest, LinkTestOutcome, LinkTestPhase, LinkTestPlan, LinkTestProgress, LinkTestResult,
+        LinkTestStepResult, LinkTestVerdict, ProbeSample,
+    },
     microphone::default_microphone,
     quality::QualityState,
     session::{ClientSession, ClientStream, Credentials, Gpu},

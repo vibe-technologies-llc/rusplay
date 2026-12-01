@@ -58,6 +58,8 @@ pub struct HostStats {
     pub rumble_dropped: u64,
     pub feedback_sent: u64,
     pub feedback_dropped: u64,
+    pub link_test_steps: u64,
+    pub probe_datagrams_sent: u64,
     pub thread_priority_failures: u64,
     pub rtt: Option<Duration>,
 }
@@ -138,6 +140,8 @@ pub(crate) struct Counters {
     pub rumble_dropped: Counter,
     pub feedback_sent: Counter,
     pub feedback_dropped: Counter,
+    pub link_test_steps: Counter,
+    pub probe_datagrams_sent: Counter,
     pub thread_priority_failures: Counter,
     rtt_nanos: Counter,
 }
@@ -198,6 +202,8 @@ impl Counters {
             rumble_dropped: self.rumble_dropped.get(),
             feedback_sent: self.feedback_sent.get(),
             feedback_dropped: self.feedback_dropped.get(),
+            link_test_steps: self.link_test_steps.get(),
+            probe_datagrams_sent: self.probe_datagrams_sent.get(),
             thread_priority_failures: self.thread_priority_failures.get(),
             rtt: match self.rtt_nanos.get() {
                 0 => None,

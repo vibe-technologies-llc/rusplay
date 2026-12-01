@@ -1,5 +1,6 @@
 mod clipboard;
 mod input;
+mod link_test;
 mod media;
 mod microphone;
 mod priority;

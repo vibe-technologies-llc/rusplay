@@ -26,7 +26,7 @@ use crate::{
     audio::{self, AudioLinks, AudioSourceFactory, default_audio_source},
     capture,
     clipboard::{ClipboardOpener, default_clipboard_opener, open_link},
-    control::{ControlLinks, ControlStage, HintPolicy},
+    control::{ControlLinks, ControlStage, HintPolicy, LinkTestLimits},
     cursor::{self, CursorLinks},
     encode::{self, EncodeLinks, PipelineFactory, QualityTiming},
     input::{self, InputFeed, InputLinks},
@@ -287,6 +287,10 @@ impl HostSession {
                 )),
                 virtual_output: self.virtual_output(feed),
                 clipboard: self.open_clipboard(&mut stream),
+                link_test: LinkTestLimits {
+                    max_kbps: network.link_test_kbps_range().1,
+                    tuning: stream.tuning,
+                },
             },
         )?;
 
@@ -407,9 +411,12 @@ fn send_options(config: &Config) -> SendOptions {
 const fn thread_role(stage: Stage) -> Option<ThreadRole> {
     match stage {
         Stage::Encode | Stage::Control => Some(ThreadRole::Frame),
-        Stage::Capture | Stage::Send | Stage::Audio | Stage::Microphone | Stage::Input => {
-            Some(ThreadRole::TimerDriven)
-        }
+        Stage::Capture
+        | Stage::Send
+        | Stage::Audio
+        | Stage::Microphone
+        | Stage::Input
+        | Stage::Probe => Some(ThreadRole::TimerDriven),
         Stage::Cursor => None,
     }
 }

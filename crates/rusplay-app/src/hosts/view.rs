@@ -1,16 +1,31 @@
-use gpui::{
-    Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div, prelude::*, px,
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
-use rusplay_client::{Credentials, DiscoveredHost, HostBook, PeerRecord, Pin};
+
+use gpui::{
+    AnyElement, Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div,
+    prelude::*, px,
+};
+use parking_lot::Mutex;
+use rusplay_client::{
+    ClientError, Credentials, DiscoveredHost, HostBook, LinkTestProgress, LinkTestResult,
+    PeerRecord, Pin,
+};
 use rusplay_config::{Config, ConfigEnvironment, HostProfile};
 
 use crate::{
     hosts::{
+        link_test::{self, LinkTestLines, LinkTestState},
         model::{HostEntry, HostId, HostList, HostOrigin},
         profile::{self, ProfileRow, Source},
     },
     notice::{Notice, NoticeRaised, error_chain},
     session::{self, SessionError},
+    stats::bitrate_text,
     theme,
     widgets::{
         controls::{
@@ -23,11 +38,28 @@ use crate::{
 
 const SIDE_PANEL_WIDTH: f32 = 320.0;
 const PROFILE_LABEL_WIDTH: f32 = 130.0;
+const LINK_TEST_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
 pub struct ConnectRequested {
     pub host: HostEntry,
     pub credentials: Credentials,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientBitrateSaved(pub u32);
+
+struct RunningTest {
+    progress: Arc<Mutex<Option<LinkTestProgress>>>,
+    cancel: Arc<AtomicBool>,
+    _result: Task<()>,
+    _poller: Task<()>,
+}
+
+impl Drop for RunningTest {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 pub struct HostsView {
@@ -39,11 +71,15 @@ pub struct HostsView {
     name_input: Entity<TextField>,
     address_input: Entity<TextField>,
     pin_input: Entity<TextField>,
+    link_test: Option<LinkTestState>,
+    running_test: Option<RunningTest>,
+    streamed: Vec<HostId>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<NoticeRaised> for HostsView {}
 impl EventEmitter<ConnectRequested> for HostsView {}
+impl EventEmitter<ClientBitrateSaved> for HostsView {}
 
 impl HostsView {
     pub fn new(
@@ -81,8 +117,193 @@ impl HostsView {
             name_input,
             address_input,
             pin_input,
+            link_test: None,
+            running_test: None,
+            streamed: Vec::new(),
             _subscriptions: vec![submit, connect],
         }
+    }
+
+    pub fn set_streamed(&mut self, hosts: Vec<HostId>, cx: &mut Context<Self>) {
+        if !hosts.is_empty()
+            && let Some(running) = &self.running_test
+        {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+
+        self.streamed = hosts;
+        cx.notify();
+    }
+
+    fn testing(&self, id: HostId) -> bool {
+        self.link_test
+            .as_ref()
+            .is_some_and(|state| state.is_running_for(id))
+    }
+
+    fn test_link(&mut self, cx: &mut Context<Self>) {
+        let Some(host) = self.hosts.selected().cloned() else {
+            return;
+        };
+        let Some(peer) = host.peer.clone() else {
+            notify(
+                Notice::Failure(format!("Pair with {} before testing the link", host.name)),
+                cx,
+            );
+            return;
+        };
+
+        if self.running_test.is_some() || self.streamed.contains(&host.id) {
+            return;
+        }
+
+        let progress = Arc::new(Mutex::new(None));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let environment = self.environment.clone();
+
+        let (slot, cancelled) = (Arc::clone(&progress), Arc::clone(&cancel));
+        let address = host.address;
+        let id = host.id;
+
+        let testing = cx.background_spawn(async move {
+            session::test_link(
+                &environment,
+                address,
+                &Credentials::Peer(peer),
+                |update| *slot.lock() = Some(update),
+                &cancelled,
+            )
+        });
+        let result = cx.spawn(async move |this, cx| {
+            let outcome = testing.await;
+
+            this.update(cx, |this, cx| this.link_tested(&host, outcome, cx))
+                .ok();
+        });
+        let poller = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LINK_TEST_POLL).await;
+                if this.update(cx, Self::poll_link_test).is_err() {
+                    break;
+                }
+            }
+        });
+
+        self.link_test = Some(LinkTestState::Running {
+            host: id,
+            progress: None,
+        });
+        self.running_test = Some(RunningTest {
+            progress,
+            cancel,
+            _result: result,
+            _poller: poller,
+        });
+        cx.notify();
+    }
+
+    fn poll_link_test(&mut self, cx: &mut Context<Self>) {
+        let Some(running) = &self.running_test else {
+            return;
+        };
+        let latest = *running.progress.lock();
+
+        if let Some(LinkTestState::Running { progress, .. }) = &mut self.link_test
+            && *progress != latest
+        {
+            *progress = latest;
+            cx.notify();
+        }
+    }
+
+    fn link_tested(
+        &mut self,
+        host: &HostEntry,
+        outcome: Result<LinkTestResult, SessionError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.running_test = None;
+
+        match outcome {
+            Ok(result) => {
+                let lines = link_test::result_lines(&result);
+
+                notify(
+                    Notice::Info(format!("Link to {}: {}", host.name, lines.headline)),
+                    cx,
+                );
+                self.link_test = Some(LinkTestState::Done {
+                    host: host.id,
+                    result,
+                });
+            }
+            Err(SessionError::Client(ClientError::LinkTestCancelled)) => {
+                self.link_test = None;
+                notify(
+                    Notice::Info(format!("Link test of {} cancelled", host.name)),
+                    cx,
+                );
+            }
+            Err(error) => {
+                self.link_test = None;
+                notify(
+                    Notice::Failure(format!(
+                        "Could not test the link to {}: {}",
+                        host.name,
+                        error_chain(&error)
+                    )),
+                    cx,
+                );
+            }
+        }
+
+        cx.notify();
+    }
+
+    fn cancel_link_test(&mut self, cx: &mut Context<Self>) {
+        if let Some(running) = &self.running_test {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+        cx.notify();
+    }
+
+    fn dismiss_link_test(&mut self, cx: &mut Context<Self>) {
+        if self.running_test.is_none() {
+            self.link_test = None;
+        }
+        cx.notify();
+    }
+
+    fn use_link_test(&mut self, cx: &mut Context<Self>) {
+        let Some(LinkTestState::Done { result, .. }) = &self.link_test else {
+            return;
+        };
+        let kbps = result.suggested_kbps;
+
+        match session::save_client_bitrate(&self.environment, kbps) {
+            Ok(path) => {
+                self.link_test = None;
+                self.global.video.bitrate_kbps = kbps;
+                cx.emit(ClientBitrateSaved(kbps));
+                notify(
+                    Notice::Info(format!(
+                        "Bitrate set to {} in {}",
+                        bitrate_text(kbps),
+                        path.display()
+                    )),
+                    cx,
+                );
+            }
+            Err(error) => notify(
+                Notice::Failure(format!(
+                    "Could not save the bitrate: {}",
+                    error_chain(&error)
+                )),
+                cx,
+            ),
+        }
+
+        cx.notify();
     }
 
     pub fn remember_peer(&mut self, id: HostId, peer: PeerRecord, cx: &mut Context<Self>) -> bool {
@@ -292,6 +513,17 @@ impl HostsView {
             return;
         };
 
+        if self.testing(host.id) {
+            notify(
+                Notice::Info(format!(
+                    "Testing the link to {}; cancel the test to connect now",
+                    host.name
+                )),
+                cx,
+            );
+            return;
+        }
+
         let credentials = if let Some(peer) = &host.peer {
             Credentials::Peer(peer.clone())
         } else {
@@ -331,7 +563,11 @@ impl HostsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let selected = self.hosts.selected_index() == Some(index);
-        let (state, tone) = host_state(host);
+        let (state, tone) = if self.testing(host.id) {
+            ("Testing link", Tone::Neutral)
+        } else {
+            host_state(host)
+        };
 
         div()
             .id(("host", index))
@@ -528,6 +764,18 @@ impl HostsView {
             );
         };
         let paired = host.peer.is_some();
+        let testing = self.testing(host.id);
+        let link_test = self
+            .link_test
+            .as_ref()
+            .filter(|state| state.host() == host.id);
+        let showing_result = link_test.is_some_and(|state| !state.is_running());
+        let connect_style = if showing_result {
+            ButtonStyle::Secondary
+        } else {
+            ButtonStyle::Primary
+        };
+        let link_panel = link_test.map(|state| self.render_link_test(state, cx));
 
         let credentials = if paired {
             div()
@@ -579,30 +827,122 @@ impl HostsView {
             .child(credentials)
             .child(
                 div().pt_4().child(
-                    button("connect", "Connect", ButtonStyle::Primary, true)
+                    button("connect", "Connect", connect_style, !testing)
                         .w_full()
                         .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
                 ),
             )
+            .children(link_panel)
+            .child(self.render_host_actions(host, cx))
+    }
+
+    fn render_host_actions(
+        &self,
+        host: &HostEntry,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let paired = host.peer.is_some();
+        let can_test = paired && self.running_test.is_none() && !self.streamed.contains(&host.id);
+
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .pt_2()
+            .when(paired, |this| {
+                this.child(
+                    button("test-link", "Test link", ButtonStyle::Secondary, can_test)
+                        .on_click(cx.listener(|this, _, _, cx| this.test_link(cx))),
+                )
+                .child(
+                    button("forget-pairing", "Forget pairing", ButtonStyle::Quiet, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.forget_selected_pairing(cx))),
+                )
+            })
+            .child(
+                button("remove-host", "Remove", ButtonStyle::Danger, true)
+                    .on_click(cx.listener(|this, _, _, cx| this.remove_selected(cx))),
+            )
+    }
+
+    fn render_link_test(&self, state: &LinkTestState, cx: &mut Context<Self>) -> AnyElement {
+        let cancelling = self
+            .running_test
+            .as_ref()
+            .is_some_and(|running| running.cancel.load(Ordering::Relaxed));
+
+        let (lines, actions) = match state {
+            LinkTestState::Running { progress, .. } => {
+                let lines = if cancelling {
+                    LinkTestLines {
+                        headline: "Cancelling the link test".to_owned(),
+                        ..link_test::running_lines(progress.as_ref())
+                    }
+                } else {
+                    link_test::running_lines(progress.as_ref())
+                };
+                let cancel = button(
+                    "cancel-link-test",
+                    "Cancel",
+                    ButtonStyle::Quiet,
+                    !cancelling,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_link_test(cx)));
+
+                (lines, vec![cancel.into_any_element()])
+            }
+            LinkTestState::Done { result, .. } => {
+                let apply = button(
+                    "use-link-test",
+                    link_test::use_label(result),
+                    ButtonStyle::Primary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.use_link_test(cx)));
+                let dismiss = button("dismiss-link-test", "Dismiss", ButtonStyle::Quiet, true)
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_link_test(cx)));
+
+                (
+                    link_test::result_lines(result),
+                    vec![apply.into_any_element(), dismiss.into_any_element()],
+                )
+            }
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .mt_4()
+            .pt_3()
+            .border_t_1()
+            .border_color(theme::rule())
+            .child(field_label("Link test"))
+            .child(
+                div()
+                    .text_sm()
+                    .font_features(theme::tabular())
+                    .text_color(theme::text())
+                    .child(lines.headline),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_features(theme::tabular())
+                    .text_color(theme::text_muted())
+                    .child(lines.detail),
+            )
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .pt_2()
-                    .when(paired, |this| {
-                        this.child(
-                            button("forget-pairing", "Forget pairing", ButtonStyle::Quiet, true)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.forget_selected_pairing(cx)),
-                                ),
-                        )
-                    })
-                    .child(
-                        button("remove-host", "Remove", ButtonStyle::Danger, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.remove_selected(cx))),
-                    ),
+                    .children(actions),
             )
+            .into_any_element()
     }
 
     fn render_editor(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

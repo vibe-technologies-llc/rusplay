@@ -325,7 +325,7 @@ impl ClientSession {
     }
 }
 
-fn bind_address(configured: IpAddr, host: SocketAddr) -> IpAddr {
+pub(crate) fn bind_address(configured: IpAddr, host: SocketAddr) -> IpAddr {
     match (configured, host) {
         (configured, host) if configured.is_ipv4() == host.is_ipv4() => configured,
         (_, SocketAddr::V4(_)) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
@@ -333,7 +333,7 @@ fn bind_address(configured: IpAddr, host: SocketAddr) -> IpAddr {
     }
 }
 
-fn authenticate(
+pub(crate) fn authenticate(
     transport: &Transport,
     host: SocketAddr,
     credentials: &Credentials,

@@ -80,6 +80,17 @@ paths:
   (`ProbePacket`, a step above `u16::MAX` is `ProbeStepOutOfRange`) and `sequence` counts the
   step's datagrams from 0, followed by zero padding up to `max_datagram_len`. It is sealed like
   every media kind, so the measured rate includes the AEAD cost.
+- The link test is a session that never streams. The client authenticates as for a stream
+  (pairing or reconnect, keys installed) and sends `LinkTestStep` instead of `Hello`; the host
+  sends one step's probes and then `LinkTestSent`, and the client sends the next step only after
+  that report, so steps never overlap. A step's rate counts plain datagram bytes (header and
+  padding, as `Pacer` does on the video path), not the seal or the IP and UDP headers. A
+  duplicated probe never reaches the counter: the receiver's replay window drops a repeated
+  seal counter, so the client counts arrivals and clamps them to the sent count. Probes of
+  another step are stray and not counted. A session that has sent a `Hello` gets no probes, and
+  a `Hello` sent after some steps turns the session into an ordinary stream (`host.md`). The
+  session ends with the client's `Goodbye`, as a stream does. The steps and their verdicts are in
+  `client.md`.
 - FEC is `reed-solomon-simd` (pure Rust, Leopard codes). A frame's data fragments are split into
   balanced blocks of at most `data_shards` fragments (`FecScheme::blocks`), each block with its
   own parity shards (`parity_shards` scaled to the block size, at least one), so a large keyframe
@@ -196,7 +207,7 @@ paths:
   still answers the `Hello` with its set before its `Goodbye`, and the client computes the same
   empty intersection from it. The order is unit tested in `rusplay-core/src/format.rs`.
 - The control channel (hello, keyframe and recovery requests, frame acknowledgements, loss
-  reports, bitrate hints and the bitrate ceiling, keepalives, stream format, clock ping and pong, clipboard text, goodbye) has its own small acknowledgement and retransmit scheme on the same socket, kept off
+  reports, bitrate hints and the bitrate ceiling, keepalives, stream format, clock ping and pong, clipboard text, link test steps and reports, goodbye) has its own small acknowledgement and retransmit scheme on the same socket, kept off
   the media path.
 
 ## Control channel

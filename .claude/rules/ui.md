@@ -49,8 +49,8 @@ paths:
 | `cli` | `lexopt` argument parsing for `rusplay` (`Launch`), pure and unit tested |
 | `app` | Root view: titlebar (brand, page tabs, window controls), page content, status bar, global focus and quit actions |
 | `chrome` | Client-side window decorations: the resize frame, resize-edge hit testing and the minimize/maximize/close controls |
-| `hosts` | `HostList` model (address parsing, selection, remembered pairings, discovery merge, no UI types) and `HostsView`, which scans and emits `ConnectRequested` |
-| `session` | Loads the client config, attaches the `StreamWindow` and connects; the only place the app calls into `ClientSession` |
+| `hosts` | `HostList` model (address parsing, selection, remembered pairings, discovery merge, no UI types), `link_test.rs` (the link test state and its lines, no gpui types) and `HostsView`, which scans, runs the link test and emits `ConnectRequested` and `ClientBitrateSaved` |
+| `session` | Loads the client config, attaches the `StreamWindow` and connects, runs the link test and saves its bitrate; the only place the app calls into `ClientSession` and `LinkTest` |
 | `hosting` | Loads `host.toml`, opens the paired-client store (`PairedClients`) and starts the `HostService` (`HostHandle`); the only place the app calls into `rusplay-host` |
 | `host_page` | `HostModel` (phase, pairing window, connected client, rates; no gpui types) and `HostPageView`, the Host this PC page |
 | `stream` | `StreamView`: the stream page, owning the `ClientStream` and `StreamWindow` from connect to teardown; `stream/readout.rs` builds the details panel's content (no gpui types) |
@@ -106,6 +106,28 @@ paths:
   scan that moved a saved host. A failed save is a status-bar notice and the in-memory list stays
   usable. If the book cannot be opened (unreadable or corrupt) the app starts with an empty list
   and no book, says so in the status bar, and never overwrites the file.
+- Link test (`client.md`): the selected host's card has `Test link` beside `Forget pairing`, on
+  paired hosts only, enabled while no test runs and this app streams from no host (the root
+  hands `HostsView::set_streamed` the hosts of its stream and of any abandoned connect, and a
+  stream that starts cancels a running test, since the two would share the link).
+  `session::test_link` reads `client.toml` afresh and runs `LinkTest` with the entry's
+  `Credentials::Peer` on the background executor; `progress` writes the latest
+  `LinkTestProgress` into a shared slot that a 100 ms poller copies into the view. While it runs,
+  the card shows a `Link test` section under `Connect` with the step rate (`Testing 160.0
+  Mbit/s`) and where the plan is (`Step 4 of at most 11, ramping up · clean so far 80.0
+  Mbit/s`), and a `Cancel` that raises the test's flag (the section says it is cancelling until
+  the run returns); `Connect` for that host is disabled and its row's state word is `Testing
+  link`. When it is done the same section, rows unchanged, shows `Clean up to 640.0 Mbit/s ·
+  suggested 512.0 Mbit/s` (with `the test maximum` for `Ceiling`, and `Lossy from the first
+  step` with the goodput for `BelowStart`), the step count and round trip, a primary `Use 512.0
+  Mbit/s` and `Dismiss`; while the result is shown `Connect` drops to secondary, so the card has
+  one accent. `Use` loads `client.toml` (a malformed file is a failure notice and is not
+  overwritten), sets `video.bitrate_kbps`, saves it with `Config::save` and says so in a notice,
+  and emits `ClientBitrateSaved`, which the root hands to `SettingsView::note_client_bitrate` so
+  the client form shows the new value and a later save from the settings page does not write
+  the old one back. A finished test is an info notice with the headline, a cancelled one says
+  it was cancelled, and any other error is a failure notice with the cause chain. The helpers
+  that build the lines are unit tested in `hosts/link_test.rs`, the save in `session.rs`.
 - Per-host client overrides (`HostProfile`, `client.md`) belong to the saved host: the Hosts page
   shows, for the selected host, one row per overridable option (`hosts/profile.rs`, no gpui
   types) with a `Global` button plus one per value (the decoder row starts with `Auto`), the effective value and whether it comes from

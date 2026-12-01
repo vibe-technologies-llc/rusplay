@@ -57,6 +57,36 @@ paths:
   `network.peer_timeout_ms`.
   The host's periodic `Keepalive` only needs the channel's acknowledgement, which every received
   message gets; `rusplay-host` (`.claude/rules/host.md`) is the host side of this contract.
+- Link test (`src/link_test.rs`, wire behaviour in `networking.md`): `LinkTest::new(config).run(host,
+  &Credentials, progress, &cancel)` binds and authenticates exactly as `connect` does (the same
+  `bind_address` and `authenticate`; a PIN pairing comes back in `LinkTestResult::paired`), then
+  runs everything on the calling thread: one `ControlChannel` and `recv_batch_timeout` loop, no
+  decoder, no GPU and no other stage. It never sends `Hello`. Per step it sends `LinkTestStep`
+  with `network.link_test_step_ms`, counts the step's probes and their bytes, and once
+  `LinkTestSent` arrives waits 30 ms more for stragglers before it scores the step: loss against
+  the host's count, goodput as received bytes over the step's duration. No report within the
+  step plus `network.peer_timeout_ms`, or an undeliverable step, is `LinkTestUnanswered`; a
+  host `Goodbye` is `LinkTestEndedByHost`; nothing from the host for the peer timeout is
+  `HostSilent`; a raised `cancel` (checked at least every 20 ms) is `LinkTestCancelled`. A step
+  the host sent nothing for is `LinkTestNothingSent`, and a first step of which nothing arrived
+  is `LinkTestNoProbes` (a firewall or a wrong address, not a slow link). Every outcome, error or
+  not, ends with a `Goodbye` lingered for like the stream's. `progress` is called before each
+  step with its 1-based number, the plan's upper bound on steps, the rate, the phase, the best
+  clean rate so far and the previous step's result.
+- `LinkTestPlan` (pure, unit tested) picks the steps. A step is clean when its loss is at most
+  `network.link_test_loss_percent` and its goodput at least 90% of the asked rate, so a host that
+  clamps the rate to its own maximum or cannot send it fails the step like a lossy link. The ramp
+  starts at `link_test_start_mbps` and doubles, capped at `link_test_max_mbps`, until a step
+  fails or the maximum is clean (`LinkTestOutcome::Ceiling`). A failure after a clean step
+  starts three bisection steps between the highest clean and the lowest failing rate, each
+  moving one end of the bracket, stopping early once the bracket is 1 Mbit/s or narrower
+  (`Measured`). `clean_kbps` is the highest clean rate. When even the first step fails there
+  is nothing clean to report, so `clean_kbps` is the best goodput any step measured and the
+  outcome is `BelowStart`: what got through the link at the start rate, an estimate of its
+  capacity rather than a proven clean rate. `suggested_kbps` is `clean_kbps` less
+  `link_test_headroom_percent` (default 20, which covers the 10% FEC overhead and the frame
+  size swings the encoder's rate control allows), never below 1 Mbit/s. The result also carries
+  the control channel's smoothed RTT, every step's sample and the stray probe count.
 - Three named threads (`rusplay-client-receive`, `-decode`, `-present`), plus `-audio` when an
   audio output exists and, after the handshake, `-microphone` when `audio.microphone.enabled`,
   `-input` and, when `input.gamepads` is on,

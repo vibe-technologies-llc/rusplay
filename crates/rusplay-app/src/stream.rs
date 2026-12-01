@@ -279,6 +279,10 @@ impl StreamView {
         self.engaged
     }
 
+    pub const fn host_id(&self) -> HostId {
+        self.host.id
+    }
+
     fn release(&mut self, cx: &mut Context<Self>) {
         if let Some(window) = &self.live.borrow().window {
             window.release();

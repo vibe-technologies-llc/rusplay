@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     net::SocketAddr,
     ops::RangeInclusive,
     sync::{
@@ -16,6 +17,7 @@ use rusplay_net::{
     ControlEvent, NetError, PeerStore, ReconnectTiming, RecvBatch, SessionTakeover, Transport,
     busy_reply, proves_peer_liveness,
 };
+use rusplay_priority::ThreadTuning;
 use rusplay_protocol::{
     ClientDisplay, ClipboardChunk, ControlMessage, FecHeader, PacketHeader, PeerId,
     ProtocolVersion, StreamKind,
@@ -28,6 +30,7 @@ use crate::{
     mailbox::RecoveryRequest,
     negotiate::{StreamChoice, negotiate},
     outbox::ControlOutbox,
+    probe::{ProbeLinks, ProbeReport, ProbeSender, ProbeStep},
     shared::Shared,
     source::CaptureFeed,
     virtual_output::{ResizeGate, VirtualOutput, select_output, stream_rate},
@@ -121,6 +124,13 @@ pub(crate) struct ControlLinks {
     pub source_wait: Duration,
     pub virtual_output: Option<VirtualOutput>,
     pub clipboard: Option<ClipboardLink>,
+    pub link_test: LinkTestLimits,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LinkTestLimits {
+    pub max_kbps: u32,
+    pub tuning: ThreadTuning,
 }
 
 pub(crate) struct ControlStage {
@@ -133,6 +143,8 @@ pub(crate) struct ControlStage {
     ceiling_owed: bool,
     display: Option<ClientDisplay>,
     resize: ResizeGate,
+    probe: Option<ProbeSender>,
+    reports_owed: VecDeque<ProbeReport>,
     started: Instant,
     last_heard: Instant,
     next_keepalive: Instant,
@@ -165,6 +177,8 @@ impl ControlStage {
             ceiling_owed: false,
             display: None,
             resize,
+            probe: None,
+            reports_owed: VecDeque::new(),
             started: now,
             last_heard: now,
             next_keepalive: now + timing.keepalive_interval,
@@ -224,6 +238,7 @@ impl ControlStage {
                 return Ok(());
             }
             self.answer_hello(now)?;
+            self.report_probes(now)?;
             self.announce_ceiling(now)?;
             self.apply_resize(now);
             self.keep_alive(now)?;
@@ -237,7 +252,7 @@ impl ControlStage {
                 .rejected_datagrams
                 .set(self.links.transport.rejected_datagrams());
 
-            if !self.streaming
+            if self.awaiting_hello()
                 && now.saturating_duration_since(self.started) >= self.timing.handshake_timeout
             {
                 return Err(HostError::HandshakeTimeout(self.timing.handshake_timeout));
@@ -250,6 +265,14 @@ impl ControlStage {
 
     fn client(&self) -> SocketAddr {
         self.links.shared.client.address()
+    }
+
+    fn awaiting_hello(&self) -> bool {
+        !self.streaming && self.probe.is_none()
+    }
+
+    fn sends_keepalives(&self) -> bool {
+        self.streaming || self.probe.is_some()
     }
 
     fn answer_stranger(
@@ -358,14 +381,17 @@ impl ControlStage {
         self.streaming = false;
         self.unanswered_hello = None;
         self.ceiling_owed = false;
+        self.probe = None;
+        self.reports_owed.clear();
         self.started = now;
         self.last_heard = now;
     }
 
     fn next_wake(&self, now: Instant) -> Instant {
-        let handshake_deadline =
-            (!self.streaming).then_some(self.started + self.timing.handshake_timeout);
-        let keepalive = self.streaming.then_some(self.next_keepalive);
+        let handshake_deadline = self
+            .awaiting_hello()
+            .then_some(self.started + self.timing.handshake_timeout);
+        let keepalive = self.sends_keepalives().then_some(self.next_keepalive);
 
         [
             self.links.outbox.channel().next_deadline(),
@@ -485,6 +511,7 @@ impl ControlStage {
                         });
                     }
                     self.unanswered_hello = Some(formats);
+                    self.end_link_test(now);
                 }
                 ControlEvent::Received(ControlMessage::Display(display)) => {
                     self.take_display(display);
@@ -521,27 +548,21 @@ impl ControlStage {
                 ControlEvent::Received(ControlMessage::QualityRequest { enabled }) => {
                     shared.request_quality(enabled);
                 }
-                ControlEvent::Undeliverable {
-                    message: ControlMessage::Hello { .. },
-                    ..
-                } => return Err(HostError::HelloUndeliverable),
-                ControlEvent::Undeliverable {
-                    message: ControlMessage::StreamFormat(description),
-                    ..
-                } => {
-                    shared.counters.control_undeliverable.increment();
-                    self.links.outbox.reannounce(&description);
+                ControlEvent::Received(ControlMessage::LinkTestStep {
+                    step,
+                    kbps,
+                    duration_ms,
+                }) => {
+                    self.begin_probe_step(
+                        ProbeStep {
+                            step,
+                            kbps,
+                            duration: Duration::from_millis(u64::from(duration_ms)),
+                        },
+                        now,
+                    )?;
                 }
-                ControlEvent::Undeliverable {
-                    message: ControlMessage::BitrateCeiling { .. },
-                    ..
-                } => {
-                    shared.counters.control_undeliverable.increment();
-                    self.ceiling_owed = true;
-                }
-                ControlEvent::Undeliverable { .. } => {
-                    shared.counters.control_undeliverable.increment();
-                }
+                ControlEvent::Undeliverable { message, .. } => self.undeliverable(message)?,
                 ControlEvent::Received(
                     ControlMessage::Keepalive
                     | ControlMessage::Rumble { .. }
@@ -557,7 +578,6 @@ impl ControlStage {
                     | ControlMessage::SelectDisplay(_)
                     | ControlMessage::RequestResolution(_)
                     | ControlMessage::ResolutionRejected { .. }
-                    | ControlMessage::LinkTestStep { .. }
                     | ControlMessage::LinkTestSent { .. },
                 )
                 | ControlEvent::Acked { .. } => {}
@@ -565,6 +585,25 @@ impl ControlStage {
         }
 
         Ok(flow)
+    }
+
+    fn undeliverable(&mut self, message: ControlMessage) -> Result<(), HostError> {
+        if matches!(message, ControlMessage::Hello { .. }) {
+            return Err(HostError::HelloUndeliverable);
+        }
+
+        self.links.shared.counters.control_undeliverable.increment();
+        match message {
+            ControlMessage::StreamFormat(description) => {
+                self.links.outbox.reannounce(&description);
+            }
+            ControlMessage::BitrateCeiling { .. } => self.ceiling_owed = true,
+            ControlMessage::LinkTestSent { step, datagrams } if self.probe.is_some() => {
+                self.reports_owed.push_back(ProbeReport { step, datagrams });
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn receive_clipboard(&mut self, chunk: &ClipboardChunk) {
@@ -669,6 +708,67 @@ impl ControlStage {
         }
     }
 
+    fn begin_probe_step(&mut self, step: ProbeStep, now: Instant) -> Result<(), HostError> {
+        if self.streaming || self.unanswered_hello.is_some() {
+            return Ok(());
+        }
+
+        let clamped = ProbeStep {
+            kbps: step.kbps.min(self.links.link_test.max_kbps),
+            ..step
+        };
+
+        if self.probe.is_none() {
+            let links = ProbeLinks {
+                shared: Arc::clone(&self.links.shared),
+                transport: Arc::clone(&self.links.transport),
+                tuning: self.links.link_test.tuning,
+            };
+
+            self.probe = Some(ProbeSender::spawn(links)?);
+            self.next_keepalive = now + self.timing.keepalive_interval;
+        }
+
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|probe| probe.queue(clamped))
+        {
+            self.links.shared.counters.link_test_steps.increment();
+        }
+        Ok(())
+    }
+
+    fn end_link_test(&mut self, now: Instant) {
+        if self.probe.take().is_some() {
+            self.reports_owed.clear();
+            self.started = now;
+        }
+    }
+
+    fn report_probes(&mut self, now: Instant) -> Result<(), HostError> {
+        let Some(probe) = &mut self.probe else {
+            return Ok(());
+        };
+
+        while let Some(report) = probe.take_report() {
+            self.reports_owed.push_back(report?);
+        }
+
+        while let Some(report) = self.reports_owed.front().copied() {
+            let sent = ControlMessage::LinkTestSent {
+                step: report.step,
+                datagrams: report.datagrams,
+            };
+
+            if !self.send(sent, now)? {
+                break;
+            }
+            self.reports_owed.pop_front();
+        }
+        Ok(())
+    }
+
     fn take_display(&mut self, display: ClientDisplay) {
         let counters = &self.links.shared.counters;
 
@@ -753,7 +853,7 @@ impl ControlStage {
     }
 
     fn keep_alive(&mut self, now: Instant) -> Result<(), HostError> {
-        if !self.streaming || now < self.next_keepalive {
+        if !self.sends_keepalives() || now < self.next_keepalive {
             return Ok(());
         }
 

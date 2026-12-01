@@ -71,6 +71,8 @@ pub fn host_stats_json_line(
         .number("rumble_dropped", stats.rumble_dropped)
         .number("feedback_sent", stats.feedback_sent)
         .number("feedback_dropped", stats.feedback_dropped)
+        .number("link_test_steps", stats.link_test_steps)
+        .number("probe_datagrams_sent", stats.probe_datagrams_sent)
         .number("thread_priority_failures", stats.thread_priority_failures)
         .optional("rtt_us", stats.rtt.map(|rtt| rtt.as_micros()))
         .finish()

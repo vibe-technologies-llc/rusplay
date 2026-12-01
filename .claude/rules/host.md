@@ -249,6 +249,33 @@ paths:
     screen. No `Hello` within `network.handshake_timeout_ms` is `HandshakeTimeout`; nothing from
     the client for `network.peer_timeout_ms` is `ClientSilent`. On stop it sends `Goodbye` and
     lingers up to four retransmit intervals for its acknowledgement.
+  - Link test (`src/probe.rs`, wire behaviour in `networking.md`): a `LinkTestStep` before any
+    `Hello` makes the session a link test. The control stage spawns `rusplay-host-probe`
+    (`Stage::Probe`, `ThreadRole::TimerDriven`, its refusals in `thread_priority_failures`) on the
+    first step and queues each step to it with `try_send` (up to 4 waiting), the rate clamped to
+    the host's own `network.link_test_max_mbps`, so the control loop never waits on a step. The
+    thread sends the step as `ProbePlan` lays it out: the datagram count the rate fills over the
+    duration (rounded up to whole `max_datagram_len` datagrams), in bursts at least 250 µs apart
+    whose start times follow `Pacer` at the asked rate, each burst built in one reused
+    `DatagramArena` with zeroed padding and sent with `send_arena` (a short count retries after
+    `SEND_RETRY_WAIT`). It stops at the step's end even when its socket could not keep up, and
+    reports how many it sent; the control stage sends that as `LinkTestSent` within one loop pass
+    (at most 20 ms) and keeps an undeliverable or window-blocked report owed until it goes out.
+    `HostStats::link_test_steps` and `probe_datagrams_sent` count them. A link test session sends
+    keepalives like a stream (the client's acknowledgements hold its peer timer, whatever the
+    step length) and is exempt from `HandshakeTimeout`; `ClientSilent` and a client `Goodbye`
+    end it as they end a stream. A step after the `Hello` is ignored, and a `Hello` during the
+    test stops the probe thread, restarts the handshake timer and is answered as usual. A
+    takeover drops the probe thread before switching the client, so no probe ever reaches the
+    new address. Nothing is encoded for a link test: the stages start as for any session, but the
+    mailbox delivers no captured frame and the audio and cursor stages send nothing before the
+    `Hello` that never comes, so the encode stage only runs its one-off capability probe and
+    scale pipeline build. The service sees an
+    ordinary session, so the Host page lists the testing client as connected while it runs.
+    `src/tests/link_test.rs` runs `rusplay_client::LinkTest` against a real host session over
+    loopback (the ramp to the maximum, a host cap the client bisects below, cancellation, a
+    session that outlives the handshake timeout and then streams, a step after the `Hello`), and
+    `probe.rs` holds a 500 ms step within 5% of its bytes and its duration on loopback.
   - `rusplay-host-audio` (only when the session has an audio source) opens the encoder from
     `audio.codec` (Opus, or FLAC with the `flac` feature; FLAC without it is
     `AudioCodecNotCompiled`) and the source on its own thread, which runs on a
