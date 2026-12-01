@@ -87,7 +87,7 @@ impl Fixture {
             host: "desk",
             address: ADDRESS.parse().unwrap(),
             decoder: &self.decoder,
-            requested_bitrate_kbps: 50_000,
+            preferred_bitrate_kbps: 50_000,
             input: &self.input,
             format,
             stats: rates.map(|_| &self.stats),
@@ -265,4 +265,47 @@ fn the_shortcuts_list_every_way_out_that_is_turned_on() {
     );
     assert!(on.contains(&("Fullscreen", Reading::Value("Ctrl+Alt+F".to_owned()))));
     assert_eq!(bare.len(), 1);
+}
+
+#[test]
+fn the_bitrate_rows_name_the_preference_the_host_limit_and_the_adaptive_target() {
+    let mut fixture = Fixture::new();
+    let rates = rates();
+
+    let waiting = fixture.sources(None, None).readout();
+
+    fixture.stats.host_limit_kbps = Some(150_000);
+    fixture.stats.bitrate_target_kbps = Some(42_500);
+
+    let steered = fixture.sources(None, Some(&rates)).readout();
+
+    fixture.stats.host_limit_kbps = Some(0);
+    fixture.stats.bitrate_target_kbps = None;
+
+    let unsteered = fixture.sources(None, Some(&rates)).readout();
+
+    assert_eq!(
+        *value(&waiting, SectionKind::Stream, "Preferred bitrate"),
+        Reading::Value("50.0 Mbit/s".to_owned())
+    );
+    assert_eq!(
+        *value(&waiting, SectionKind::Stream, "Host limit"),
+        Reading::Waiting
+    );
+    assert_eq!(
+        *value(&steered, SectionKind::Stream, "Host limit"),
+        Reading::Value("150.0 Mbit/s".to_owned())
+    );
+    assert_eq!(
+        *value(&steered, SectionKind::Stream, "Adaptive target"),
+        Reading::Value("42.5 Mbit/s".to_owned())
+    );
+    assert_eq!(
+        *value(&unsteered, SectionKind::Stream, "Host limit"),
+        Reading::Value("constant quality".to_owned())
+    );
+    assert_eq!(
+        *value(&unsteered, SectionKind::Stream, "Adaptive target"),
+        Reading::Value("unavailable".to_owned())
+    );
 }

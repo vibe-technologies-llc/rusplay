@@ -78,6 +78,13 @@ pub(crate) struct OutputRef {
     pub index: OutputIndex,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StreamSize {
+    #[default]
+    Configured,
+    Requested(Resolution),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PipelineRecovery {
     Reference(OutputRef),
@@ -94,6 +101,8 @@ pub(crate) trait VideoPipeline {
     ) -> Result<Option<EncodedFrame>, HostError>;
 
     fn set_bitrate(&mut self, kbps: u32) -> Result<(), HostError>;
+
+    fn resize(&mut self, size: StreamSize) -> bool;
 
     fn stream_format(&self) -> Option<StreamFormat>;
 
@@ -200,6 +209,7 @@ impl OpenEncoder {
 pub(crate) struct GpuPipeline {
     gpu: Gpu,
     config: Config,
+    configured_resolution: Option<Resolution>,
     pipelines: ScalePipelines,
     fallback: Option<ShmFallback>,
     importer: Option<DmaBufImporter>,
@@ -310,6 +320,7 @@ impl GpuPipeline {
 
         Self {
             gpu,
+            configured_resolution: config.video.resolution,
             config,
             pipelines,
             fallback,
@@ -966,6 +977,21 @@ impl VideoPipeline for GpuPipeline {
             open.encoder.set_bitrate(kbps)?;
         }
         Ok(())
+    }
+
+    fn resize(&mut self, size: StreamSize) -> bool {
+        let wanted = match size {
+            StreamSize::Configured => self.configured_resolution,
+            StreamSize::Requested(resolution) => Some(resolution),
+        };
+
+        if self.config.video.resolution == wanted {
+            return false;
+        }
+
+        self.config.video.resolution = wanted;
+        self.route = None;
+        true
     }
 
     fn take_notices(&mut self) -> PipelineNotices {

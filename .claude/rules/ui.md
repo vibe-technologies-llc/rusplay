@@ -125,7 +125,8 @@ paths:
   overwritten), sets `video.bitrate_kbps`, saves it with `Config::save` and says so in a notice,
   and emits `ClientBitrateSaved`, which the root hands to `SettingsView::note_client_bitrate` so
   the client form shows the new value and a later save from the settings page does not write
-  the old one back. A finished test is an info notice with the headline, a cancelled one says
+  the old one back, and to `StreamView::apply_saved_bitrate`, so a stream running from another
+  host switches to the new preferred bitrate at once. A finished test is an info notice with the headline, a cancelled one says
   it was cancelled, and any other error is a failure notice with the cause chain. The helpers
   that build the lines are unit tested in `hosts/link_test.rs`, the save in `session.rs`.
 - Per-host client overrides (`HostProfile`, `client.md`) belong to the saved host: the Hosts page
@@ -224,11 +225,34 @@ paths:
   tested): a line of three figures (the best latency available, capture to display, then capture
   to present, then client total; presented fps; round trip), then the sections Connection (host,
   address, round trip), Stream (codec with depth and chroma, resolution, colour, the configured
-  format on fallback, decoder and frame transfer, requested bitrate and adaptive target),
+  format on fallback, decoder and frame transfer, preferred bitrate, host limit
+  (`constant quality` for a host without a bitrate to steer) and adaptive target),
   Latency, Delivery, Audio, Encode quality and Shortcuts. Every section and row is present from
   the start, a value not known yet reads `waiting`, so nothing moves as data arrives. The header's
   `Details` toggle and the stats hotkey show and hide it. The panel is omitted in fullscreen,
   where the existing optional overlay remains.
+- Live stream settings: the top of the details panel's scroll area is a "Stream settings" block
+  (`render_stream_controls` in `stream/details.rs`, above the readout sections, the place for
+  further live controls): Resolution as a segmented choice of Native (the host's own size) and
+  the `RESOLUTION_PRESETS` (3840×2160, 2560×1440, 1920×1080, 1280×720), a text field for a custom
+  size applied on Enter (`stream/live.rs` `parse_resolution`, `WIDTHxHEIGHT` with `x`, `X` or
+  `×`; empty means Native), then Preferred bitrate, a text field applied on Enter and parsed by
+  `units::parse_bitrate_kbps` (written back with `bitrate_input_text`), and under it a `Host
+  limit` line that reads `waiting` until the host's ceiling arrives, so the block never changes
+  height. They call `ClientStream::request_resolution` and `set_preferred_bitrate` (`client.md`);
+  a value set while still connecting is applied when the stream arrives. A bad entry marks the
+  field invalid and raises a notice; a host `ResolutionRejected` raises a failure notice naming
+  the size and puts the choice back to what the client asked for before.
+- Settings during a stream: the header's `Settings` button releases input, unmaps the picture
+  (`StreamWindow::set_layout(None)`) and emits `StreamEvent::OpenSettings`; `RusplayApp` then
+  shows the settings page under a bar with `Back to stream` (`ActiveStream::settings_open`) while
+  the session, its poll and the window keep running. Back to stream renders the stream view
+  again and its canvas prepaint maps the picture at the same layout. A client save emits
+  `ClientSettingsSaved { previous, saved }`, which `RusplayApp` forwards to
+  `StreamView::apply_live`: both are merged with the host's profile, and `stream/live.rs`
+  `live_changes` (pure, unit tested) pushes `video.bitrate_kbps` and `video.resolution` only when
+  the save changed them and they differ from what the stream runs, and raises a notice naming
+  what applied now, adding that other changes apply on the next connect only when some did.
   The capture-to-present figure
   (`ClientStats::capture_to_present`, with `capture_to_receive` and `capture_to_decode` as its
   stages, from the host clock offset; absent until the first clock pong) appears alongside the client

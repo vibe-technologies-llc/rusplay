@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex};
 
+use crate::pipeline::StreamSize;
+
 #[derive(Debug)]
 pub(crate) struct Closed;
 
@@ -28,6 +30,7 @@ pub(crate) struct Delivery<T> {
     pub recovery_for: Option<RecoveryRequest>,
     pub acknowledged: Option<u32>,
     pub bitrate_kbps: Option<u32>,
+    pub resize: Option<StreamSize>,
     pub suspensions: u32,
 }
 
@@ -40,6 +43,7 @@ impl<T> Delivery<T> {
             recovery_for: None,
             acknowledged: None,
             bitrate_kbps: None,
+            resize: None,
             suspensions,
         }
     }
@@ -60,6 +64,7 @@ struct State<T> {
     recovery_for: Option<RecoveryRequest>,
     acknowledged: Option<u32>,
     bitrate_kbps: Option<u32>,
+    resize: Option<StreamSize>,
     suspensions: u32,
     started: bool,
     closed: bool,
@@ -72,7 +77,8 @@ impl<T> State<T> {
                 || self.keyframe_for.is_some()
                 || self.keyframe_forced
                 || self.recovery_for.is_some()
-                || self.bitrate_kbps.is_some())
+                || self.bitrate_kbps.is_some()
+                || self.resize.is_some())
     }
 
     fn take(&mut self) -> Delivery<T> {
@@ -83,6 +89,7 @@ impl<T> State<T> {
             recovery_for: self.recovery_for.take(),
             acknowledged: self.acknowledged.take(),
             bitrate_kbps: self.bitrate_kbps.take(),
+            resize: self.resize.take(),
             suspensions: self.suspensions,
         }
     }
@@ -104,6 +111,7 @@ impl<T> Mailbox<T> {
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
+                resize: None,
                 suspensions: 0,
                 started: false,
                 closed: false,
@@ -163,6 +171,11 @@ impl<T> Mailbox<T> {
 
     pub(crate) fn set_bitrate(&self, kbps: u32) {
         self.state.lock().bitrate_kbps = Some(kbps);
+        self.changed.notify_one();
+    }
+
+    pub(crate) fn request_resize(&self, size: StreamSize) {
+        self.state.lock().resize = Some(size);
         self.changed.notify_one();
     }
 
@@ -266,6 +279,7 @@ mod tests {
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
+                resize: None,
                 suspensions: 0,
             })
         );
@@ -307,6 +321,7 @@ mod tests {
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
+                resize: None,
                 suspensions: 0,
             })
         );
@@ -336,6 +351,7 @@ mod tests {
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
+                resize: None,
                 suspensions: 1,
             })
         );
@@ -424,6 +440,28 @@ mod tests {
         assert_eq!(earlier(2, u32::MAX), u32::MAX);
         assert_eq!(later(u32::MAX, 2), 2);
         assert_eq!(later(2, u32::MAX), 2);
+    }
+
+    #[test]
+    fn a_resize_waits_for_the_start_and_the_newest_request_wins() {
+        let mailbox: Mailbox<u32> = Mailbox::new();
+
+        mailbox.request_resize(StreamSize::Requested(rusplay_core::Resolution::new(
+            1280, 720,
+        )));
+
+        let before_start = mailbox.wait(Duration::ZERO);
+
+        mailbox.request_resize(StreamSize::Configured);
+        mailbox.start();
+
+        let Waited::Delivered(delivery) = mailbox.wait(Duration::ZERO) else {
+            panic!("a resize is a delivery");
+        };
+
+        assert_eq!(before_start, Waited::Idle);
+        assert_eq!(delivery.resize, Some(StreamSize::Configured));
+        assert_eq!(mailbox.wait(Duration::ZERO), Waited::Idle);
     }
 
     #[test]

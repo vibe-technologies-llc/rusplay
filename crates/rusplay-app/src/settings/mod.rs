@@ -8,4 +8,4 @@ mod schema;
 mod view;
 
 pub use form::FormModel;
-pub use view::{HostSettingsSaved, SettingsView};
+pub use view::{ClientSettingsSaved, HostSettingsSaved, SettingsView};

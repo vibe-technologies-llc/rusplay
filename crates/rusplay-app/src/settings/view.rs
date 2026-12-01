@@ -82,6 +82,12 @@ enum ScrollTo {
 #[derive(Clone, Copy, Debug)]
 pub struct HostSettingsSaved;
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientSettingsSaved {
+    pub previous: Config,
+    pub saved: Config,
+}
+
 pub struct SettingsView {
     environment: ConfigEnvironment,
     role: ConfigRole,
@@ -110,6 +116,7 @@ pub struct SettingsView {
 
 impl EventEmitter<NoticeRaised> for SettingsView {}
 impl EventEmitter<HostSettingsSaved> for SettingsView {}
+impl EventEmitter<ClientSettingsSaved> for SettingsView {}
 
 fn uses_text_input(kind: Kind) -> bool {
     matches!(
@@ -594,7 +601,8 @@ impl SettingsView {
 
         match written {
             Ok(path) => {
-                self.saved = config;
+                let previous = std::mem::replace(&mut self.saved, config);
+
                 self.dirty = false;
                 cx.emit(NoticeRaised(Notice::Info(format!(
                     "Saved {}",
@@ -602,6 +610,11 @@ impl SettingsView {
                 ))));
                 if host_settings {
                     cx.emit(HostSettingsSaved);
+                } else {
+                    cx.emit(ClientSettingsSaved {
+                        previous,
+                        saved: self.saved.clone(),
+                    });
                 }
             }
             Err(error) => cx.emit(NoticeRaised(Notice::Failure(format!(

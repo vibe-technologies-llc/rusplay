@@ -46,7 +46,11 @@ paths:
   frame or, when its encoder cannot, a keyframe. Both are big-endian u32s after the tag.
   `RequestKeyframe { frame }` stays for a client with no good frame.
 - `ControlMessage::BitrateHint { kbps }` (tag 3, client to host, 5 bytes) asks the host's encoder
-  for an absolute bitrate, and `ControlMessage::BitrateCeiling { kbps }` (tag 16, host to client,
+  for an absolute bitrate. The client picks the bitrate and the host caps it: the client sends its
+  preferred bitrate (`video.bitrate_kbps` of `client.toml`) as a hint in the same flush as its
+  `Hello` and `Display`, before it knows the host's limit, so the host opens the encoder at
+  `min(preferred, limit)` instead of only after the first loss; later hints come from adaptation
+  and live changes (`client.md`). `ControlMessage::BitrateCeiling { kbps }` (tag 16, host to client, `ControlMessage::BitrateCeiling { kbps }` (tag 16, host to client,
   5 bytes) is the most a hint can ask for: the bitrate the host's encoder is configured for (the
   host's `video.bitrate_kbps`), with 0 meaning the encoder has no bitrate to steer (constant
   quality). Both are a big-endian u32 of kbps after the tag, and a short or long body is rejected
@@ -71,8 +75,14 @@ paths:
     refuses an active index at or past its count.
   - `SelectDisplay(DisplaySelection)` (tag 18, client to host, 2 bytes).
   - `RequestResolution(Option<Resolution>)` (tag 19, client to host, 9 bytes): u32 width and
-    height, both zero meaning the host's own size, one zero axis being `HalfResolution`.
-  - `ResolutionRejected { requested }` (tag 24, host to client, 9 bytes).
+    height, both zero meaning the host's own size, one zero axis being `HalfResolution`. It sets
+    the stream (encoded) size, not the capture: the host scales to it with its own kernels, rounds
+    odd sides down to even and reopens the encoder (a keyframe and a newer `StreamFormat`).
+    `None` restores the host's configured size. The client sends it at connect when its
+    `video.resolution` is set and on every live change, one in flight at a time, newest wins.
+  - `ResolutionRejected { requested }` (tag 24, host to client, 9 bytes): the host could not use
+    `requested` (rounding left an axis at 0, or the first frame at that size failed) and kept the
+    size it had.
   - `LinkTestStep { step, kbps, duration_ms }` (tag 25, client to host, 9 bytes: u16, u32, u16)
     and `LinkTestSent { step, datagrams }` (tag 26, host to client, 7 bytes: u16, u32), the link
     test's step request and the host's count of what it sent for that step.

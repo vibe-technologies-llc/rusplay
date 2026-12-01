@@ -19,7 +19,8 @@ paths:
 - The client announces its display in the handshake: right after the `Hello`, in the same flush,
   it sends `ControlMessage::Display` (`networking.md`) with its swapchain size, refresh and colour
   volume. `ClientSession::with_display` sets it; without it `announce::default_display` takes
-  `video.resolution` (1920x1080 when unset), `VideoConfig::stream_frame_rate` and the volume
+  1920x1080 (`video.resolution` is the requested stream size, below, not a display size),
+  `VideoConfig::stream_frame_rate` and the volume
   `color.target` resolves to over the sRGB fallback. `announced_display` builds one from a size, a
   `FrameRate` and a `ColorVolume`, clamping what the protocol would refuse (an axis outside
   `1..=16384`, a refresh outside 1 to 1000 Hz, nits outside 1 to 10000, a black level at or above
@@ -171,22 +172,28 @@ paths:
   `last_frame` (`Resync::advance_to`), and only the frame numbers that never produced a packet
   between `last_frame` and the new frame are added on top, so a frame FEC could not recover is
   not counted again by the gap check on the next completed frame.
-- Adaptive bitrate (`bitrate.rs`, on unless `network.adaptive_bitrate` is off): the receive stage
-  owns a `BitrateSteering`, which holds a `BitrateController` and the `HintOutbox`, all pure state
-  machines driven by explicit instants and the control channel's smoothed RTT, unit tested
-  without I/O. The two role configs are separate files, so the client cannot know what the host
-  sends until the host says so: the controller starts when the host's
-  `ControlMessage::BitrateCeiling` arrives (`networking.md`; it follows the host's `Hello`, but
-  control delivery is unordered, so it is taken whenever it comes), and until then congestion
-  signals produce no hints. The ceiling, and the starting target, is the lower of the client's
-  `video.bitrate_kbps` (the most this client accepts) and the host's ceiling (what the host
-  sends). When the client's value is the lower one, `BitrateController::initial_hint` is sent
-  once so the stream runs at it from the start instead of only after the first loss; otherwise
-  nothing is sent until congestion, because the host already runs at the ceiling. A host ceiling
-  of 0 (constant quality, no bitrate to steer) starts no controller for the session and withdraws
-  a pending hint. A later `BitrateCeiling` with the same value changes nothing; one with a
-  different value re-bases: a fresh controller at the new ceiling whose target is hinted to the
-  host, since the bitrate the host has in force may be an older hint. Every congestion signal
+- Bitrate (`bitrate.rs`): the client picks the bitrate and the host caps it. The client's
+  `video.bitrate_kbps` is its preferred bitrate; the host's is the limit (`host.md`). The receive
+  stage always owns a `BitrateSteering`, which holds the preferred bitrate, the host's limit once
+  known, a `BitrateController` when `network.adaptive_bitrate` is on, and the `HintOutbox`, all
+  pure state machines driven by explicit instants and the control channel's smoothed RTT, unit
+  tested without I/O. `BitrateSteering::new` queues the preferred bitrate, so the first hint goes
+  out in the same flush as the `Hello` and `Display`, before the limit is known; the host clamps
+  it and opens the encoder at `min(preferred, limit)`. The two role configs are separate files,
+  so the client learns the limit only from the host's `ControlMessage::BitrateCeiling`
+  (`networking.md`; it follows the host's `Hello`, but control delivery is unordered, so it is
+  taken whenever it comes, and `ClientStats::host_limit_kbps` shows it, `Some(0)` for a host
+  without a bitrate to steer). The ceiling, and the starting target, is the lower of the
+  preferred bitrate and the limit; the first `BitrateCeiling` sends nothing more, because the
+  connect hint already asked for it. With adaptation off the steering holds that fixed target:
+  congestion never cuts it, but a new limit or a new preference is still hinted. A host ceiling
+  of 0 (constant quality) starts no controller for the session and withdraws a pending hint. A
+  later `BitrateCeiling` with the same value changes nothing; one with a different value re-bases:
+  a fresh controller at the new ceiling (or the new fixed target) that is hinted to the host,
+  since the bitrate the host has in force may be an older hint. `ClientStream::set_preferred_bitrate`
+  re-bases the same way at `min(kbps, limit)` (before the limit arrives it replaces the pending
+  connect hint); the app calls it from the details panel and from a settings save
+  (`ui.md`). Every congestion signal
   (`PacketsMissing`, `FrameLost`, a gap in completed frame numbers, a decode-queue overflow, a
   decode failure; not the skip before the first `StreamFormat`) cuts the target by
   `network.adaptive_bitrate_backoff_percent`, down to `network.adaptive_bitrate_floor_kbps`
@@ -197,14 +204,26 @@ paths:
   `ControlMessage::BitrateHint` through `HintOutbox`: at most one hint in flight, the newest
   pending target sent once the previous is acknowledged (control delivery is unordered, so this is
   what keeps an old hint from overtaking a new one), a full control window leaves it pending, and
-  an undeliverable hint is replaced by the current target. Nothing on the frame path waits for it.
-  `ClientStats` has `bitrate_hints_sent` and `bitrate_target_kbps`: the controller's target,
-  `None` when adaptation is off, before the host's ceiling has arrived and for a host without a
-  bitrate to steer. The test host announces `HostOptions::bitrate_ceiling_kbps` after its `Hello`
-  (the default config's bitrate unless a test sets it), and the loopback tests check a host above
-  the client (an initial hint at the client's value, never one above it), a host below it (the
-  first cut is a quarter below the host's value, never a raise) and a host announcing 0 (no
-  hints).
+  an undeliverable hint is replaced by the current wanted rate (the preferred bitrate before the
+  limit is known). Nothing on the frame path waits for it.
+  `ClientStats` has `bitrate_hints_sent` (the connect hint included) and `bitrate_target_kbps`:
+  the controller's target, `None` when adaptation is off, before the host's ceiling has arrived
+  and for a host without a bitrate to steer. The test host announces
+  `HostOptions::bitrate_ceiling_kbps` after its `Hello` (the default config's bitrate unless a
+  test sets it), and the loopback tests check a host above the client (the connect hint at the
+  client's value, never one above it), a host below it (the connect hint, then a first cut a
+  quarter below the host's value, never a raise) and a host announcing 0 (only the connect hint).
+- Live stream resolution (`live.rs`): the client's `video.resolution` is the stream size it asks
+  the host for, not a display size; it keeps loading unchanged from older files, only its meaning
+  moved. `LiveLink` (shared by `ClientStream` and the receive stage) holds the preferred bitrate,
+  the requested size and the last rejection; a configured size is pending from the start, so
+  `RequestResolution` goes out in the connect flush. `ClientStream::request_resolution` (`None` is
+  the host's own size, an axis outside the protocol is clamped into it) marks a new request, and
+  `ResolutionRequester` (pure, unit tested) sends one at a time, newest wins, an undeliverable one
+  sent again (`resolution_requests_sent`). A host `ResolutionRejected` (`resolution_rejections`)
+  reverts `requested_resolution` to the request before the rejected one unless a newer wish is
+  pending, and `take_resolution_rejection` hands it to the app once. The present stage already
+  follows a stream size change (new `StreamFormat`, decoders reopen internally).
 - Receive → decode is a bounded `sync_channel` of `video.decode_queue_frames` encoded frames,
   filled with `try_send`: encoded frames cannot be dropped silently because later frames reference
   them, so overflow drops the frame and resyncs. Decode → present is a latest-wins `Slot`: a
@@ -402,7 +421,7 @@ paths:
   in the same shape as the host's (`{"event":"client_stats","phase":"interval"|"final","unix_ms":..,`
   then every counter under its field name). The microsecond values are suffixed `_us` (`rtt_us`,
   `clock_offset_us`, `capture_to_receive_us`, `capture_to_decode_us`, `capture_to_present_us`) and
-  are `null` until measured, as is `bitrate_target_kbps`. A test compares the emitted keys with the
+  are `null` until measured, as are `bitrate_target_kbps` and `host_limit_kbps`. A test compares the emitted keys with the
   `Debug` output of `ClientStats`, so a new counter that is not added fails it. The library never
   prints: the app emits the lines (`ui.md`).
 - `ClientStats` is a snapshot of relaxed atomic counters shared by the stages. `rtt` is the control

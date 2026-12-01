@@ -216,9 +216,15 @@ paths:
     `capture.virtual_min_resolution` (default 200x200, KWin's `EnumFormat` minimum) to it keeping
     the aspect ratio, then fits it into the maximum, then clamps each axis up to the minimum, so
     the offer is always inside both limits; the client scales a stream whose aspect differs.
-    `RequestKeyframe`, `RequestRecovery`, `AcknowledgeFrame`, `BitrateHint` and `ReportLoss` go to
-    the mailbox or the counters without blocking; a `ClockPing` is answered at once with a
+    `RequestKeyframe`, `RequestRecovery`, `AcknowledgeFrame`, `BitrateHint`, `RequestResolution`
+    and `ReportLoss` go to the mailbox or the counters without blocking; a `ClockPing` is answered at once with a
     `ClockPong` carrying the stream clock; a client `Goodbye` ends the session cleanly.
+    The host's `video.bitrate_kbps` is the limit, not the rate: the client picks its preferred
+    bitrate and the host caps it. The client's connect hint usually arrives before the `Hello` is
+    answered; `take_hint` applies it at once (the mailbox holds the rate until `Shared::start`, and
+    the pipeline keeps the last `set_bitrate` for `open_encoder`), so the first keyframe is
+    already encoded at it, which `a_bitrate_hint_sent_with_the_hello_opens_the_encoder_at_it`
+    checks. Without any hint the host streams at the limit.
     A `BitrateHint` goes through `HintPolicy` (`HintPolicy::from_config`): it is clamped
     (`bitrate_hints_clamped`) to a range whose top, the session's ceiling
     (`HintPolicy::ceiling_kbps`), is the host's own `video.bitrate_kbps` and whose bottom is
@@ -238,6 +244,24 @@ paths:
     what was owed to the old client. `HostStats::bitrate_target_kbps` is the bitrate in force:
     `video.bitrate_kbps` at session start, then the last applied hint; `None` under constant
     quality. The ceiling lives in the `HintPolicy` and is never written to that counter.
+    A `RequestResolution` (`resolution_requests`) is turned into a `StreamSize` by
+    `stream_size`: `None` is `Configured`, a size has odd sides rounded down to even (4:2:0 and
+    4:2:2 need it) and one that rounds an axis to 0 is answered at once with `ResolutionRejected`
+    through `ControlOutbox::reject_resolution`. The size goes to the mailbox
+    (`Mailbox::request_resize`, latest wins, held until the stream starts like a hint), and the
+    encode stage calls `VideoPipeline::resize`. `GpuPipeline` keeps the size it was built with
+    (`configured_resolution`: `video.resolution`, or none for a virtual source, whose
+    `use_output` clears it) and sets `config.video.resolution` to the request or back to that,
+    resetting the cached route; the scaler, conversion target and `open_encoder` then follow the
+    new size, so the stream reopens with a keyframe and a newer `StreamFormat`. For a virtual
+    source the request changes only the scaled stream size; the virtual output still follows the
+    client's `Display`. On a static screen the stage re-encodes the retained frame
+    (`CaptureFeed::take_retained`) so the change does not wait for damage. The size the stream had
+    is kept until a frame encodes at the new one; if that frame fails the stage resizes back,
+    counts `resolution_rejections`, sends `ResolutionRejected` for a requested size and encodes the
+    frame again as a keyframe at the kept size. A pending rejection rides `send_announcement`, so a
+    full control window only delays it. A session takeover requests `Configured`, so the new client
+    starts from the host's size and asks again for its own.
     The `Hello` answer calls `Shared::start`, which opens the mailbox and sets the streaming flag
     the audio and cursor stages wait for. `StreamKind::Microphone` datagrams, and `Fec` datagrams
     that protect it, are forwarded after `Hello` with `try_send` (tagged with the `ClientLink` epoch,

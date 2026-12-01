@@ -12,6 +12,7 @@ use crate::{
 
 const SMOOTHING_DIVISOR: u64 = 8;
 const BITRATE_TARGET_UNSET: u64 = 0;
+const HOST_LIMIT_UNSET: u64 = 0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClientStats {
@@ -62,7 +63,10 @@ pub struct ClientStats {
     pub thread_priority_failures: u64,
     pub bitrate_hints_sent: u64,
     pub display_updates_sent: u64,
+    pub resolution_requests_sent: u64,
+    pub resolution_rejections: u64,
     pub bitrate_target_kbps: Option<u32>,
+    pub host_limit_kbps: Option<u32>,
     pub rtt: Option<Duration>,
     pub clock_offset_micros: Option<i64>,
     pub capture_to_receive: Option<Duration>,
@@ -168,7 +172,10 @@ pub(crate) struct Counters {
     pub thread_priority_failures: Counter,
     pub bitrate_hints_sent: Counter,
     pub display_updates_sent: Counter,
+    pub resolution_requests_sent: Counter,
+    pub resolution_rejections: Counter,
     bitrate_target_kbps: Counter,
+    host_limit_kbps: Counter,
     pub capture_to_receive: Gauge,
     pub capture_to_decode: Gauge,
     pub capture_to_present: Gauge,
@@ -236,9 +243,15 @@ impl Counters {
             thread_priority_failures: self.thread_priority_failures.get(),
             bitrate_hints_sent: self.bitrate_hints_sent.get(),
             display_updates_sent: self.display_updates_sent.get(),
+            resolution_requests_sent: self.resolution_requests_sent.get(),
+            resolution_rejections: self.resolution_rejections.get(),
             bitrate_target_kbps: match self.bitrate_target_kbps.get() {
                 BITRATE_TARGET_UNSET => None,
                 kbps => Some(u32::try_from(kbps).unwrap_or(u32::MAX)),
+            },
+            host_limit_kbps: match self.host_limit_kbps.get() {
+                HOST_LIMIT_UNSET => None,
+                announced => Some(u32::try_from(announced - 1).unwrap_or(u32::MAX)),
             },
             rtt: match self.rtt_nanos.get() {
                 0 => None,
@@ -257,6 +270,10 @@ impl Counters {
     pub(crate) fn set_bitrate_target(&self, kbps: Option<u32>) {
         self.bitrate_target_kbps
             .set(kbps.map_or(BITRATE_TARGET_UNSET, u64::from));
+    }
+
+    pub(crate) fn set_host_limit(&self, kbps: u32) {
+        self.host_limit_kbps.set(u64::from(kbps) + 1);
     }
 
     pub(crate) fn set_rtt(&self, rtt: Option<Duration>) {
@@ -285,5 +302,22 @@ mod tests {
         gauge.record(Duration::from_millis(160));
 
         assert_eq!(gauge.get(), Some(Duration::from_millis(90)));
+    }
+
+    #[test]
+    fn the_host_limit_is_unknown_until_announced_and_keeps_a_limit_of_zero() {
+        let counters = Counters::default();
+
+        let unknown = counters.snapshot().host_limit_kbps;
+
+        counters.set_host_limit(0);
+
+        let unsteered = counters.snapshot().host_limit_kbps;
+
+        counters.set_host_limit(u32::MAX);
+
+        assert_eq!(unknown, None);
+        assert_eq!(unsteered, Some(0));
+        assert_eq!(counters.snapshot().host_limit_kbps, Some(u32::MAX));
     }
 }

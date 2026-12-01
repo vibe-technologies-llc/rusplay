@@ -588,39 +588,44 @@ fn a_host_sending_more_than_the_client_accepts_is_hinted_down_at_once_and_never_
 }
 
 #[test]
-fn a_host_sending_less_than_the_client_accepts_is_cut_below_its_own_bitrate_never_raised() {
+fn a_host_sending_less_than_the_client_prefers_is_cut_below_its_own_bitrate_never_raised() {
     let Some(gpu) = common::gpu() else {
         return;
     };
 
     let session = stream_with_one_lost_frame(gpu, 40_000, 80_000);
-    let hinted = session.host.wait_for(STREAM_TIMEOUT, |message| {
-        matches!(message, ControlMessage::BitrateHint { .. })
+    let cut = session.host.wait_for(STREAM_TIMEOUT, |message| {
+        matches!(
+            message,
+            ControlMessage::BitrateHint { kbps } if *kbps < 40_000
+        )
     });
     let hints = session.host.bitrate_hints();
 
-    assert!(hinted);
-    assert_eq!(hints.first(), Some(&30_000));
-    assert!(hints.iter().all(|kbps| *kbps <= 40_000), "{hints:?}");
+    assert!(cut, "{hints:?}");
+    assert_eq!(hints.first(), Some(&80_000));
+    assert!(hints[1..].iter().all(|kbps| *kbps <= 40_000), "{hints:?}");
     assert!(
         session
             .stats
             .bitrate_target_kbps
             .is_some_and(|kbps| kbps <= 40_000)
     );
+    assert_eq!(session.stats.host_limit_kbps, Some(40_000));
 }
 
 #[test]
-fn a_constant_quality_host_gets_no_bitrate_hints() {
+fn a_constant_quality_host_gets_only_the_connect_hint() {
     let Some(gpu) = common::gpu() else {
         return;
     };
 
     let session = stream_with_one_lost_frame(gpu, 0, 80_000);
 
-    assert_eq!(session.host.bitrate_hints(), []);
-    assert_eq!(session.stats.bitrate_hints_sent, 0);
+    assert_eq!(session.host.bitrate_hints(), [80_000]);
+    assert_eq!(session.stats.bitrate_hints_sent, 1);
     assert_eq!(session.stats.bitrate_target_kbps, None);
+    assert_eq!(session.stats.host_limit_kbps, Some(0));
 }
 
 #[test]

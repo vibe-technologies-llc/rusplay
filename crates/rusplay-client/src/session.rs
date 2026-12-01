@@ -33,6 +33,7 @@ use crate::{
     decode::{self, DecodeLinks},
     display::resolve_target,
     input::{self, GamepadLinks, InputHandle, InputLinks, InputStage, InputTiming},
+    live::LiveLink,
     microphone::{self, MicrophoneLinks, default_microphone},
     name::announced_name,
     present::{self, MappingOptions, PresentLinks, PresentOptions, SharedTarget},
@@ -229,21 +230,8 @@ impl ClientSession {
         let transport = Arc::new(transport);
         let (input_sender, input_events) = mpsc::channel();
 
-        let mut stream = ClientStream {
-            stages: Vec::new(),
-            stop: Arc::new(AtomicBool::new(false)),
-            counters: Arc::new(Counters::wanting_quality(self.config.video.quality_metrics)),
-            tuning: ThreadTuning::from_config(network),
-            target: Arc::new(Mutex::new(None)),
-            decoded: Arc::new(Slot::new()),
-            format: Arc::new(Mutex::new(None)),
-            display_updates: Arc::new(Mutex::new(None)),
-            cursor: LatestCursor::new(),
-            input: InputHandle::new(input_sender),
-            gamepads_done: Arc::new(AtomicBool::new(true)),
-            clipboard: ClipboardState::Off,
-            paired,
-        };
+        let mut stream =
+            ClientStream::starting(&self.config, InputHandle::new(input_sender), paired);
 
         let decoded = Arc::clone(&stream.decoded);
         let output = open_audio(&self.config.audio)?;
@@ -276,6 +264,7 @@ impl ClientSession {
             handshake,
             display,
             display_updates: Arc::clone(&stream.display_updates),
+            live: Arc::clone(&stream.live),
             display_debounce: Duration::from_millis(u64::from(
                 self.config.video.display_debounce_ms,
             )),
@@ -384,6 +373,7 @@ pub struct ClientStream {
     decoded: Arc<Slot<decode::DecodedVideo>>,
     format: SharedFormat,
     display_updates: DisplayUpdates,
+    live: Arc<LiveLink>,
     cursor: LatestCursor,
     input: InputHandle,
     gamepads_done: Arc<AtomicBool>,
@@ -392,6 +382,28 @@ pub struct ClientStream {
 }
 
 impl ClientStream {
+    fn starting(config: &Config, input: InputHandle, paired: Option<PeerSecret>) -> Self {
+        Self {
+            stages: Vec::new(),
+            stop: Arc::new(AtomicBool::new(false)),
+            counters: Arc::new(Counters::wanting_quality(config.video.quality_metrics)),
+            tuning: ThreadTuning::from_config(&config.network),
+            target: Arc::new(Mutex::new(None)),
+            decoded: Arc::new(Slot::new()),
+            format: Arc::new(Mutex::new(None)),
+            display_updates: Arc::new(Mutex::new(None)),
+            live: Arc::new(LiveLink::new(
+                config.video.bitrate_kbps,
+                config.video.resolution,
+            )),
+            cursor: LatestCursor::new(),
+            input,
+            gamepads_done: Arc::new(AtomicBool::new(true)),
+            clipboard: ClipboardState::Off,
+            paired,
+        }
+    }
+
     pub fn clipboard(&self) -> &ClipboardState {
         &self.clipboard
     }
@@ -414,6 +426,26 @@ impl ClientStream {
 
     pub fn announce_display(&self, display: ClientDisplay) {
         *self.display_updates.lock() = Some(display);
+    }
+
+    pub fn set_preferred_bitrate(&self, kbps: u32) {
+        self.live.prefer_bitrate(kbps);
+    }
+
+    pub fn preferred_bitrate(&self) -> u32 {
+        self.live.preferred_bitrate()
+    }
+
+    pub fn request_resolution(&self, resolution: Option<Resolution>) {
+        self.live.request_resolution(resolution);
+    }
+
+    pub fn requested_resolution(&self) -> Option<Resolution> {
+        self.live.requested_resolution()
+    }
+
+    pub fn take_resolution_rejection(&self) -> Option<Resolution> {
+        self.live.take_rejection()
     }
 
     pub fn set_quality_metrics(&self, enabled: bool) {

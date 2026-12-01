@@ -12,13 +12,16 @@ use crate::{
     hosts::{ClientBitrateSaved, ConnectRequested, HostsView},
     notice::{Notice, NoticeRaised, error_chain},
     session,
-    settings::{FormModel, HostSettingsSaved, SettingsView},
+    settings::{ClientSettingsSaved, FormModel, HostSettingsSaved, SettingsView},
     stream::{StreamEvent, StreamView},
     theme,
-    widgets::controls::{tab, tab_strip},
+    widgets::controls::{ButtonStyle, button, tab, tab_strip},
 };
 
 const TITLEBAR_HEIGHT: f32 = 40.0;
+const STREAM_SETTINGS_BAR_HEIGHT: f32 = 40.0;
+const STREAM_SETTINGS_NOTE: &str =
+    "The stream keeps running. Saving client settings applies bitrate and resolution now.";
 const STATUS_HEIGHT: f32 = 28.0;
 const KEY_HINTS: &str = "Tab to move \u{00b7} F11 fullscreen \u{00b7} Ctrl+Q quit";
 
@@ -54,6 +57,7 @@ impl Page {
 
 struct ActiveStream {
     view: Entity<StreamView>,
+    settings_open: bool,
     _events: Subscription,
 }
 
@@ -132,18 +136,7 @@ impl RusplayApp {
                 let settings =
                     cx.new(|cx| SettingsView::new(config, form, environment.clone(), cx));
 
-                subscriptions.push(
-                    cx.subscribe(&settings, |this, _, event: &NoticeRaised, cx| {
-                        this.notice = Some(event.0.clone());
-                        cx.notify();
-                    }),
-                );
-                subscriptions.push(cx.subscribe(
-                    &settings,
-                    |this, _, _: &HostSettingsSaved, cx| {
-                        this.hosting.update(cx, HostPageView::apply_saved_settings);
-                    },
-                ));
+                subscriptions.extend(settings_subscriptions(&settings, cx));
                 Some(settings)
             }
             Err(error) => {
@@ -236,6 +229,7 @@ impl RusplayApp {
 
         self.stream = Some(ActiveStream {
             view: stream,
+            settings_open: false,
             _events: events,
         });
         self.sync_settings_streaming(cx);
@@ -282,6 +276,8 @@ impl RusplayApp {
                 }
             }
             StreamEvent::Notice(notice) => self.notice = Some(notice.clone()),
+            StreamEvent::OpenSettings if current => self.open_stream_settings(window, cx),
+            StreamEvent::OpenSettings => {}
             StreamEvent::Abandoned if current => {
                 self.abandoned.extend(self.stream.take());
                 self.sync_settings_streaming(cx);
@@ -308,6 +304,73 @@ impl RusplayApp {
         }
         self.sync_streamed(cx);
         cx.notify();
+    }
+
+    fn open_stream_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stream) = self.stream.as_mut().filter(|_| self.settings.is_some()) else {
+            return;
+        };
+
+        stream.settings_open = true;
+        window.focus(&self.focus_handle, cx);
+    }
+
+    fn back_to_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stream) = &mut self.stream else {
+            return;
+        };
+
+        stream.settings_open = false;
+        window.focus(&stream.view.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn render_stream_settings(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let settings = self.settings.clone()?;
+
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_between()
+                        .gap_4()
+                        .h(px(STREAM_SETTINGS_BAR_HEIGHT))
+                        .pl_4()
+                        .pr_2()
+                        .border_b_1()
+                        .border_color(theme::rule())
+                        .bg(theme::chrome())
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .text_color(theme::text_muted())
+                                .child(STREAM_SETTINGS_NOTE),
+                        )
+                        .child(
+                            button(
+                                "back-to-stream",
+                                "Back to stream",
+                                ButtonStyle::Primary,
+                                true,
+                            )
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.back_to_stream(window, cx);
+                                },
+                            )),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().child(settings))
+                .into_any_element(),
+        )
     }
 
     fn sync_settings_streaming(&self, cx: &mut Context<Self>) {
@@ -504,6 +567,33 @@ fn hosts_subscriptions(
             if let Some(settings) = &this.settings {
                 settings.update(cx, |settings, cx| settings.note_client_bitrate(event.0, cx));
             }
+            if let Some(stream) = &this.stream {
+                stream
+                    .view
+                    .update(cx, |view, cx| view.apply_saved_bitrate(event.0, cx));
+            }
+        }),
+    ]
+}
+
+fn settings_subscriptions(
+    settings: &Entity<SettingsView>,
+    cx: &mut Context<RusplayApp>,
+) -> Vec<Subscription> {
+    vec![
+        cx.subscribe(settings, |this, _, event: &NoticeRaised, cx| {
+            this.notice = Some(event.0.clone());
+            cx.notify();
+        }),
+        cx.subscribe(settings, |this, _, _: &HostSettingsSaved, cx| {
+            this.hosting.update(cx, HostPageView::apply_saved_settings);
+        }),
+        cx.subscribe(settings, |this, _, event: &ClientSettingsSaved, cx| {
+            if let Some(stream) = &this.stream {
+                stream.view.update(cx, |view, cx| {
+                    view.apply_live(&event.previous, &event.saved, cx);
+                });
+            }
         }),
     ]
 }
@@ -541,6 +631,9 @@ impl Render for RusplayApp {
         let immersive = window.is_fullscreen() && self.stream.is_some();
 
         let content = match &self.stream {
+            Some(stream) if stream.settings_open => self
+                .render_stream_settings(cx)
+                .unwrap_or_else(|| stream.view.clone().into_any_element()),
             Some(stream) => stream.view.clone().into_any_element(),
             None => self.render_page(),
         };

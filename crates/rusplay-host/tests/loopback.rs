@@ -660,8 +660,6 @@ fn stream_until_the_client_steers(host_kbps: u32, client_kbps: u32) -> Option<St
 
     client.video.bitrate_kbps = client_kbps;
 
-    let hints_owed = u64::from(client_kbps < host_kbps);
-
     let stream = ClientSession::new(client)
         .connect_with_audio(
             address,
@@ -673,7 +671,7 @@ fn stream_until_the_client_steers(host_kbps: u32, client_kbps: u32) -> Option<St
         .unwrap();
     let deadline = Instant::now() + WAIT;
     let steering = |stats: &rusplay_client::ClientStats| {
-        stats.bitrate_target_kbps.is_some() && stats.bitrate_hints_sent >= hints_owed
+        stats.bitrate_target_kbps.is_some() && stats.bitrate_hints_sent >= 1
     };
 
     while !steering(&stream.stats()) && Instant::now() < deadline {
@@ -690,7 +688,7 @@ fn stream_until_the_client_steers(host_kbps: u32, client_kbps: u32) -> Option<St
 }
 
 #[test]
-fn a_host_configured_above_the_client_streams_at_what_the_client_accepts() {
+fn a_host_configured_above_the_client_streams_at_what_the_client_prefers() {
     let Some(session) = stream_until_the_client_steers(150_000, 80_000) else {
         return;
     };
@@ -737,7 +735,8 @@ fn a_host_configured_below_the_client_is_never_raised_above_its_own_bitrate() {
         "{:?}",
         session.host.bitrate_target_kbps
     );
-    assert_eq!(session.host.bitrate_hints_clamped, 0);
+    assert_eq!(session.host.bitrate_hints_clamped, 1);
+    assert_eq!(session.client.host_limit_kbps, Some(40_000));
 }
 
 #[test]

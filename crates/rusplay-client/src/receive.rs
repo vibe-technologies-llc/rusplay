@@ -27,6 +27,7 @@ use crate::{
     audio::EncodedAudio,
     bitrate::{BitrateSettings, BitrateSteering},
     clock::ClockSync,
+    live::{LiveLink, ResolutionRequester},
     quality::QualityRequester,
     resize::DisplayAnnouncer,
     stats::Counters,
@@ -242,6 +243,7 @@ pub(crate) struct Links {
     pub display: ClientDisplay,
     pub display_updates: DisplayUpdates,
     pub display_debounce: Duration,
+    pub live: Arc<LiveLink>,
     pub stop: Arc<AtomicBool>,
     pub counters: Arc<Counters>,
 }
@@ -261,8 +263,9 @@ pub(crate) struct ReceiveStage {
     handshake_done: bool,
     resync: Resync,
     acks: Acks,
-    steering: Option<BitrateSteering>,
+    steering: BitrateSteering,
     announcer: DisplayAnnouncer,
+    resolution: ResolutionRequester,
     quality: QualityRequester,
     clock_sync: ClockSync,
     last_heard: Instant,
@@ -274,7 +277,7 @@ impl ReceiveStage {
         host: SocketAddr,
         decodable: FormatSet,
         network: &NetworkConfig,
-        bitrate: Option<BitrateSettings>,
+        bitrate: BitrateSettings,
         mut links: Links,
     ) -> Self {
         let now = Instant::now();
@@ -309,8 +312,9 @@ impl ReceiveStage {
             handshake_done: false,
             resync: Resync::default(),
             acks: Acks::default(),
-            steering: bitrate.map(BitrateSteering::new),
+            steering: BitrateSteering::new(bitrate),
             announcer,
+            resolution: ResolutionRequester::default(),
             quality: QualityRequester::default(),
             clock_sync: ClockSync::new(network.clock_sync_interval_ms, now),
             last_heard: now,
@@ -342,6 +346,8 @@ impl ReceiveStage {
             .send(ControlMessage::Display(self.links.display), Instant::now())?;
 
         self.announcer.sent(self.links.display, announced);
+        self.adapt_bitrate(Instant::now())?;
+        self.request_resolution(Instant::now())?;
         self.control.flush(&self.transport, self.host)?;
 
         loop {
@@ -392,6 +398,7 @@ impl ReceiveStage {
             self.send_frame_ack(now)?;
             self.adapt_bitrate(now)?;
             self.announce_display(now)?;
+            self.request_resolution(now)?;
             self.request_quality(now)?;
             self.service_clipboard(now);
 
@@ -428,9 +435,7 @@ impl ReceiveStage {
             self.announcer.next_deadline(),
             self.acks
                 .next_due(now, self.timing.ack_interval, self.resync.last_good),
-            self.steering
-                .as_ref()
-                .and_then(|steering| steering.next_deadline(self.control.rtt())),
+            self.steering.next_deadline(self.control.rtt()),
             self.handshake_done
                 .then(|| self.clock_sync.next_ping())
                 .flatten(),
@@ -675,9 +680,14 @@ impl ReceiveStage {
                 }) => self.record_clock(sent_micros, host_micros, now),
                 ControlEvent::Received(ControlMessage::Goodbye) => flow = Flow::Ended,
                 ControlEvent::Received(ControlMessage::BitrateCeiling { kbps }) => {
-                    if let Some(steering) = &mut self.steering {
-                        steering.host_ceiling(kbps, now);
-                    }
+                    self.steering.host_ceiling(kbps, now);
+                    self.links.counters.set_host_limit(kbps);
+                }
+                ControlEvent::Received(ControlMessage::ResolutionRejected { requested }) => {
+                    let kept = self.resolution.rejected(requested);
+
+                    self.links.live.rejected(requested, kept);
+                    self.links.counters.resolution_rejections.increment();
                 }
                 ControlEvent::Received(
                     message @ (ControlMessage::Rumble { .. }
@@ -697,18 +707,16 @@ impl ReceiveStage {
                 } if !self.handshake_done => return Err(ClientError::HelloUndeliverable),
                 ControlEvent::Undeliverable { id, .. } => {
                     self.links.counters.control_undeliverable.increment();
-                    if let Some(steering) = &mut self.steering {
-                        steering.undeliverable(id);
-                    }
+                    self.steering.undeliverable(id);
                     self.announcer.undeliverable(id, now);
+                    self.resolution.undeliverable(id);
                     self.quality.undeliverable(id);
                 }
                 ControlEvent::Acked { id } => {
                     self.announcer.acked(id);
+                    self.resolution.acked(id);
                     self.quality.acked(id);
-                    if let Some(steering) = &mut self.steering {
-                        steering.acked(id);
-                    }
+                    self.steering.acked(id);
                 }
                 ControlEvent::Received(ControlMessage::Clipboard(chunk)) => {
                     self.receive_clipboard(&chunk);
@@ -732,7 +740,6 @@ impl ReceiveStage {
                     | ControlMessage::DisplayList(_)
                     | ControlMessage::SelectDisplay(_)
                     | ControlMessage::RequestResolution(_)
-                    | ControlMessage::ResolutionRejected { .. }
                     | ControlMessage::LinkTestStep { .. }
                     | ControlMessage::LinkTestSent { .. },
                 ) => {}
@@ -843,28 +850,27 @@ impl ReceiveStage {
 
     fn congested(&mut self, now: Instant) {
         let rtt = self.control.rtt();
-        if let Some(steering) = &mut self.steering {
-            steering.congestion(now, rtt);
-        }
+
+        self.steering.congestion(now, rtt);
     }
 
     fn adapt_bitrate(&mut self, now: Instant) -> Result<(), ClientError> {
         let rtt = self.control.rtt();
-        let Some(steering) = &mut self.steering else {
-            return Ok(());
-        };
 
-        steering.poll(now, rtt);
+        if let Some(kbps) = self.links.live.take_bitrate_change() {
+            self.steering.prefer(kbps, now);
+        }
+        self.steering.poll(now, rtt);
         self.links
             .counters
-            .set_bitrate_target(steering.target_kbps());
+            .set_bitrate_target(self.steering.target_kbps());
 
-        let Some(kbps) = steering.ready() else {
+        let Some(kbps) = self.steering.ready() else {
             return Ok(());
         };
         match self.control.send(ControlMessage::BitrateHint { kbps }, now) {
             Ok(id) => {
-                steering.sent(id);
+                self.steering.sent(id);
                 self.links.counters.bitrate_hints_sent.increment();
                 Ok(())
             }
@@ -884,6 +890,28 @@ impl ReceiveStage {
         {
             Ok(id) => {
                 self.quality.sent(enabled, id);
+                Ok(())
+            }
+            Err(NetError::ControlWindowFull { .. }) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn request_resolution(&mut self, now: Instant) -> Result<(), ClientError> {
+        if let Some(request) = self.links.live.take_resolution_request() {
+            self.resolution.request(request);
+        }
+
+        let Some(request) = self.resolution.ready() else {
+            return Ok(());
+        };
+        match self
+            .control
+            .send(ControlMessage::RequestResolution(request.0), now)
+        {
+            Ok(id) => {
+                self.resolution.sent(request, id);
+                self.links.counters.resolution_requests_sent.increment();
                 Ok(())
             }
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
@@ -1088,6 +1116,7 @@ mod tests {
         format: SharedFormat,
         decode: Receiver<DecodeInput>,
         feedback: Sender<Feedback>,
+        live: Arc<LiveLink>,
     }
 
     impl Rig {
@@ -1104,6 +1133,21 @@ mod tests {
             audio_capacity: Option<usize>,
             clipboard: Option<ClipboardLink>,
         ) -> Self {
+            Self::start_live(
+                network,
+                audio_capacity,
+                clipboard,
+                LiveLink::new(CLIENT_KBPS, None),
+            )
+        }
+
+        fn start_live(
+            network: NetworkConfig,
+            audio_capacity: Option<usize>,
+            clipboard: Option<ClipboardLink>,
+            live: LiveLink,
+        ) -> Self {
+            let live = Arc::new(live);
             let loopback = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
             let host = Transport::bind(loopback, TransportOptions::from(&network)).unwrap();
             let transport = Transport::bind(loopback, TransportOptions::from(&network)).unwrap();
@@ -1139,6 +1183,7 @@ mod tests {
                     .unwrap(),
                 display_updates: Arc::new(Mutex::new(None)),
                 display_debounce: Duration::ZERO,
+                live: Arc::clone(&live),
                 stop: Arc::clone(&stop),
                 counters: Arc::clone(&counters),
             };
@@ -1166,6 +1211,7 @@ mod tests {
                 format,
                 decode,
                 feedback: feedback_sender,
+                live,
             }
         }
 
@@ -1214,9 +1260,30 @@ mod tests {
             self.wait_until(|rig| rig.counters.snapshot().frames_lost >= 1)
         }
 
-        fn next_hint(&self) -> Option<ControlMessage> {
-            std::iter::from_fn(|| self.next_control_message())
-                .find(|message| matches!(message, ControlMessage::BitrateHint { .. }))
+        fn next_hint(&self, after: Option<u32>) -> Option<(u32, u32)> {
+            std::iter::from_fn(|| self.next_control_packet()).find_map(
+                |(id, message)| match message {
+                    ControlMessage::BitrateHint { kbps }
+                        if after.is_none_or(|after| id > after) =>
+                    {
+                        Some((id, kbps))
+                    }
+                    _ => None,
+                },
+            )
+        }
+
+        fn connect_hint(&self) -> u32 {
+            let (id, kbps) = self.next_hint(None).expect("the connect hint arrives");
+
+            self.ack(id);
+
+            assert_eq!(kbps, CLIENT_KBPS);
+            id
+        }
+
+        fn ack(&self, id: u32) {
+            self.send(&[ControlPacket::Ack { id }.to_datagram().unwrap()]);
         }
 
         fn control_messages_for(&self, span: Duration) -> Vec<ControlMessage> {
@@ -1263,6 +1330,10 @@ mod tests {
         }
 
         fn next_control_message(&self) -> Option<ControlMessage> {
+            self.next_control_packet().map(|(_, message)| message)
+        }
+
+        fn next_control_packet(&self) -> Option<(u32, ControlMessage)> {
             let deadline = Instant::now() + WAIT;
             let mut buf = vec![0; usize::from(self.host.mtu())];
 
@@ -1274,9 +1345,9 @@ mod tests {
                 else {
                     continue;
                 };
-                if let Ok(ControlPacket::Message { message, .. }) = ControlPacket::read(&buf[..len])
+                if let Ok(ControlPacket::Message { id, message }) = ControlPacket::read(&buf[..len])
                 {
-                    return Some(message);
+                    return Some((id, message));
                 }
             }
             None
@@ -1503,6 +1574,8 @@ mod tests {
         let rig = Rig::start(None);
         let mut packetizer = rig.packetizer(StreamKind::Video, FecScheme::None);
 
+        let connect = rig.connect_hint();
+
         assert_eq!(rig.counters.snapshot().bitrate_target_kbps, None);
 
         rig.describe(0, description(1, 1280));
@@ -1514,20 +1587,21 @@ mod tests {
 
         rig.lose_a_frame(&mut packetizer);
 
-        let hint = rig.next_hint();
+        let hint = rig.next_hint(Some(connect));
         let stats = rig.counters.snapshot();
 
-        assert_eq!(hint, Some(ControlMessage::BitrateHint { kbps: 60_000 }));
-        assert_eq!(stats.bitrate_hints_sent, 1);
+        assert_eq!(hint.map(|(_, kbps)| kbps), Some(60_000));
+        assert_eq!(stats.bitrate_hints_sent, 2);
         assert_eq!(stats.bitrate_target_kbps, Some(60_000));
         assert!(rig.finish().is_ok());
     }
 
     #[test]
-    fn loss_before_the_host_ceiling_cuts_nothing_and_a_higher_host_is_hinted_down_once() {
+    fn the_preferred_bitrate_is_hinted_at_connect_and_a_higher_host_needs_no_more() {
         let rig = Rig::start(None);
         let mut packetizer = rig.packetizer(StreamKind::Video, FecScheme::None);
 
+        rig.connect_hint();
         rig.describe(0, description(1, 1280));
         rig.lose_a_frame(&mut packetizer);
 
@@ -1537,16 +1611,14 @@ mod tests {
 
         rig.announce_ceiling(1, 150_000);
 
-        let hint = rig.next_hint();
+        assert!(rig.wait_until(|rig| rig.counters.snapshot().host_limit_kbps == Some(150_000)));
+
         let later = rig.control_messages_for(QUIET);
         let stats = rig.counters.snapshot();
 
-        assert_eq!(unsteered.bitrate_hints_sent, 0);
+        assert_eq!(unsteered.bitrate_hints_sent, 1);
         assert_eq!(unsteered.bitrate_target_kbps, None);
-        assert_eq!(
-            hint,
-            Some(ControlMessage::BitrateHint { kbps: CLIENT_KBPS })
-        );
+        assert_eq!(unsteered.host_limit_kbps, None);
         assert!(later.iter().all(|message| !matches!(
             message,
             ControlMessage::BitrateHint { kbps } if *kbps != CLIENT_KBPS
@@ -1561,6 +1633,8 @@ mod tests {
         let rig = Rig::start(None);
         let mut packetizer = rig.packetizer(StreamKind::Video, FecScheme::None);
 
+        let connect = rig.connect_hint();
+
         rig.describe(0, description(1, 1280));
         rig.announce_ceiling(1, 40_000);
 
@@ -1570,36 +1644,120 @@ mod tests {
 
         rig.lose_a_frame(&mut packetizer);
 
-        let hint = rig.next_hint();
+        let hint = rig.next_hint(Some(connect));
         let stats = rig.counters.snapshot();
 
-        assert_eq!(before_loss.bitrate_hints_sent, 0);
-        assert_eq!(hint, Some(ControlMessage::BitrateHint { kbps: 30_000 }));
-        assert_eq!(stats.bitrate_hints_sent, 1);
+        assert_eq!(before_loss.bitrate_hints_sent, 1);
+        assert_eq!(before_loss.host_limit_kbps, Some(40_000));
+        assert_eq!(hint.map(|(_, kbps)| kbps), Some(30_000));
+        assert_eq!(stats.bitrate_hints_sent, 2);
         assert_eq!(stats.bitrate_target_kbps, Some(30_000));
         assert!(rig.finish().is_ok());
     }
 
     #[test]
-    fn a_host_without_a_bitrate_to_steer_is_never_hinted() {
+    fn a_host_without_a_bitrate_to_steer_gets_only_the_connect_hint() {
         let rig = Rig::start(None);
         let mut packetizer = rig.packetizer(StreamKind::Video, FecScheme::None);
 
+        rig.connect_hint();
         rig.describe(0, description(1, 1280));
         rig.announce_ceiling(1, 0);
         rig.lose_a_frame(&mut packetizer);
 
         assert!(rig.loss_noticed());
 
+        rig.live.prefer_bitrate(20_000);
+
         let sent = rig.control_messages_for(QUIET);
         let stats = rig.counters.snapshot();
 
-        assert!(
-            sent.iter()
-                .all(|message| !matches!(message, ControlMessage::BitrateHint { .. }))
-        );
-        assert_eq!(stats.bitrate_hints_sent, 0);
+        assert!(sent.iter().all(|message| !matches!(
+            message,
+            ControlMessage::BitrateHint { kbps } if *kbps != CLIENT_KBPS
+        )));
+        assert_eq!(stats.bitrate_hints_sent, 1);
         assert_eq!(stats.bitrate_target_kbps, None);
+        assert_eq!(stats.host_limit_kbps, Some(0));
+        assert!(rig.finish().is_ok());
+    }
+
+    #[test]
+    fn with_adaptation_off_loss_hints_nothing_and_a_live_preference_is_held_under_the_host_limit() {
+        let network = NetworkConfig {
+            adaptive_bitrate: false,
+            ..NetworkConfig::default()
+        };
+        let rig = Rig::start_on(network, None, None);
+        let mut packetizer = rig.packetizer(StreamKind::Video, FecScheme::None);
+
+        let connect = rig.connect_hint();
+
+        rig.describe(0, description(1, 1280));
+        rig.announce_ceiling(1, 40_000);
+        rig.lose_a_frame(&mut packetizer);
+
+        assert!(rig.loss_noticed());
+
+        rig.live.prefer_bitrate(30_000);
+
+        let (lowered_id, lowered) = rig.next_hint(Some(connect)).unwrap();
+
+        rig.ack(lowered_id);
+        rig.live.prefer_bitrate(90_000);
+
+        let capped = rig.next_hint(Some(lowered_id));
+        let stats = rig.counters.snapshot();
+
+        assert_eq!(lowered, 30_000);
+        assert_eq!(capped.map(|(_, kbps)| kbps), Some(40_000));
+        assert_eq!(stats.bitrate_hints_sent, 3);
+        assert_eq!(stats.bitrate_target_kbps, None);
+        assert!(rig.finish().is_ok());
+    }
+
+    #[test]
+    fn a_configured_resolution_is_requested_at_connect_and_a_rejection_reaches_the_stream() {
+        let requested = Resolution::new(2560, 1440);
+        let rig = Rig::start_live(
+            NetworkConfig::default(),
+            None,
+            None,
+            LiveLink::new(CLIENT_KBPS, Some(requested)),
+        );
+
+        let (id, connect) = std::iter::from_fn(|| rig.next_control_packet())
+            .find(|(_, message)| matches!(message, ControlMessage::RequestResolution(_)))
+            .unwrap();
+
+        rig.ack(id);
+        rig.control(0, ControlMessage::ResolutionRejected { requested });
+
+        assert!(rig.wait_until(|rig| rig.counters.snapshot().resolution_rejections == 1));
+
+        let rejected = rig.live.take_rejection();
+        let kept = rig.live.requested_resolution();
+
+        rig.live
+            .request_resolution(Some(Resolution::new(1280, 720)));
+
+        let next = std::iter::from_fn(|| rig.next_control_packet())
+            .find(|(sent, message)| {
+                *sent > id && matches!(message, ControlMessage::RequestResolution(_))
+            })
+            .map(|(_, message)| message);
+        let stats = rig.counters.snapshot();
+
+        assert_eq!(connect, ControlMessage::RequestResolution(Some(requested)));
+        assert_eq!(rejected, Some(requested));
+        assert_eq!(kept, None);
+        assert_eq!(
+            next,
+            Some(ControlMessage::RequestResolution(Some(Resolution::new(
+                1280, 720
+            ))))
+        );
+        assert_eq!(stats.resolution_requests_sent, 2);
         assert!(rig.finish().is_ok());
     }
 

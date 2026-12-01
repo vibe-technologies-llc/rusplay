@@ -12,7 +12,7 @@ use std::{
 use parking_lot::RwLock;
 use rusplay_clipboard::{ClipboardError, ClipboardLink};
 use rusplay_config::{Config, NetworkConfig};
-use rusplay_core::{CodecFormat, FormatSet};
+use rusplay_core::{CodecFormat, FormatSet, Resolution};
 use rusplay_net::{
     ControlEvent, NetError, PeerStore, ReconnectTiming, RecvBatch, SessionTakeover, Transport,
     busy_reply, proves_peer_liveness,
@@ -30,6 +30,7 @@ use crate::{
     mailbox::RecoveryRequest,
     negotiate::{StreamChoice, negotiate},
     outbox::ControlOutbox,
+    pipeline::StreamSize,
     probe::{ProbeLinks, ProbeReport, ProbeSender, ProbeStep},
     shared::Shared,
     source::CaptureFeed,
@@ -378,6 +379,7 @@ impl ControlStage {
         if let Some(link) = &mut self.links.clipboard {
             link.reset();
         }
+        shared.mailbox.request_resize(StreamSize::Configured);
         self.streaming = false;
         self.unanswered_hello = None;
         self.ceiling_owed = false;
@@ -533,6 +535,9 @@ impl ControlStage {
                 ControlEvent::Received(ControlMessage::BitrateHint { kbps }) => {
                     self.take_hint(kbps);
                 }
+                ControlEvent::Received(ControlMessage::RequestResolution(requested)) => {
+                    self.take_resolution(requested)?;
+                }
                 ControlEvent::Received(ControlMessage::ClockPing { sent_micros }) => {
                     let pong = ControlMessage::ClockPong {
                         sent_micros,
@@ -576,7 +581,6 @@ impl ControlStage {
                     | ControlMessage::QualityUnavailable { .. }
                     | ControlMessage::DisplayList(_)
                     | ControlMessage::SelectDisplay(_)
-                    | ControlMessage::RequestResolution(_)
                     | ControlMessage::ResolutionRejected { .. }
                     | ControlMessage::LinkTestSent { .. },
                 )
@@ -852,6 +856,21 @@ impl ControlStage {
         self.links.shared.mailbox.set_bitrate(applied);
     }
 
+    fn take_resolution(&self, requested: Option<Resolution>) -> Result<(), HostError> {
+        let counters = &self.links.shared.counters;
+
+        counters.resolution_requests.increment();
+        if let Some(size) = stream_size(requested) {
+            self.links.shared.mailbox.request_resize(size);
+            return Ok(());
+        }
+
+        counters.resolution_rejections.increment();
+        requested.map_or(Ok(()), |requested| {
+            self.links.outbox.reject_resolution(requested)
+        })
+    }
+
     fn keep_alive(&mut self, now: Instant) -> Result<(), HostError> {
         if !self.sends_keepalives() || now < self.next_keepalive {
             return Ok(());
@@ -933,6 +952,19 @@ impl ControlStage {
     }
 }
 
+const CHROMA_ALIGNMENT: u32 = 2;
+
+fn stream_size(requested: Option<Resolution>) -> Option<StreamSize> {
+    let Some(requested) = requested else {
+        return Some(StreamSize::Configured);
+    };
+    let even = |side: u32| side - side % CHROMA_ALIGNMENT;
+
+    let size = Resolution::new(even(requested.width), even(requested.height));
+
+    (size.width > 0 && size.height > 0).then_some(StreamSize::Requested(size))
+}
+
 fn same_family(first: SocketAddr, second: SocketAddr) -> bool {
     first.is_ipv4() == second.is_ipv4()
 }
@@ -987,6 +1019,20 @@ mod tests {
         assert_eq!(hints, HintPolicy::Ignore);
         assert_eq!(hints.ceiling_kbps(), 0);
         assert_eq!(hints.apply(12_345), None);
+    }
+
+    #[test]
+    fn a_requested_size_is_rounded_down_to_even_and_none_restores_the_configured_one() {
+        assert_eq!(
+            stream_size(Some(Resolution::new(1921, 1081))),
+            Some(StreamSize::Requested(Resolution::new(1920, 1080)))
+        );
+        assert_eq!(
+            stream_size(Some(Resolution::new(1280, 720))),
+            Some(StreamSize::Requested(Resolution::new(1280, 720)))
+        );
+        assert_eq!(stream_size(None), Some(StreamSize::Configured));
+        assert_eq!(stream_size(Some(Resolution::new(1, 720))), None);
     }
 
     #[test]

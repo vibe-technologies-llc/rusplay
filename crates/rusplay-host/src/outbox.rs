@@ -1,6 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
 use parking_lot::{Mutex, MutexGuard};
+use rusplay_core::Resolution;
 use rusplay_net::{ControlChannel, NetError, Transport};
 use rusplay_protocol::{ControlMessage, QualityReport, StreamDescription};
 
@@ -14,6 +15,7 @@ use crate::{
 struct Announcement {
     latest: Option<StreamDescription>,
     unsent: bool,
+    rejected: Option<Resolution>,
 }
 
 #[derive(Debug)]
@@ -52,7 +54,11 @@ impl ControlOutbox {
 
     pub(crate) fn reset(&self) {
         self.channel.lock().reset();
-        self.announcement.lock().unsent = false;
+
+        let mut announcement = self.announcement.lock();
+
+        announcement.unsent = false;
+        announcement.rejected = None;
     }
 
     pub(crate) fn resend_announcement(&self, now: Instant) -> Result<(), HostError> {
@@ -81,19 +87,36 @@ impl ControlOutbox {
         }
     }
 
+    pub(crate) fn reject_resolution(&self, requested: Resolution) -> Result<(), HostError> {
+        self.announcement.lock().rejected = Some(requested);
+
+        self.send_announcement(Instant::now())
+    }
+
     pub(crate) fn send_announcement(&self, now: Instant) -> Result<(), HostError> {
         let mut announcement = self.announcement.lock();
 
-        let Some(description) = announcement.latest.filter(|_| announcement.unsent) else {
+        let description = announcement.latest.filter(|_| announcement.unsent);
+
+        if description.is_none() && announcement.rejected.is_none() {
             return Ok(());
-        };
+        }
 
         let mut channel = self.channel.lock();
 
-        match channel.send(ControlMessage::StreamFormat(description), now) {
-            Ok(_) => announcement.unsent = false,
-            Err(NetError::ControlWindowFull { .. }) => {}
-            Err(error) => return Err(error.into()),
+        if let Some(requested) = announcement.rejected {
+            match channel.send(ControlMessage::ResolutionRejected { requested }, now) {
+                Ok(_) => announcement.rejected = None,
+                Err(NetError::ControlWindowFull { .. }) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if let Some(description) = description {
+            match channel.send(ControlMessage::StreamFormat(description), now) {
+                Ok(_) => announcement.unsent = false,
+                Err(NetError::ControlWindowFull { .. }) => {}
+                Err(error) => return Err(error.into()),
+            }
         }
         drop(announcement);
 

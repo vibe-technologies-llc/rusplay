@@ -100,7 +100,7 @@ pub struct Sources<'a> {
     pub host: &'a str,
     pub address: SocketAddr,
     pub decoder: &'a VideoDecoderConfig,
-    pub requested_bitrate_kbps: u32,
+    pub preferred_bitrate_kbps: u32,
     pub input: &'a InputConfig,
     pub format: Option<StreamDescription>,
     pub stats: Option<&'a ClientStats>,
@@ -223,8 +223,14 @@ impl Sources<'_> {
         rows.extend([
             Row::value("Decoder", decoder_label(self.decoder)),
             Row::value(
-                "Requested bitrate",
-                bitrate_text(self.requested_bitrate_kbps),
+                "Preferred bitrate",
+                bitrate_text(self.preferred_bitrate_kbps),
+            ),
+            Row::maybe(
+                "Host limit",
+                self.stats
+                    .and_then(|stats| stats.host_limit_kbps)
+                    .map(host_limit_text),
             ),
             Row::maybe(
                 "Adaptive target",
@@ -402,6 +408,16 @@ impl Sources<'_> {
             kind: SectionKind::Shortcuts,
             rows,
         }
+    }
+}
+
+const UNSTEERED_LIMIT_KBPS: u32 = 0;
+
+pub fn host_limit_text(kbps: u32) -> String {
+    if kbps == UNSTEERED_LIMIT_KBPS {
+        "constant quality".to_owned()
+    } else {
+        bitrate_text(kbps)
     }
 }
 

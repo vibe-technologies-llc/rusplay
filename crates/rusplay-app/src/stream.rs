@@ -1,4 +1,5 @@
 mod details;
+mod live;
 mod readout;
 
 use std::{
@@ -12,8 +13,8 @@ use std::{
 };
 
 use gpui::{
-    Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Pixels,
-    Subscription, Task, Window, canvas, div, prelude::*, px,
+    Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    Pixels, Subscription, Task, Window, canvas, div, prelude::*, px,
 };
 use parking_lot::{Condvar, Mutex};
 use rusplay_client::{
@@ -27,6 +28,9 @@ use rusplay_config::{
 };
 use rusplay_core::{FrameRate, Resolution};
 
+use self::live::{
+    ResolutionChoice, Running, live_changes, parse_resolution, resolution_input_text,
+};
 use crate::{
     clipboard::{self, FocusSlot},
     hosts::{HostEntry, HostId},
@@ -34,10 +38,16 @@ use crate::{
     session::{self, SessionError},
     stats::{FrameTimings, JsonReporter, StatsSampler, StreamRates, TimingSink},
     theme,
-    widgets::controls::{ButtonStyle, Tone, button, button_toggled, status_dot},
+    units::{bitrate_input_text, parse_bitrate_kbps},
+    widgets::{
+        controls::{ButtonStyle, Tone, button, button_toggled, status_dot},
+        text_field::{TextField, TextFieldEvent},
+    },
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
+const BITRATE_PLACEHOLDER: &str = "80 Mbit/s";
+const RESOLUTION_PLACEHOLDER: &str = "Custom, e.g. 3440×1440";
 const DIVIDER_HEIGHT: f32 = 16.0;
 const HEADER_HEIGHT: f32 = 40.0;
 
@@ -49,6 +59,7 @@ pub enum StreamEvent {
         peer: PeerRecord,
     },
     Notice(Notice),
+    OpenSettings,
     Abandoned,
     Ended(Notice),
 }
@@ -159,7 +170,10 @@ pub struct StreamView {
     clipboard: Option<FocusClipboardHandle>,
     show_stats: bool,
     stats_overlay: bool,
-    requested_bitrate_kbps: u32,
+    preferred_bitrate_kbps: u32,
+    requested_resolution: Option<Resolution>,
+    bitrate_field: Entity<TextField>,
+    resolution_field: Entity<TextField>,
     sampler: StatsSampler,
     json_reporter: Option<JsonReporter>,
     rates: Option<StreamRates>,
@@ -167,6 +181,7 @@ pub struct StreamView {
     focus_handle: FocusHandle,
     tasks: Vec<Task<()>>,
     _activation: Subscription,
+    _fields: [Subscription; 2],
 }
 
 impl EventEmitter<StreamEvent> for StreamView {}
@@ -195,7 +210,11 @@ impl StreamView {
             },
             ..config
         };
-        let requested_bitrate_kbps = config.video.bitrate_kbps;
+        let preferred_bitrate_kbps = config.video.bitrate_kbps;
+        let requested_resolution = config.video.resolution;
+
+        let (bitrate_field, resolution_field, fields) =
+            live_fields(preferred_bitrate_kbps, requested_resolution, cx);
         let json_reporter = JsonReporter::new(&config.network, Instant::now());
         let connect = CanvasConnect::new();
         let connect_wait = connect.waiter();
@@ -247,7 +266,10 @@ impl StreamView {
             clipboard: None,
             show_stats: true,
             stats_overlay,
-            requested_bitrate_kbps,
+            preferred_bitrate_kbps,
+            requested_resolution,
+            bitrate_field,
+            resolution_field,
             sampler: StatsSampler::new(timings),
             json_reporter,
             rates: None,
@@ -261,7 +283,147 @@ impl StreamView {
                     this.release(cx);
                 }
             }),
+            _fields: fields,
         }
+    }
+
+    pub fn apply_live(&mut self, previous: &Config, saved: &Config, cx: &mut Context<Self>) {
+        if matches!(self.phase, Phase::Abandoned | Phase::Ended) {
+            return;
+        }
+
+        let merged = session::merge_profile(&self.host.profile, previous).and_then(|previous| {
+            session::merge_profile(&self.host.profile, saved).map(|saved| (previous, saved))
+        });
+        let Ok((previous, saved)) = merged else {
+            return;
+        };
+
+        let changes = live_changes(
+            &previous,
+            &saved,
+            Running {
+                preferred_kbps: self.preferred_bitrate_kbps,
+                resolution: self.requested_resolution,
+            },
+        );
+
+        if let Some(kbps) = changes.preferred_kbps {
+            self.set_preferred_bitrate(kbps, cx);
+        }
+        if let Some(resolution) = changes.resolution {
+            self.choose_resolution(resolution.0, cx);
+        }
+        if let Some(text) = changes.notice() {
+            cx.emit(StreamEvent::Notice(Notice::Info(text)));
+        }
+    }
+
+    pub fn apply_saved_bitrate(&mut self, kbps: u32, cx: &mut Context<Self>) {
+        if matches!(self.phase, Phase::Abandoned | Phase::Ended)
+            || kbps == self.preferred_bitrate_kbps
+        {
+            return;
+        }
+
+        self.set_preferred_bitrate(kbps, cx);
+    }
+
+    fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.release(cx);
+        {
+            let mut live = self.live.borrow_mut();
+
+            if let Some(window) = &mut live.window
+                && let Err(error) = window.set_layout(None)
+            {
+                live.failure.get_or_insert(error);
+            }
+        }
+        cx.emit(StreamEvent::OpenSettings);
+    }
+
+    fn set_preferred_bitrate(&mut self, kbps: u32, cx: &mut Context<Self>) {
+        self.preferred_bitrate_kbps = kbps;
+        if let Some(stream) = &self.live.borrow().stream {
+            stream.set_preferred_bitrate(kbps);
+        }
+        self.bitrate_field.update(cx, |field, cx| {
+            field.set_invalid(false, cx);
+            field.set_text(&bitrate_input_text(kbps), cx);
+        });
+        cx.notify();
+    }
+
+    fn choose_resolution(&mut self, resolution: Option<Resolution>, cx: &mut Context<Self>) {
+        self.requested_resolution = resolution;
+        if let Some(stream) = &self.live.borrow().stream {
+            stream.request_resolution(resolution);
+        }
+        self.show_requested_resolution(cx);
+    }
+
+    fn show_requested_resolution(&self, cx: &mut Context<Self>) {
+        let text = custom_resolution_text(self.requested_resolution);
+
+        self.resolution_field.update(cx, |field, cx| {
+            field.set_invalid(false, cx);
+            field.set_text(&text, cx);
+        });
+        cx.notify();
+    }
+
+    fn submit_bitrate(&mut self, cx: &mut Context<Self>) {
+        let text = self.bitrate_field.read(cx).text().to_owned();
+
+        match parse_bitrate_kbps(&text) {
+            Ok(kbps) => self.set_preferred_bitrate(kbps, cx),
+            Err(error) => {
+                self.bitrate_field
+                    .update(cx, |field, cx| field.set_invalid(true, cx));
+                cx.emit(StreamEvent::Notice(Notice::Failure(format!(
+                    "Preferred bitrate: {error}"
+                ))));
+            }
+        }
+    }
+
+    fn submit_resolution(&mut self, cx: &mut Context<Self>) {
+        let text = self.resolution_field.read(cx).text().to_owned();
+
+        if text.trim().is_empty() {
+            self.choose_resolution(None, cx);
+            return;
+        }
+        match parse_resolution(&text) {
+            Ok(resolution) => self.choose_resolution(Some(resolution), cx),
+            Err(error) => {
+                self.resolution_field
+                    .update(cx, |field, cx| field.set_invalid(true, cx));
+                cx.emit(StreamEvent::Notice(Notice::Failure(format!(
+                    "Resolution: {error}"
+                ))));
+            }
+        }
+    }
+
+    fn follow_rejection(&mut self, cx: &mut Context<Self>) {
+        let rejection = self.live.borrow().stream.as_ref().and_then(|stream| {
+            stream
+                .take_resolution_rejection()
+                .map(|rejected| (rejected, stream.requested_resolution()))
+        });
+        let Some((rejected, kept)) = rejection else {
+            return;
+        };
+
+        self.requested_resolution = kept;
+        self.show_requested_resolution(cx);
+        cx.emit(StreamEvent::Notice(Notice::Failure(format!(
+            "{} cannot stream at {}, so the stream keeps its size",
+            self.host.name,
+            resolution_input_text(rejected)
+        ))));
     }
 
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
@@ -426,6 +588,12 @@ impl StreamView {
                 None => Ok(()),
             };
 
+            if stream.preferred_bitrate() != self.preferred_bitrate_kbps {
+                stream.set_preferred_bitrate(self.preferred_bitrate_kbps);
+            }
+            if stream.requested_resolution() != self.requested_resolution {
+                stream.request_resolution(self.requested_resolution);
+            }
             live.stream = Some(stream);
             captured
         };
@@ -509,6 +677,7 @@ impl StreamView {
         }
 
         self.apply_incoming_clipboard(cx);
+        self.follow_rejection(cx);
 
         let actions = self
             .live
@@ -665,6 +834,48 @@ fn announced_refresh(choice: FrameRateChoice, display: Option<Duration>) -> Fram
         }
         (FrameRateChoice::Auto, _) => UNDETECTED_FRAME_RATE,
     }
+}
+
+fn live_fields(
+    preferred_bitrate_kbps: u32,
+    requested_resolution: Option<Resolution>,
+    cx: &mut Context<StreamView>,
+) -> (Entity<TextField>, Entity<TextField>, [Subscription; 2]) {
+    let bitrate_field = cx.new(|cx| {
+        TextField::new(
+            &bitrate_input_text(preferred_bitrate_kbps),
+            BITRATE_PLACEHOLDER,
+            cx,
+        )
+    });
+    let resolution_field = cx.new(|cx| {
+        TextField::new(
+            &custom_resolution_text(requested_resolution),
+            RESOLUTION_PLACEHOLDER,
+            cx,
+        )
+    });
+
+    let fields = [
+        cx.subscribe(&bitrate_field, |this, _, event, cx| {
+            if *event == TextFieldEvent::Submitted {
+                this.submit_bitrate(cx);
+            }
+        }),
+        cx.subscribe(&resolution_field, |this, _, event, cx| {
+            if *event == TextFieldEvent::Submitted {
+                this.submit_resolution(cx);
+            }
+        }),
+    ];
+
+    (bitrate_field, resolution_field, fields)
+}
+
+fn custom_resolution_text(requested: Option<Resolution>) -> String {
+    ResolutionChoice::of(requested)
+        .custom()
+        .map_or_else(String::new, resolution_input_text)
 }
 
 fn area_size(area: LogicalArea, scale: f32) -> Resolution {
@@ -933,6 +1144,10 @@ impl StreamView {
                     .child(
                         button_toggled("stats", "Details", self.show_stats)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_stats(cx))),
+                    )
+                    .child(
+                        button("stream-settings", "Settings", ButtonStyle::Quiet, true)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
                     )
                     .child(
                         button("fullscreen", "Fullscreen", ButtonStyle::Quiet, true)

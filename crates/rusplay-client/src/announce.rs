@@ -33,7 +33,7 @@ pub(crate) fn default_display(config: &Config) -> Result<ClientDisplay, ClientEr
         .unwrap_or_else(|_| ColorVolume::srgb_display());
 
     announced_display(
-        config.video.resolution.unwrap_or(FALLBACK_RESOLUTION),
+        FALLBACK_RESOLUTION,
         config.video.stream_frame_rate(),
         &volume,
     )
@@ -164,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_display_follows_the_client_config() {
+    fn the_default_display_follows_the_client_refresh_but_never_the_requested_stream_size() {
         let mut config = Config::default();
 
         config.video.resolution = Some(Resolution::new(2560, 1440));
@@ -173,7 +173,7 @@ mod tests {
         let display = default_display(&config).unwrap();
         let unset = default_display(&Config::default()).unwrap();
 
-        assert_eq!(display.resolution(), Resolution::new(2560, 1440));
+        assert_eq!(display.resolution(), FALLBACK_RESOLUTION);
         assert_eq!(display.refresh_millihertz(), 144_000);
         assert_eq!(unset.resolution(), FALLBACK_RESOLUTION);
         assert_eq!(unset.volume().transfer, TransferFunction::Srgb);

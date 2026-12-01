@@ -23,7 +23,7 @@ use rusplay_core::{
     BitDepth, ChromaSiting, ChromaSubsampling, Codec, CodecFormat, ColorSpace, EncodedFrame,
     FormatSet, FrameRate, PixelFormat, Resolution, SamplePicture, SamplePlane, Timestamp,
 };
-use rusplay_encode::OutputIndex;
+use rusplay_encode::{Backend, EncodeError, OutputIndex};
 use rusplay_net::{
     ControlChannel, ControlConfig, ControlEvent, NetError, PairingTiming, PeerRecord, PeerStore,
     Pin, ReassembledFrame, Reassembler, ReassemblyEvent, ReassemblyLimits, ReconnectInitiator,
@@ -40,7 +40,7 @@ use tempfile::TempDir;
 use crate::{
     Admission, CaptureFeed, FrameSource, HostError, HostSession, HostStream, Stage,
     encode::PipelineFactory,
-    pipeline::{OutputRef, PipelineRecovery, StreamFormat, VideoPipeline},
+    pipeline::{OutputRef, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline},
     quality::{PictureSample, Sample, SampleKind},
 };
 
@@ -217,12 +217,30 @@ struct FakePipeline {
     recovers: bool,
     resolution: Option<Resolution>,
     stream: Option<Resolution>,
+    configured: Option<Resolution>,
+    refuses: Option<Resolution>,
     bitrate: Arc<AtomicU32>,
     sampling: Option<SampleKind>,
     sample: Option<Sample>,
 }
 
 impl FakePipeline {
+    fn new(format: CodecFormat, stream: Option<Resolution>, bitrate: Arc<AtomicU32>) -> Self {
+        Self {
+            format,
+            last: None,
+            encoded: 0,
+            recovers: false,
+            resolution: None,
+            stream,
+            configured: stream,
+            refuses: None,
+            bitrate,
+            sampling: None,
+            sample: None,
+        }
+    }
+
     fn emit(&mut self, fill: u8, keyframe: bool, timestamp: Timestamp) -> EncodedFrame {
         let keyframe = keyframe || self.encoded == 0;
 
@@ -242,6 +260,13 @@ impl VideoPipeline for FakePipeline {
         let FrameBuffer::Shm { data, .. } = &frame.buffer else {
             return Ok(None);
         };
+
+        if let Some(resolution) = self.stream.filter(|stream| Some(*stream) == self.refuses) {
+            return Err(HostError::Encode(EncodeError::ResolutionUnsupported {
+                backend: Backend::SvtAv1,
+                resolution,
+            }));
+        }
 
         self.last = Some(data[0]);
 
@@ -268,6 +293,20 @@ impl VideoPipeline for FakePipeline {
     fn set_bitrate(&mut self, kbps: u32) -> Result<(), HostError> {
         self.bitrate.store(kbps, Ordering::Relaxed);
         Ok(())
+    }
+
+    fn resize(&mut self, size: StreamSize) -> bool {
+        let wanted = match size {
+            StreamSize::Configured => self.configured,
+            StreamSize::Requested(resolution) => Some(resolution),
+        };
+
+        if self.stream == wanted {
+            return false;
+        }
+
+        self.stream = wanted;
+        true
     }
 
     fn stream_format(&self) -> Option<StreamFormat> {
@@ -345,6 +384,7 @@ struct FakeFactory {
     stream: Option<Resolution>,
     encodable: FormatSet,
     recovers: bool,
+    refuses: Option<Resolution>,
 }
 
 impl PipelineFactory for FakeFactory {
@@ -354,15 +394,9 @@ impl PipelineFactory for FakeFactory {
 
     fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
         Ok(Box::new(FakePipeline {
-            format,
-            last: None,
-            encoded: 0,
             recovers: self.recovers,
-            resolution: None,
-            stream: self.stream,
-            bitrate: self.bitrate,
-            sampling: None,
-            sample: None,
+            refuses: self.refuses,
+            ..FakePipeline::new(format, self.stream, self.bitrate)
         }))
     }
 }
@@ -373,6 +407,7 @@ fn encoding_factory(bitrate: &Arc<AtomicU32>, encodable: FormatSet) -> Box<dyn P
         stream: None,
         encodable,
         recovers: false,
+        refuses: None,
     })
 }
 
@@ -382,6 +417,7 @@ fn recovering_factory(bitrate: &Arc<AtomicU32>) -> Box<dyn PipelineFactory> {
         stream: None,
         encodable: FormatSet::ALL,
         recovers: true,
+        refuses: None,
     })
 }
 
@@ -395,6 +431,7 @@ fn scaling_factory(bitrate: &Arc<AtomicU32>, stream: Resolution) -> Box<dyn Pipe
         stream: Some(stream),
         encodable: FormatSet::ALL,
         recovers: false,
+        refuses: None,
     })
 }
 
@@ -431,6 +468,10 @@ impl VideoPipeline for LosesFirstKeyframe {
         self.inner.set_bitrate(kbps)
     }
 
+    fn resize(&mut self, size: StreamSize) -> bool {
+        self.inner.resize(size)
+    }
+
     fn stream_format(&self) -> Option<StreamFormat> {
         self.inner.stream_format()
     }
@@ -446,15 +487,8 @@ impl PipelineFactory for LosesFirstKeyframeFactory {
     fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
         Ok(Box::new(LosesFirstKeyframe {
             inner: FakePipeline {
-                format,
-                last: None,
                 encoded: 1,
-                recovers: false,
-                resolution: None,
-                stream: None,
-                bitrate: Arc::default(),
-                sampling: None,
-                sample: None,
+                ..FakePipeline::new(format, None, Arc::default())
             },
             lost: false,
         }))
@@ -1414,6 +1448,165 @@ fn bitrate_hints_are_ignored_under_constant_quality() {
     assert_eq!(bitrate.load(Ordering::Relaxed), 0);
     assert_eq!(stats.bitrate_changes, 0);
     assert_eq!(stats.bitrate_target_kbps, None);
+
+    stream.stop().unwrap();
+}
+
+#[test]
+fn a_bitrate_hint_sent_with_the_hello_opens_the_encoder_at_it() {
+    let fixture = Fixture::new(host_config());
+    let bitrate = Arc::new(AtomicU32::new(0));
+
+    let serving = fixture.serve(Some(pin()), feed(1), fake_factory(&bitrate));
+
+    let (mut client, _) = TestClient::pair(fixture.address);
+
+    client
+        .control
+        .send(ControlMessage::BitrateHint { kbps: 20_000 }, Instant::now())
+        .unwrap();
+    client.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+    let streamed = client.pump_until(|client| !client.frames.is_empty());
+    let at_first_frame = bitrate.load(Ordering::Relaxed);
+    let stats = stream.stats();
+
+    assert!(streamed);
+    assert_eq!(at_first_frame, 20_000);
+    assert_eq!(stats.bitrate_changes, 1);
+    assert_eq!(stats.bitrate_target_kbps, Some(20_000));
+
+    stream.stop().unwrap();
+}
+
+const REQUESTED: Resolution = Resolution::new(48, 24);
+
+fn latest_size(client: &TestClient) -> Option<Resolution> {
+    client
+        .formats
+        .last()
+        .map(|(_, description)| description.resolution)
+}
+
+#[test]
+fn a_requested_resolution_reopens_a_static_stream_at_the_even_size_with_a_keyframe() {
+    let fixture = Fixture::new(host_config());
+    let bitrate = Arc::new(AtomicU32::new(0));
+
+    let serving = fixture.serve(Some(pin()), feed(1), fake_factory(&bitrate));
+
+    let (mut client, _) = TestClient::pair(fixture.address);
+
+    client.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+    let first = client.pump_until(|client| !client.frames.is_empty());
+
+    client.send(ControlMessage::RequestResolution(Some(Resolution::new(
+        49, 25,
+    ))));
+
+    let resized = client
+        .pump_until(|client| latest_size(client) == Some(REQUESTED) && client.frames.len() >= 2);
+    let (resized_at, resized_to) = *client.formats.last().unwrap();
+
+    client.send(ControlMessage::RequestResolution(None));
+
+    let restored = client
+        .pump_until(|client| latest_size(client) == Some(FRAME_SIZE) && client.frames.len() >= 3);
+    let stats = stream.stats();
+
+    assert!(first);
+    assert!(resized);
+    assert!(restored);
+    assert_eq!(resized_at, 1);
+    assert!(resized_to.is_newer_than(&client.formats[0].1));
+    assert!(client.frames[1].keyframe);
+    assert!(client.frames[2].keyframe);
+    assert_eq!(stats.resolution_requests, 2);
+    assert_eq!(stats.resolution_rejections, 0);
+
+    stream.stop().unwrap();
+}
+
+#[test]
+fn a_size_the_encoder_refuses_is_rejected_and_the_stream_keeps_its_size() {
+    let fixture = Fixture::new(host_config());
+    let bitrate = Arc::new(AtomicU32::new(0));
+    let factory = Box::new(FakeFactory {
+        bitrate: Arc::clone(&bitrate),
+        stream: None,
+        encodable: FormatSet::ALL,
+        recovers: false,
+        refuses: Some(REQUESTED),
+    });
+
+    let serving = fixture.serve(Some(pin()), feed(1), factory);
+
+    let (mut client, _) = TestClient::pair(fixture.address);
+
+    client.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+    let first = client.pump_until(|client| !client.frames.is_empty());
+
+    client.send(ControlMessage::RequestResolution(Some(REQUESTED)));
+
+    let rejected = client.pump_until(|client| {
+        client.has(ControlMessage::ResolutionRejected {
+            requested: REQUESTED,
+        }) && client.frames.len() >= 2
+    });
+    let tiny = Resolution::new(1, 1);
+
+    client.send(ControlMessage::RequestResolution(Some(tiny)));
+
+    let refused_at_once = client
+        .pump_until(|client| client.has(ControlMessage::ResolutionRejected { requested: tiny }));
+    let stats = stream.stats();
+
+    assert!(first);
+    assert!(rejected);
+    assert!(refused_at_once);
+    assert!(client.frames[1].keyframe);
+    assert!(
+        client
+            .formats
+            .iter()
+            .all(|(_, description)| description.resolution == FRAME_SIZE)
+    );
+    assert_eq!(stats.resolution_requests, 2);
+    assert_eq!(stats.resolution_rejections, 2);
+
+    stream.stop().unwrap();
+}
+
+#[test]
+fn a_takeover_restores_the_configured_size_for_the_new_client() {
+    let fixture = Fixture::new(host_config());
+    let bitrate = Arc::new(AtomicU32::new(0));
+
+    let serving = fixture.serve(Some(pin()), feed(2_000), fake_factory(&bitrate));
+    let (mut first, record) = TestClient::pair(fixture.address);
+
+    first.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+
+    first.send(ControlMessage::RequestResolution(Some(REQUESTED)));
+
+    let resized = first.pump_until(|client| latest_size(client) == Some(REQUESTED));
+
+    let mut restarted = TestClient::reconnect(fixture.address, &record);
+
+    restarted.hello();
+
+    let restored = restarted
+        .pump_until(|client| latest_size(client) == Some(FRAME_SIZE) && !client.frames.is_empty());
+
+    assert!(resized);
+    assert!(restored);
 
     stream.stop().unwrap();
 }

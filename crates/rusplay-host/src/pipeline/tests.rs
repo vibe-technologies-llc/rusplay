@@ -551,6 +551,55 @@ fn a_capture_wider_than_the_device_limit_is_an_error_not_an_abort() {
 }
 
 #[test]
+fn a_resize_changes_the_converted_size_and_configured_restores_it() {
+    let Some(mut pipeline) = pipeline(config(srgb(), BitDepth::Eight)) else {
+        return;
+    };
+    let grey = frame(*b"XR24", srgb(), |_| xrgb8888(128, 128, 128));
+    let half = Resolution::new(SIZE.width / 2, SIZE.height / 2);
+
+    let unchanged = pipeline.resize(StreamSize::Configured);
+    let native = luma_row(&mut pipeline, &grey).len();
+    let resized = pipeline.resize(StreamSize::Requested(half));
+    let again = pipeline.resize(StreamSize::Requested(half));
+    let scaled = luma_row(&mut pipeline, &grey);
+    let restored = pipeline.resize(StreamSize::Configured);
+    let back = luma_row(&mut pipeline, &grey).len();
+
+    assert!(!unchanged);
+    assert!(resized);
+    assert!(!again);
+    assert!(restored);
+    assert_eq!(native, SIZE.width as usize);
+    assert_eq!(scaled.len(), half.width as usize);
+
+    assert_codes(&scaled, 128, 2, "scaled grey");
+
+    assert_eq!(back, SIZE.width as usize);
+}
+
+#[test]
+fn a_resize_past_the_device_limit_fails_the_next_frame_and_reverting_recovers() {
+    let Some(mut pipeline) = pipeline(config(srgb(), BitDepth::Eight)) else {
+        return;
+    };
+    let limit = pipeline.gpu.device.limits().max_texture_dimension_2d;
+    let grey = frame(*b"XR24", srgb(), |_| xrgb8888(128, 128, 128));
+
+    pipeline.resize(StreamSize::Requested(Resolution::new(limit + 2, 2)));
+
+    let refused = pipeline.encode(&grey, true);
+
+    pipeline.resize(StreamSize::Configured);
+
+    assert!(matches!(
+        refused,
+        Err(HostError::Gpu(GpuFault::TextureTooLarge { .. }))
+    ));
+    assert_eq!(luma_row(&mut pipeline, &grey).len(), SIZE.width as usize);
+}
+
+#[test]
 fn a_stream_resolution_past_the_device_limit_is_an_error_not_an_abort() {
     let Ok(gpu) = Gpu::open() else {
         return;

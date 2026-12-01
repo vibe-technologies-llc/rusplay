@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusplay_capture::OutputRequest;
+use rusplay_capture::{Frame, OutputRequest};
 use rusplay_core::{CodecFormat, EncodedFrame, FormatSet, FrameRate, Resolution, Timestamp};
 
 use crate::{
@@ -16,7 +16,9 @@ use crate::{
     mailbox::{Delivery, RecoveryRequest, Waited},
     negotiate::NegotiatedFormat,
     outbox::ControlOutbox,
-    pipeline::{OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, VideoPipeline},
+    pipeline::{
+        OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline,
+    },
     quality::{QualitySampler, QualitySettings, QualitySink},
     shared::Shared,
     stats::Counters,
@@ -237,6 +239,8 @@ struct EncodeStage {
     last_input: Option<(Timestamp, Instant)>,
     announced: Option<StreamFormat>,
     generation: u32,
+    size: StreamSize,
+    proven_size: Option<StreamSize>,
 }
 
 impl EncodeStage {
@@ -282,6 +286,7 @@ impl EncodeStage {
                 recovery_for,
                 acknowledged,
                 bitrate_kbps,
+                resize,
                 suspensions,
             } = delivery;
 
@@ -310,6 +315,9 @@ impl EncodeStage {
             if frame.is_some() {
                 self.held = frame;
             }
+            if let Some(size) = resize {
+                self.resize(pipeline, size, links);
+            }
 
             let frame = match self.held.take() {
                 Some(captured) => {
@@ -332,11 +340,7 @@ impl EncodeStage {
                     drop(links.feed.take_retained());
                     plan_sample(pipeline, sampler, links);
 
-                    let encoded = pipeline.encode(&frame, self.force_keyframe);
-
-                    record_notices(pipeline.take_notices(), counters);
-
-                    let encoded = encoded?;
+                    let encoded = self.encode_trying_size(pipeline, &frame, links)?;
 
                     self.last_input = Some((frame.timestamp, Instant::now()));
                     links.feed.retain(frame);
@@ -375,6 +379,60 @@ impl EncodeStage {
                 Forwarded::Closed => return Ok(()),
             }
         }
+    }
+
+    fn resize(&mut self, pipeline: &mut dyn VideoPipeline, size: StreamSize, links: &EncodeLinks) {
+        if !pipeline.resize(size) {
+            return;
+        }
+
+        let proven = *self.proven_size.get_or_insert(self.size);
+
+        self.size = size;
+        if proven == size {
+            self.proven_size = None;
+        }
+        self.force_keyframe = true;
+        if self.held.is_none() {
+            self.held = links.feed.take_retained().map(|frame| Captured {
+                frame,
+                captured_micros: links.shared.clock.micros(),
+            });
+        }
+    }
+
+    fn encode_trying_size(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        frame: &Frame,
+        links: &EncodeLinks,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        let counters = &links.shared.counters;
+        let encoded = pipeline.encode(frame, self.force_keyframe);
+
+        record_notices(pipeline.take_notices(), counters);
+
+        let proven = match encoded {
+            Ok(Some(encoded)) => {
+                self.proven_size = None;
+                return Ok(Some(encoded));
+            }
+            Ok(None) => return Ok(None),
+            Err(error) => self.proven_size.take().ok_or(error)?,
+        };
+        let refused = std::mem::replace(&mut self.size, proven);
+
+        pipeline.resize(proven);
+        counters.resolution_rejections.increment();
+        if let StreamSize::Requested(requested) = refused {
+            links.outbox.reject_resolution(requested)?;
+        }
+        self.force_keyframe = true;
+
+        let encoded = pipeline.encode(frame, true);
+
+        record_notices(pipeline.take_notices(), counters);
+        encoded
     }
 
     fn announce(

@@ -10,7 +10,8 @@ const UNSTEERED_CEILING_KBPS: u32 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BitrateSettings {
-    pub accepted_kbps: u32,
+    pub preferred_kbps: u32,
+    pub adaptive: bool,
     pub floor_kbps: u32,
     pub step_kbps: u32,
     pub backoff_percent: u8,
@@ -18,21 +19,21 @@ pub(crate) struct BitrateSettings {
 }
 
 impl BitrateSettings {
-    pub(crate) fn from_config(network: &NetworkConfig, accepted_kbps: u32) -> Option<Self> {
-        network.adaptive_bitrate.then(|| Self {
-            accepted_kbps,
+    pub(crate) fn from_config(network: &NetworkConfig, preferred_kbps: u32) -> Self {
+        Self {
+            preferred_kbps,
+            adaptive: network.adaptive_bitrate,
             floor_kbps: network.adaptive_bitrate_floor_kbps,
             step_kbps: network.adaptive_bitrate_step_kbps,
             backoff_percent: network.adaptive_bitrate_backoff_percent,
             window: Duration::from_millis(u64::from(network.adaptive_bitrate_window_ms)),
-        })
+        }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BitrateController {
     settings: BitrateSettings,
-    host_ceiling_kbps: u32,
     ceiling_kbps: u32,
     floor_kbps: u32,
     target_kbps: u32,
@@ -50,11 +51,10 @@ impl BitrateController {
             return None;
         }
 
-        let ceiling_kbps = settings.accepted_kbps.min(host_ceiling_kbps);
+        let ceiling_kbps = settings.preferred_kbps.min(host_ceiling_kbps);
 
         Some(Self {
             settings,
-            host_ceiling_kbps,
             ceiling_kbps,
             floor_kbps: settings.floor_kbps.min(ceiling_kbps),
             target_kbps: ceiling_kbps,
@@ -65,10 +65,6 @@ impl BitrateController {
 
     pub(crate) fn target_kbps(&self) -> u32 {
         self.target_kbps
-    }
-
-    pub(crate) fn initial_hint(&self) -> Option<u32> {
-        (self.ceiling_kbps < self.host_ceiling_kbps).then_some(self.ceiling_kbps)
     }
 
     pub(crate) fn congestion(&mut self, now: Instant, rtt: Option<Duration>) -> Option<u32> {
@@ -181,11 +177,15 @@ pub(crate) struct BitrateSteering {
 
 impl BitrateSteering {
     pub(crate) fn new(settings: BitrateSettings) -> Self {
+        let mut outbox = HintOutbox::default();
+
+        outbox.queue(settings.preferred_kbps);
+
         Self {
             settings,
             host_ceiling_kbps: None,
             controller: None,
-            outbox: HintOutbox::default(),
+            outbox,
         }
     }
 
@@ -196,18 +196,41 @@ impl BitrateSteering {
 
         let rebased = self.host_ceiling_kbps.replace(kbps).is_some();
 
-        self.controller = BitrateController::start(self.settings, kbps, now);
-
-        let hint = self.controller.and_then(|controller| {
-            if rebased {
-                Some(controller.target_kbps())
-            } else {
-                controller.initial_hint()
-            }
-        });
-        match hint {
-            Some(kbps) => self.outbox.queue(kbps),
+        self.restart(now);
+        match self.wanted_kbps() {
+            Some(kbps) if rebased => self.outbox.queue(kbps),
+            Some(_) => {}
             None => self.outbox.withdraw(),
+        }
+    }
+
+    pub(crate) fn prefer(&mut self, kbps: u32, now: Instant) {
+        if self.settings.preferred_kbps == kbps {
+            return;
+        }
+
+        self.settings.preferred_kbps = kbps;
+        self.restart(now);
+        if let Some(kbps) = self.wanted_kbps() {
+            self.outbox.queue(kbps);
+        }
+    }
+
+    fn restart(&mut self, now: Instant) {
+        self.controller = self
+            .host_ceiling_kbps
+            .filter(|_| self.settings.adaptive)
+            .and_then(|ceiling| BitrateController::start(self.settings, ceiling, now));
+    }
+
+    fn wanted_kbps(&self) -> Option<u32> {
+        match self.host_ceiling_kbps {
+            None => Some(self.settings.preferred_kbps),
+            Some(UNSTEERED_CEILING_KBPS) => None,
+            Some(ceiling) => Some(self.controller.map_or_else(
+                || self.settings.preferred_kbps.min(ceiling),
+                |controller| controller.target_kbps(),
+            )),
         }
     }
 
@@ -252,7 +275,7 @@ impl BitrateSteering {
     }
 
     pub(crate) fn undeliverable(&mut self, id: u32) {
-        match self.target_kbps() {
+        match self.wanted_kbps() {
             Some(current_kbps) => self.outbox.undeliverable(id, current_kbps),
             None => self.outbox.acked(id),
         }
@@ -269,7 +292,8 @@ mod tests {
 
     fn settings() -> BitrateSettings {
         BitrateSettings {
-            accepted_kbps: 80_000,
+            preferred_kbps: 80_000,
+            adaptive: true,
             floor_kbps: 10_000,
             step_kbps: 5_000,
             backoff_percent: 25,
@@ -277,11 +301,26 @@ mod tests {
         }
     }
 
-    fn accepting(accepted_kbps: u32) -> BitrateSettings {
+    fn accepting(preferred_kbps: u32) -> BitrateSettings {
         BitrateSettings {
-            accepted_kbps,
+            preferred_kbps,
             ..settings()
         }
+    }
+
+    fn fixed(preferred_kbps: u32) -> BitrateSettings {
+        BitrateSettings {
+            adaptive: false,
+            ..accepting(preferred_kbps)
+        }
+    }
+
+    fn connected(settings: BitrateSettings) -> BitrateSteering {
+        let mut steering = BitrateSteering::new(settings);
+
+        steering.sent(100);
+        steering.acked(100);
+        steering
     }
 
     fn controller(start: Instant) -> BitrateController {
@@ -302,19 +341,6 @@ mod tests {
         assert_eq!(above_host.next_deadline(None), None);
         assert_eq!(equal.target_kbps(), 80_000);
         assert_eq!(equal.next_deadline(None), None);
-    }
-
-    #[test]
-    fn an_initial_hint_is_due_only_when_the_client_accepts_less_than_the_host_sends() {
-        let start = Instant::now();
-
-        let below_host = BitrateController::start(accepting(80_000), 150_000, start).unwrap();
-        let above_host = BitrateController::start(accepting(80_000), 40_000, start).unwrap();
-        let equal = BitrateController::start(accepting(80_000), 80_000, start).unwrap();
-
-        assert_eq!(below_host.initial_hint(), Some(80_000));
-        assert_eq!(above_host.initial_hint(), None);
-        assert_eq!(equal.initial_hint(), None);
     }
 
     #[test]
@@ -532,17 +558,18 @@ mod tests {
             ..NetworkConfig::default()
         };
 
-        let settings = BitrateSettings::from_config(&network, 80_000).unwrap();
+        let settings = BitrateSettings::from_config(&network, 80_000);
         let mut below_client = BitrateController::start(settings, 20_000, start).unwrap();
         let mut below_host = BitrateController::start(accepting(5_000), 20_000, start).unwrap();
 
-        assert_eq!(settings.accepted_kbps, 80_000);
+        assert_eq!(settings.preferred_kbps, 80_000);
+        assert!(settings.adaptive);
         assert_eq!(settings.floor_kbps, 50_000);
         assert_eq!(below_client.congestion(start, None), None);
         assert_eq!(below_client.target_kbps(), 20_000);
         assert_eq!(below_host.congestion(start, None), None);
         assert_eq!(below_host.target_kbps(), 5_000);
-        assert_eq!(BitrateSettings::from_config(&disabled, 80_000), None);
+        assert!(!BitrateSettings::from_config(&disabled, 80_000).adaptive);
     }
 
     #[test]
@@ -574,20 +601,57 @@ mod tests {
     }
 
     #[test]
-    fn steering_waits_for_the_host_ceiling_before_it_hints() {
+    fn steering_hints_the_preferred_bitrate_at_once_and_cuts_nothing_before_the_host_ceiling() {
         let start = Instant::now();
         let mut steering = BitrateSteering::new(settings());
 
+        let connect = steering.ready();
+
+        steering.sent(0);
+        steering.acked(0);
         steering.congestion(start, None);
         steering.poll(start + Duration::from_secs(5), None);
 
+        assert_eq!(connect, Some(80_000));
         assert_eq!(steering.target_kbps(), None);
         assert_eq!(steering.next_deadline(None), None);
         assert_eq!(steering.ready(), None);
     }
 
     #[test]
-    fn steering_under_a_higher_host_ceiling_first_hints_what_the_client_accepts() {
+    fn a_host_ceiling_above_the_preferred_bitrate_needs_nothing_beyond_the_connect_hint() {
+        let start = Instant::now();
+        let mut steering = connected(accepting(80_000));
+
+        steering.host_ceiling(150_000, start);
+
+        let after_ceiling = steering.ready();
+
+        steering.congestion(start + MS, None);
+
+        assert_eq!(after_ceiling, None);
+        assert_eq!(steering.ready(), Some(60_000));
+        assert_eq!(steering.target_kbps(), Some(60_000));
+    }
+
+    #[test]
+    fn steering_under_a_lower_host_ceiling_hints_nothing_until_congestion() {
+        let start = Instant::now();
+        let mut steering = connected(accepting(80_000));
+
+        steering.host_ceiling(40_000, start);
+
+        let initial = steering.ready();
+
+        steering.congestion(start + MS, None);
+
+        assert_eq!(initial, None);
+        assert_eq!(steering.target_kbps(), Some(30_000));
+        assert_eq!(steering.ready(), Some(30_000));
+    }
+
+    #[test]
+    fn a_host_ceiling_while_the_connect_hint_waits_keeps_it_waiting() {
         let start = Instant::now();
         let mut steering = BitrateSteering::new(accepting(80_000));
 
@@ -605,29 +669,12 @@ mod tests {
         assert_eq!(initial, Some(80_000));
         assert_eq!(waiting, None);
         assert_eq!(steering.ready(), Some(60_000));
-        assert_eq!(steering.target_kbps(), Some(60_000));
-    }
-
-    #[test]
-    fn steering_under_a_lower_host_ceiling_hints_nothing_until_congestion() {
-        let start = Instant::now();
-        let mut steering = BitrateSteering::new(accepting(80_000));
-
-        steering.host_ceiling(40_000, start);
-
-        let initial = steering.ready();
-
-        steering.congestion(start + MS, None);
-
-        assert_eq!(initial, None);
-        assert_eq!(steering.target_kbps(), Some(30_000));
-        assert_eq!(steering.ready(), Some(30_000));
     }
 
     #[test]
     fn a_repeated_host_ceiling_keeps_the_controller_and_its_target() {
         let start = Instant::now();
-        let mut steering = BitrateSteering::new(accepting(80_000));
+        let mut steering = connected(accepting(80_000));
 
         steering.host_ceiling(40_000, start);
         steering.congestion(start, None);
@@ -643,7 +690,7 @@ mod tests {
     #[test]
     fn a_different_host_ceiling_rebases_the_controller_and_hints_its_target() {
         let start = Instant::now();
-        let mut steering = BitrateSteering::new(accepting(80_000));
+        let mut steering = connected(accepting(80_000));
 
         steering.host_ceiling(40_000, start);
         steering.congestion(start, None);
@@ -680,6 +727,7 @@ mod tests {
         steering.undeliverable(0);
         steering.congestion(start + Duration::from_secs(1), None);
         steering.poll(start + Duration::from_secs(9), None);
+        steering.prefer(20_000, start + Duration::from_secs(10));
 
         assert_eq!(steering.target_kbps(), None);
         assert_eq!(steering.next_deadline(None), None);
@@ -691,12 +739,87 @@ mod tests {
         let start = Instant::now();
         let mut steering = BitrateSteering::new(accepting(80_000));
 
-        steering.host_ceiling(150_000, start);
         steering.sent(4);
-
         steering.undeliverable(4);
 
-        assert_eq!(steering.ready(), Some(80_000));
+        let before_ceiling = steering.ready();
+
+        steering.sent(5);
+        steering.host_ceiling(40_000, start);
+        steering.undeliverable(5);
+
+        assert_eq!(before_ceiling, Some(80_000));
+        assert_eq!(steering.ready(), Some(40_000));
+    }
+
+    #[test]
+    fn with_adaptation_off_the_preferred_bitrate_is_hinted_and_held() {
+        let start = Instant::now();
+        let mut steering = BitrateSteering::new(fixed(50_000));
+
+        let connect = steering.ready();
+
+        steering.sent(0);
+        steering.acked(0);
+        steering.host_ceiling(150_000, start);
+        steering.congestion(start + MS, None);
+        steering.poll(start + Duration::from_secs(30), None);
+
+        let after_loss = steering.ready();
+
+        steering.host_ceiling(40_000, start + Duration::from_secs(31));
+
+        assert_eq!(connect, Some(50_000));
+        assert_eq!(after_loss, None);
+        assert_eq!(steering.target_kbps(), None);
+        assert_eq!(steering.next_deadline(None), None);
+        assert_eq!(steering.ready(), Some(40_000));
+    }
+
+    #[test]
+    fn a_live_preference_rebases_to_the_lower_of_it_and_the_host_limit() {
+        let start = Instant::now();
+        let mut adaptive = connected(accepting(80_000));
+        let mut held = connected(fixed(80_000));
+
+        adaptive.host_ceiling(100_000, start);
+        adaptive.congestion(start, None);
+        adaptive.sent(1);
+        adaptive.acked(1);
+        held.host_ceiling(100_000, start);
+
+        adaptive.prefer(120_000, start + MS);
+        held.prefer(30_000, start + MS);
+
+        let raised = adaptive.ready();
+
+        adaptive.sent(2);
+        adaptive.acked(2);
+        adaptive.prefer(120_000, start + 2 * MS);
+
+        assert_eq!(raised, Some(100_000));
+        assert_eq!(adaptive.target_kbps(), Some(100_000));
+        assert_eq!(adaptive.ready(), None);
+        assert_eq!(held.ready(), Some(30_000));
+        assert_eq!(held.target_kbps(), None);
+    }
+
+    #[test]
+    fn a_preference_before_the_host_ceiling_replaces_the_connect_hint() {
+        let start = Instant::now();
+        let mut steering = BitrateSteering::new(accepting(80_000));
+
+        steering.prefer(25_000, start);
+
+        let replaced = steering.ready();
+
+        steering.sent(0);
+        steering.acked(0);
+        steering.host_ceiling(150_000, start + MS);
+
+        assert_eq!(replaced, Some(25_000));
+        assert_eq!(steering.ready(), None);
+        assert_eq!(steering.target_kbps(), Some(25_000));
     }
 
     #[test]

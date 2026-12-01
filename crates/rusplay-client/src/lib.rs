@@ -16,6 +16,7 @@ mod hardware;
 mod host_book;
 mod input;
 mod link_test;
+mod live;
 mod microphone;
 mod name;
 mod packet_dump;

@@ -1,16 +1,19 @@
-use gpui::{AnyElement, Context, FontWeight, IntoElement, div, prelude::*, px};
-use rusplay_client::ClientStream;
+use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use rusplay_client::{ClientStats, ClientStream};
 
 use super::{
     StreamView,
-    readout::{Figure, Reading, Row, Section, SectionKind, Sources},
+    live::{RESOLUTION_PRESETS, ResolutionChoice, resolution_input_text},
+    readout::{Figure, Reading, Row, Section, SectionKind, Sources, host_limit_text},
 };
 use crate::{
     theme,
-    widgets::controls::{ButtonStyle, button},
+    widgets::controls::{ButtonStyle, button, segment, segmented},
 };
 
 const PANEL_WIDTH: f32 = 300.0;
+const CONTROLS_TITLE: &str = "Stream settings";
+const NATIVE_LABEL: &str = "Native";
 const WAITING: &str = "waiting";
 const NO_FIGURE: &str = "\u{2014}";
 
@@ -27,7 +30,7 @@ impl StreamView {
             host: &self.host.name,
             address: self.host.address,
             decoder: &self.decoder,
-            requested_bitrate_kbps: self.requested_bitrate_kbps,
+            preferred_bitrate_kbps: self.preferred_bitrate_kbps,
             input: &self.input,
             format: live.stream.as_ref().and_then(ClientStream::stream_format),
             stats: stats.as_ref(),
@@ -36,6 +39,8 @@ impl StreamView {
         .readout();
 
         drop(live);
+
+        let controls = self.render_stream_controls(stats.as_ref(), cx);
 
         let sections: Vec<AnyElement> = readout
             .sections
@@ -91,9 +96,81 @@ impl StreamView {
                     .overflow_y_scroll()
                     .px_4()
                     .pb_4()
+                    .child(controls)
                     .children(sections),
             )
     }
+
+    fn render_stream_controls(
+        &self,
+        stats: Option<&ClientStats>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let choice = ResolutionChoice::of(self.requested_resolution);
+        let options = std::iter::once((None, NATIVE_LABEL.to_owned())).chain(
+            RESOLUTION_PRESETS
+                .into_iter()
+                .map(|preset| (Some(preset), resolution_input_text(preset))),
+        );
+
+        let segments = options.enumerate().map(|(position, (resolution, label))| {
+            segment(
+                ("stream-resolution", position),
+                label,
+                choice == ResolutionChoice::of(resolution),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.choose_resolution(resolution, cx)))
+        });
+        let host_limit = stats.and_then(|stats| stats.host_limit_kbps);
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pt_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .min_h(px(24.0))
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::text())
+                    .child(CONTROLS_TITLE),
+            )
+            .child(control_label("Resolution"))
+            .child(segmented(segments))
+            .child(self.resolution_field.clone())
+            .child(control_label("Preferred bitrate"))
+            .child(self.bitrate_field.clone())
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .gap_3()
+                    .text_xs()
+                    .child(div().text_color(theme::text_muted()).child("Host limit"))
+                    .child(
+                        div()
+                            .font_features(theme::tabular())
+                            .text_color(if host_limit.is_some() {
+                                theme::text()
+                            } else {
+                                theme::text_faint()
+                            })
+                            .child(host_limit.map_or_else(|| WAITING.to_owned(), host_limit_text)),
+                    ),
+            )
+    }
+}
+
+fn control_label(label: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .pt_1()
+        .text_xs()
+        .text_color(theme::text_muted())
+        .child(label.into())
 }
 
 fn render_figure(position: usize, figure: Figure) -> impl IntoElement {
