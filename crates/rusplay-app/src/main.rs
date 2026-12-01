@@ -13,6 +13,7 @@ mod settings;
 mod stats;
 mod stream;
 mod theme;
+mod units;
 mod widgets;
 
 use std::{env, process::ExitCode};

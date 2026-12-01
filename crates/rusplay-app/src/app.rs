@@ -248,6 +248,7 @@ impl RusplayApp {
             view: stream,
             _events: events,
         });
+        self.sync_settings_streaming(cx);
         self.notice = Some(Notice::Info(format!("Connecting to {host_name}")));
         cx.notify();
     }
@@ -280,11 +281,13 @@ impl RusplayApp {
             StreamEvent::Notice(notice) => self.notice = Some(notice.clone()),
             StreamEvent::Abandoned if current => {
                 self.abandoned.extend(self.stream.take());
+                self.sync_settings_streaming(cx);
                 window.focus(&self.focus_handle, cx);
             }
             StreamEvent::Ended(notice) if current => {
                 self.notice = Some(notice.clone());
                 self.stream = None;
+                self.sync_settings_streaming(cx);
                 window.focus(&self.focus_handle, cx);
             }
             StreamEvent::Abandoned | StreamEvent::Ended(_) => {
@@ -301,6 +304,14 @@ impl RusplayApp {
             cx.quit();
         }
         cx.notify();
+    }
+
+    fn sync_settings_streaming(&self, cx: &mut Context<Self>) {
+        let streaming = self.stream.is_some();
+
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_streaming(streaming, cx));
+        }
     }
 
     fn input_engaged(&self, cx: &App) -> bool {

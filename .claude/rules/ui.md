@@ -299,9 +299,10 @@ paths:
 ## Settings
 
 - The settings page is data-driven. `settings/schema.rs` is one static `FIELDS` table with a row
-  per option: dotted TOML path, label, unit, `Kind` (flag, bounded integer, decimal, choice,
-  multi-choice, primaries, text, IP address, resolution, frame rate, key/value pairs), whether it is
-  optional, and `when` conditions. `settings/form.rs` (`FormModel`, no gpui types) holds one
+  per option: dotted TOML path, label, unit, `Kind` (flag, bounded integer, decimal, bitrate,
+  size, choice, multi-choice, primaries, text, IP address, resolution, frame rate, key/value
+  pairs), whether it is optional, `when` conditions, an optional note, an optional word a stored 0
+  reads as, and whether the row applies live. `settings/form.rs` (`FormModel`, no gpui types) holds one
   `Value` per row, converts a `Config` into rows and rows back into a TOML table that is
   deserialized into `Config` and then `validate()`d. `settings/view.rs` renders rows by `Kind`:
   toggles for flags, one segmented control for a closed set of at most four short choices,
@@ -320,6 +321,28 @@ paths:
   undoes it, and field errors in other sections stay marked. The button is enabled only while
   the section differs from the defaults (`section_matches`) and is absent while searching,
   where the list spans sections. Resetting Capture also clears a stored restore token.
+- Bitrates and sizes are typed with their unit, through the pure parsers in `src/units.rs`
+  (table-tested). `Kind::Bitrate { stored, min_kbps, max_kbps }`
+  takes a decimal number with an optional, case-insensitive unit and optional spaces:
+  `k`/`kb`/`kbps`/`kbit`/`kbit/s`/`kb/s`, the same with `m` and `g`; `mb` is megabits here, as
+  in "80 MB" said of a link. A bare number is Mbit/s. A sub-kbit/s fraction rounds to the
+  nearest kbit/s. The row shows the stored value exactly in Mbit/s with up to three decimals and
+  no trailing zeros (`80 Mbit/s`, `123.456 Mbit/s`), or in kbit/s below 1 Mbit/s
+  (`256 kbit/s`), so opening and saving never changes a value. Bitrates are stored in kbit/s
+  except the `_mbps` options (`RateUnit::Mbps`), which reject a rate that is not whole Mbit/s.
+  `Kind::Bytes { min, max }` takes bytes with `b`/`byte`/`bytes`, binary `k`/`ki`/`kib`,
+  `m`/`mi`/`mib`, `g`/`gi`/`gib`, or decimal `kb`/`mb`/`gb`; a bare number is bytes. It shows
+  the largest binary unit that is exact (`8 MiB`, `1536 KiB`), else bytes. A field's
+  `zero_reads` word (`off` for `network.pacing_max_mbps`, `kernel default` for
+  `network.socket_buffer_bytes`) is what a stored 0 shows and is accepted back, as is `0`.
+  These rows show no separate unit label, since the text carries it; the placeholder gives the
+  grammar. Each failure has its own `FieldError` (`NotABitrate(UnitError)`,
+  `BitrateOutOfRange`, `BitrateNotWholeMbit`, `NotASize(UnitError)`, `SizeOutOfRange`) whose
+  text says what to type instead.
+- A row's `note` is a sentence under its control, `text_xs` in `text_muted`, used only where the
+  label alone is ambiguous: which end a value belongs to, what an empty value or 0 means, a
+  setting named after an encoder or kernel term. `labels::tests` checks that notes are
+  sentences.
 - `Kind::Primaries` (`settings/primaries.rs`) is one text value: a named set, or
   `custom RX,RY GX,GY BX,BY WX,WY` for a `primaries.custom` table. The view shows a dropdown of
   the names plus `custom` (choosing it seeds the BT.709 points, or keeps the edited ones) and,
@@ -339,8 +362,16 @@ paths:
 - Each row also has an audience (`settings/schema.rs`, `audience`): host, client or shared.
   The Host tab shows the encoder, capture, stream format, downscale and the host's peers and
   input. The Client tab shows the decoder, presentation, display target, upscale and the client's
-  capture and peers. Shared rows (bitrate, frame rate, audio, network, tone and gamut mapping,
-  and the devices both ends enable) stay on both. A row the role does not show is left out of the
+  capture and peers. Shared rows (frame rate, audio, most network options, tone and gamut mapping,
+  and the devices both ends enable) stay on both. A path both ends read with different meanings
+  has one row per role on the same path, with its own label and note: `video.bitrate_kbps` is
+  the host's "Bitrate limit" (the most a client may ask for, and the rate for one that asks for
+  none) and the client's "Preferred bitrate" (sent to the host), and `video.resolution` is the
+  host's "Resolution" and the client's "Requested resolution" (empty keeps the host's choice).
+  Options only one end reads belong to that end: `network.adaptive_bitrate*` to the client,
+  `network.bitrate_hint_min_kbps` ("Lowest rate a client may ask for") to the host.
+  `no_role_writes_a_path_twice` keys rows on path and role: two rows on one path may both be
+  visible to a role only if their `when` conditions exclude each other. A row the role does not show is left out of the
   saved file, so it returns to its default there; the other role's own file is untouched. A
   section with no rows for the role disappears from the sidebar.
 - The band above the footer says what this machine will actually use. The probe first resolves an
@@ -375,7 +406,12 @@ paths:
   client save takes effect without a restart. A host save that writes the file restarts the in-app
   host when it is not stopped (`HostPageView::apply_saved_settings`). Unset `color.target` fields
   show the compositor's display, queried once when the page is created, as their empty choice and
-  their number placeholder, labelled `(display)`. The stored value stays unset, so a save does not
+  their number placeholder, labelled `(display)`.
+  While a stream is connected (`RusplayApp` calls `SettingsView::set_streaming` when its stream
+  starts, ends or is abandoned), every row on the Client tab carries a faint `text_xs` tag at the
+  right end of its control line (`labels::live_tag`): `applies now` on the rows marked `live`
+  (the preferred bitrate and the requested resolution), `next connect` on the others. The tag
+  sits inside the existing line, so rows do not change height when a stream starts. The stored value stays unset, so a save does not
   pin it and the client keeps following the display. A compositor that reports nothing leaves those
   fields unset.
 - gpui's own transitive dependencies are C-backed on Linux (`xkbcommon`, `freetype` and

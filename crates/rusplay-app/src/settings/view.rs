@@ -17,11 +17,11 @@ use crate::{
     settings::{
         display::DisplayColorDefaults,
         form::{FormModel, Pair, Value},
-        labels::{choice_label, field_matches, section_summary, segmented_choice},
+        labels::{choice_label, field_matches, live_tag, section_summary, segmented_choice},
         outlook::{self, OutlookLine},
         primaries,
         role::{ROLES, load_baseline, role_label},
-        schema::{FIELDS, Field, Kind, Section},
+        schema::{Audience, FIELDS, Field, Kind, Section},
     },
     theme,
     widgets::{
@@ -36,6 +36,7 @@ use crate::{
 const LABEL_WIDTH: f32 = 200.0;
 const INPUT_WIDTH: f32 = 280.0;
 const PRIMARIES_INPUT_WIDTH: f32 = 320.0;
+const NOTE_WIDTH: f32 = 520.0;
 const SIDEBAR_WIDTH: f32 = 216.0;
 const SIDEBAR_ITEM_HEIGHT: f32 = 30.0;
 const LABEL_TOP: f32 = 6.0;
@@ -100,6 +101,7 @@ pub struct SettingsView {
     open_choice: Option<usize>,
     errors: BTreeMap<usize, String>,
     dirty: bool,
+    streaming: bool,
     probe_generation: u64,
     probe: Option<HardwareProbe>,
     probe_task: Option<Task<()>>,
@@ -114,6 +116,8 @@ fn uses_text_input(kind: Kind) -> bool {
         kind,
         Kind::Integer { .. }
             | Kind::Decimal
+            | Kind::Bitrate { .. }
+            | Kind::Bytes { .. }
             | Kind::Text
             | Kind::Address
             | Kind::Resolution
@@ -129,14 +133,20 @@ fn placeholder(field: &Field, defaults: Option<&DisplayColorDefaults>) -> String
         return label.to_owned();
     }
 
-    match field.kind {
-        Kind::Resolution => "1920x1080, empty for the capture size",
-        Kind::FrameRate => "auto, 60 or 60000/1001",
-        Kind::Primaries => "custom RX,RY GX,GY BX,BY WX,WY",
-        _ if field.optional => "not set",
-        _ => "",
+    match (field.kind, field.zero) {
+        (Kind::Bitrate { .. }, Some(word)) => format!("a rate such as 940 Mbit/s, or {word}"),
+        (Kind::Bitrate { .. }, None) => "a rate such as 80 Mbit/s or 500 kbit/s".to_owned(),
+        (Kind::Bytes { .. }, Some(word)) => format!("a size such as 8 MiB, or {word}"),
+        (Kind::Bytes { .. }, None) => "a size such as 64 KiB or 1 MiB".to_owned(),
+        (Kind::Resolution, _) if field.audience == Audience::Client => {
+            "1920x1080, empty for the host's choice".to_owned()
+        }
+        (Kind::Resolution, _) => "1920x1080, empty for the capture size".to_owned(),
+        (Kind::FrameRate, _) => "auto, 60 or 60000/1001".to_owned(),
+        (Kind::Primaries, _) => "custom RX,RY GX,GY BX,BY WX,WY".to_owned(),
+        _ if field.optional => "not set".to_owned(),
+        _ => String::new(),
     }
-    .to_owned()
 }
 
 impl SettingsView {
@@ -176,6 +186,7 @@ impl SettingsView {
             open_choice: None,
             errors: BTreeMap::new(),
             dirty: false,
+            streaming: false,
             probe_generation: 0,
             probe: None,
             probe_task: None,
@@ -713,6 +724,8 @@ impl SettingsView {
             Kind::Pairs => self.render_pairs(index, cx),
             Kind::Integer { .. }
             | Kind::Decimal
+            | Kind::Bitrate { .. }
+            | Kind::Bytes { .. }
             | Kind::Text
             | Kind::Address
             | Kind::Resolution
@@ -967,6 +980,7 @@ impl SettingsView {
         let field = &FIELDS[index];
         let control = self.render_control(index, cx);
         let error = self.errors.get(&index).cloned();
+        let tag = live_tag(field, self.role, self.streaming);
 
         div()
             .flex()
@@ -1011,8 +1025,26 @@ impl SettingsView {
                                                 .text_color(theme::text_faint())
                                                 .child(field.unit),
                                         )
+                                    })
+                                    .when_some(tag, |this, tag| {
+                                        this.child(
+                                            div()
+                                                .ml_auto()
+                                                .text_xs()
+                                                .text_color(theme::text_faint())
+                                                .child(tag),
+                                        )
                                     }),
                             )
+                            .when(!field.note.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .max_w(px(NOTE_WIDTH))
+                                        .text_xs()
+                                        .text_color(theme::text_muted())
+                                        .child(field.note),
+                                )
+                            })
                             .when_some(error, |this, error| {
                                 this.child(div().text_xs().text_color(theme::danger()).child(error))
                             }),
@@ -1136,6 +1168,13 @@ impl SettingsView {
                     )
                     .child(segmented(tabs)),
             )
+    }
+
+    pub fn set_streaming(&mut self, streaming: bool, cx: &mut Context<Self>) {
+        if self.streaming != streaming {
+            self.streaming = streaming;
+            cx.notify();
+        }
     }
 
     pub fn note_host_launch(&mut self, enabled: bool) {

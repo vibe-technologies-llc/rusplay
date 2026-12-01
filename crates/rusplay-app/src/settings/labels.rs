@@ -30,8 +30,8 @@ pub const fn section_summary(section: Section, role: ConfigRole) -> &'static str
     let host = matches!(role, ConfigRole::Host);
 
     match section {
-        Section::Video if host => "Stream format, the encoder and the bitrate.",
-        Section::Video => "Decoder, presentation and the bitrate ceiling.",
+        Section::Video if host => "Stream format, the encoder and the bitrate limit.",
+        Section::Video => "Decoder, presentation, and the size and bitrate you ask for.",
         Section::Audio => "Codec, buffers and the microphone.",
         Section::Network if host => "Socket, transport, discovery and hosting.",
         Section::Network => "Socket, transport, discovery and pairing.",
@@ -42,6 +42,14 @@ pub const fn section_summary(section: Section, role: ConfigRole) -> &'static str
         Section::Scaling => "Upscale filter and chroma siting.",
         Section::Color if host => "Tone and gamut mapping into the stream.",
         Section::Color => "Tone mapping, gamut mapping and the display.",
+    }
+}
+
+pub const fn live_tag(field: &Field, role: ConfigRole, streaming: bool) -> Option<&'static str> {
+    match role {
+        ConfigRole::Client if streaming && field.live => Some("applies now"),
+        ConfigRole::Client if streaming => Some("next connect"),
+        ConfigRole::Client | ConfigRole::Host => None,
     }
 }
 
@@ -79,6 +87,8 @@ fn choice_options(field: &Field) -> &'static [&'static str] {
         Kind::Flag
         | Kind::Integer { .. }
         | Kind::Decimal
+        | Kind::Bitrate { .. }
+        | Kind::Bytes { .. }
         | Kind::Text
         | Kind::Address
         | Kind::Resolution
@@ -213,7 +223,9 @@ const NAMES: &[(&str, &str)] = &[
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{choice_label, field_matches, section_summary, segmented_choice};
+    use rusplay_config::ConfigRole;
+
+    use super::{choice_label, field_matches, live_tag, section_summary, segmented_choice};
     use crate::settings::{
         primaries,
         schema::{FIELDS, Kind, Section},
@@ -250,6 +262,8 @@ mod tests {
                 Kind::Flag
                 | Kind::Integer { .. }
                 | Kind::Decimal
+                | Kind::Bitrate { .. }
+                | Kind::Bytes { .. }
                 | Kind::Text
                 | Kind::Address
                 | Kind::Resolution
@@ -311,14 +325,49 @@ mod tests {
     #[test]
     fn every_section_has_a_summary() {
         for section in Section::ALL {
-            assert_ne!(
-                section_summary(section, rusplay_config::ConfigRole::Host),
-                ""
-            );
-            assert_ne!(
-                section_summary(section, rusplay_config::ConfigRole::Client),
-                ""
-            );
+            assert_ne!(section_summary(section, ConfigRole::Host), "");
+            assert_ne!(section_summary(section, ConfigRole::Client), "");
+        }
+    }
+
+    #[test]
+    fn while_streaming_client_rows_say_when_they_apply() {
+        let bitrate = FIELDS
+            .iter()
+            .find(|field| field.label == "Preferred bitrate")
+            .unwrap();
+        let resolution = FIELDS
+            .iter()
+            .find(|field| field.label == "Requested resolution")
+            .unwrap();
+        let decoder = field("video.decoder.backend");
+
+        assert_eq!(
+            live_tag(bitrate, ConfigRole::Client, true),
+            Some("applies now")
+        );
+        assert_eq!(
+            live_tag(resolution, ConfigRole::Client, true),
+            Some("applies now")
+        );
+        assert_eq!(
+            live_tag(decoder, ConfigRole::Client, true),
+            Some("next connect")
+        );
+        assert_eq!(live_tag(bitrate, ConfigRole::Client, false), None);
+        assert_eq!(live_tag(decoder, ConfigRole::Host, true), None);
+        assert_eq!(
+            FIELDS.iter().filter(|field| field.live).count(),
+            2,
+            "only the preferred bitrate and the requested resolution apply live"
+        );
+    }
+
+    #[test]
+    fn notes_are_sentences() {
+        for field in FIELDS.iter().filter(|field| !field.note.is_empty()) {
+            assert!(field.note.starts_with(char::is_uppercase), "{}", field.path);
+            assert!(field.note.ends_with('.'), "{}", field.path);
         }
     }
 

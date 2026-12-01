@@ -34,10 +34,28 @@ impl Section {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RateUnit {
+    Kbps,
+    Mbps,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Flag,
-    Integer { min: i64, max: i64 },
+    Integer {
+        min: i64,
+        max: i64,
+    },
     Decimal,
+    Bitrate {
+        stored: RateUnit,
+        min_kbps: u32,
+        max_kbps: u32,
+    },
+    Bytes {
+        min: u64,
+        max: u64,
+    },
     Choice(&'static [&'static str]),
     Primaries,
     MultiChoice(&'static [&'static str]),
@@ -65,6 +83,9 @@ pub struct Field {
     pub kind: Kind,
     pub optional: bool,
     pub when: &'static [Condition],
+    pub note: &'static str,
+    pub zero: Option<&'static str>,
+    pub live: bool,
 }
 
 const fn unsigned(max: i64) -> Kind {
@@ -81,6 +102,30 @@ const HDR_NITS: Kind = Kind::Integer {
 const POSITIVE_U32: Kind = Kind::Integer {
     min: 1,
     max: u32::MAX as i64,
+};
+
+const fn kbps(min_kbps: u32) -> Kind {
+    Kind::Bitrate {
+        stored: RateUnit::Kbps,
+        min_kbps,
+        max_kbps: u32::MAX,
+    }
+}
+
+const fn mbps(min_kbps: u32, max_kbps: u32) -> Kind {
+    Kind::Bitrate {
+        stored: RateUnit::Mbps,
+        min_kbps,
+        max_kbps,
+    }
+}
+
+const ANY_KBPS: Kind = kbps(0);
+const POSITIVE_KBPS: Kind = kbps(1);
+const ONE_MBPS: u32 = 1_000;
+const SOCKET_BUFFER: Kind = Kind::Bytes {
+    min: 0,
+    max: u32::MAX as u64,
 };
 
 const NICE: Kind = Kind::Integer { min: -20, max: 19 };
@@ -162,7 +207,7 @@ const SVT_AV1_LOG_LEVELS: &[&str] = &["off", "fatal", "error", "warn", "info", "
 const POINTER_MODES: &[&str] = &["absolute", "relative", "auto"];
 const GAMEPAD_PERSONALITIES: &[&str] = &["xbox360", "dualsense", "dualshock4"];
 const CLIPBOARD_DIRECTIONS: &[&str] = &["off", "client-to-host", "host-to-client", "both"];
-const CLIPBOARD_BYTES: Kind = Kind::Integer {
+const CLIPBOARD_BYTES: Kind = Kind::Bytes {
     min: 1,
     max: 1_048_576,
 };
@@ -280,6 +325,9 @@ const fn field(
         kind,
         optional: false,
         when: &[],
+        note: "",
+        zero: None,
+        live: false,
     }
 }
 
@@ -296,6 +344,21 @@ impl Field {
 
     const fn when(mut self, when: &'static [Condition]) -> Self {
         self.when = when;
+        self
+    }
+
+    const fn note(mut self, note: &'static str) -> Self {
+        self.note = note;
+        self
+    }
+
+    const fn zero_reads(mut self, word: &'static str) -> Self {
+        self.zero = Some(word);
+        self
+    }
+
+    const fn live(mut self) -> Self {
+        self.live = true;
         self
     }
 }
@@ -317,13 +380,6 @@ impl Audience {
     }
 }
 
-pub fn audience(path: &str) -> Audience {
-    FIELDS
-        .iter()
-        .find(|field| field.path == path)
-        .map_or(Audience::Shared, |field| field.audience)
-}
-
 pub static FIELDS: &[Field] = &[
     field(
         Audience::Host,
@@ -333,7 +389,19 @@ pub static FIELDS: &[Field] = &[
         "Resolution",
         Kind::Resolution,
     )
-    .optional(),
+    .optional()
+    .note("The stream size when the client asks for none."),
+    field(
+        Audience::Client,
+        Section::Video,
+        "Stream",
+        "video.resolution",
+        "Requested resolution",
+        Kind::Resolution,
+    )
+    .optional()
+    .note("The stream size to ask the host for. Leave empty to keep the host's choice.")
+    .live(),
     field(
         Audience::Shared,
         Section::Video,
@@ -362,16 +430,27 @@ pub static FIELDS: &[Field] = &[
             max: 10_000,
         },
     )
-    .unit("ms"),
+    .unit("ms")
+    .note("How long to wait for the first frame before answering a client, so automatic format and colour can follow the source."),
     field(
-        Audience::Shared,
+        Audience::Host,
         Section::Video,
         "Stream",
         "video.bitrate_kbps",
-        "Bitrate",
-        U32,
+        "Bitrate limit",
+        ANY_KBPS,
     )
-    .unit("kbps"),
+    .note("The most any client may ask for, and the rate for a client that asks for none."),
+    field(
+        Audience::Client,
+        Section::Video,
+        "Stream",
+        "video.bitrate_kbps",
+        "Preferred bitrate",
+        ANY_KBPS,
+    )
+    .note("Sent to the host when you connect and when you change it here while streaming. The host's limit wins if it is lower.")
+    .live(),
     field(
         Audience::Host,
         Section::Video,
@@ -380,7 +459,8 @@ pub static FIELDS: &[Field] = &[
         "Rate buffer",
         U8,
     )
-    .unit("frames"),
+    .unit("frames")
+    .note("How many average frames one frame may spend. Fewer keeps latency flatter, more gives keyframes and scene cuts room."),
     field(
         Audience::Host,
         Section::Video,
@@ -585,9 +665,8 @@ pub static FIELDS: &[Field] = &[
         "Encoder",
         "video.encoder.rate_control.max_bitrate_kbps",
         "Maximum bitrate",
-        U32,
+        ANY_KBPS,
     )
-    .unit("kbps")
     .when(VARIABLE_BITRATE),
     field(
         Audience::Host,
@@ -910,9 +989,8 @@ pub static FIELDS: &[Field] = &[
         "Opus",
         "audio.opus.bitrate_kbps",
         "Bitrate",
-        U32,
-    )
-    .unit("kbps"),
+        ANY_KBPS,
+    ),
     field(
         Audience::Shared,
         Section::Audio,
@@ -960,9 +1038,8 @@ pub static FIELDS: &[Field] = &[
         "Microphone",
         "audio.microphone.bitrate_kbps",
         "Bitrate",
-        U32,
-    )
-    .unit("kbps"),
+        ANY_KBPS,
+    ),
     field(
         Audience::Shared,
         Section::Audio,
@@ -1019,9 +1096,10 @@ pub static FIELDS: &[Field] = &[
         "Socket",
         "network.socket_buffer_bytes",
         "Socket buffer",
-        U32,
+        SOCKET_BUFFER,
     )
-    .unit("bytes"),
+    .zero_reads("kernel default")
+    .note("Asked for both the send and the receive buffer. Linux caps it at net.core.wmem_max and rmem_max."),
     field(
         Audience::Shared,
         Section::Network,
@@ -1071,9 +1149,10 @@ pub static FIELDS: &[Field] = &[
         "Transport",
         "network.pacing_max_mbps",
         "Pacing rate cap",
-        U32,
+        mbps(0, u32::MAX),
     )
-    .unit("Mbps"),
+    .zero_reads("off")
+    .note("An absolute send rate for a link you measured. Alone it paces every frame, with the multiple it caps it."),
     field(
         Audience::Shared,
         Section::Network,
@@ -1289,33 +1368,32 @@ pub static FIELDS: &[Field] = &[
         Kind::Flag,
     ),
     field(
-        Audience::Shared,
+        Audience::Client,
         Section::Network,
         "Bitrate adaptation",
         "network.adaptive_bitrate",
         "Adaptive bitrate",
         Kind::Flag,
-    ),
+    )
+    .note("Lowers the rate when packets are lost and climbs back after a clean window."),
     field(
-        Audience::Shared,
+        Audience::Client,
         Section::Network,
         "Bitrate adaptation",
         "network.adaptive_bitrate_floor_kbps",
         "Floor",
-        POSITIVE_U32,
-    )
-    .unit("kbps"),
+        POSITIVE_KBPS,
+    ),
     field(
-        Audience::Shared,
+        Audience::Client,
         Section::Network,
         "Bitrate adaptation",
         "network.adaptive_bitrate_step_kbps",
         "Increase step",
-        POSITIVE_U32,
-    )
-    .unit("kbps"),
+        POSITIVE_KBPS,
+    ),
     field(
-        Audience::Shared,
+        Audience::Client,
         Section::Network,
         "Bitrate adaptation",
         "network.adaptive_bitrate_window_ms",
@@ -1350,21 +1428,16 @@ pub static FIELDS: &[Field] = &[
         "Link test",
         "network.link_test_start_mbps",
         "Starting rate",
-        POSITIVE_U32,
-    )
-    .unit("Mbps"),
+        mbps(ONE_MBPS, u32::MAX),
+    ),
     field(
         Audience::Shared,
         Section::Network,
         "Link test",
         "network.link_test_max_mbps",
         "Highest rate",
-        Kind::Integer {
-            min: 1,
-            max: 100_000,
-        },
-    )
-    .unit("Mbps"),
+        mbps(ONE_MBPS, 100_000 * ONE_MBPS),
+    ),
     field(
         Audience::Client,
         Section::Network,
@@ -1384,7 +1457,7 @@ pub static FIELDS: &[Field] = &[
     )
     .unit("%"),
     field(
-        Audience::Shared,
+        Audience::Client,
         Section::Network,
         "Bitrate adaptation",
         "network.adaptive_bitrate_backoff_percent",
@@ -1393,14 +1466,13 @@ pub static FIELDS: &[Field] = &[
     )
     .unit("%"),
     field(
-        Audience::Shared,
+        Audience::Host,
         Section::Network,
-        "Bitrate adaptation",
+        "Bitrate requests",
         "network.bitrate_hint_min_kbps",
-        "Host hint minimum",
-        POSITIVE_U32,
-    )
-    .unit("kbps"),
+        "Lowest rate a client may ask for",
+        POSITIVE_KBPS,
+    ),
     field(
         Audience::Host,
         Section::Network,
@@ -1726,8 +1798,7 @@ pub static FIELDS: &[Field] = &[
         "input.clipboard_max_bytes",
         "Largest clipboard text shared",
         CLIPBOARD_BYTES,
-    )
-    .unit("bytes"),
+    ),
     field(
         Audience::Host,
         Section::Capture,

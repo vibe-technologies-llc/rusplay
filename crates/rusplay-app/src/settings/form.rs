@@ -8,9 +8,12 @@ use rusplay_config::{
 use thiserror::Error;
 use toml::{Table, Value as Toml};
 
-use crate::settings::{
-    primaries,
-    schema::{Condition, FIELDS, Field, Kind, Section, audience},
+use crate::{
+    settings::{
+        primaries,
+        schema::{Condition, FIELDS, Field, Kind, RateUnit, Section},
+    },
+    units::{UnitError, bitrate_input_text, bytes_input_text, parse_bitrate_kbps, parse_bytes},
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -55,8 +58,52 @@ pub enum FieldError {
     NotPrimaries,
     #[error("these points do not describe a usable gamut")]
     PrimariesRejected,
+    #[error("{}", rate_problem(.0))]
+    NotABitrate(UnitError),
+    #[error("{}", range_problem(&bitrate_input_text(*.min_kbps), &bitrate_input_text(*.max_kbps), *.max_kbps == u32::MAX))]
+    BitrateOutOfRange { min_kbps: u32, max_kbps: u32 },
+    #[error("{} is not a whole number of Mbit/s", bitrate_input_text(*.kbps))]
+    BitrateNotWholeMbit { kbps: u32 },
+    #[error("{}", size_problem(.0))]
+    NotASize(UnitError),
+    #[error("{}", range_problem(&bytes_input_text(*.min), &bytes_input_text(*.max), *.max == u64::from(u32::MAX)))]
+    SizeOutOfRange { min: u64, max: u64 },
     #[error("the value does not fit this setting")]
     WrongShape,
+}
+
+fn rate_problem(error: &UnitError) -> String {
+    match error {
+        UnitError::UnknownUnit { unit } => {
+            format!("{unit} is not a rate unit: use kbit/s, Mbit/s or Gbit/s")
+        }
+        UnitError::Empty | UnitError::NotANumber => {
+            "expected a rate such as 80 Mbit/s or 500 kbit/s".to_owned()
+        }
+        UnitError::Negative => "a rate cannot be negative".to_owned(),
+        UnitError::TooLarge => "too large for a rate".to_owned(),
+    }
+}
+
+fn size_problem(error: &UnitError) -> String {
+    match error {
+        UnitError::UnknownUnit { unit } => {
+            format!("{unit} is not a size unit: use bytes, KiB, MiB or GiB")
+        }
+        UnitError::Empty | UnitError::NotANumber => {
+            "expected a size such as 8 MiB or 512 KiB".to_owned()
+        }
+        UnitError::Negative => "a size cannot be negative".to_owned(),
+        UnitError::TooLarge => "too large for a size".to_owned(),
+    }
+}
+
+fn range_problem(min: &str, max: &str, unbounded: bool) -> String {
+    if unbounded {
+        format!("must be at least {min}")
+    } else {
+        format!("must be between {min} and {max}")
+    }
 }
 
 #[derive(Debug, Error)]
@@ -138,7 +185,7 @@ impl FormModel {
         let hosting = self.role == ConfigRole::Host;
 
         (0..FIELDS.len()).filter(move |&index| {
-            FIELDS[index].section == section && audience(FIELDS[index].path).allows(hosting)
+            FIELDS[index].section == section && FIELDS[index].audience.allows(hosting)
         })
     }
 
@@ -213,8 +260,7 @@ impl FormModel {
     }
 
     pub fn is_visible(&self, field: usize) -> bool {
-        audience(FIELDS[field].path).allows(self.role == ConfigRole::Host)
-            && self.conditions_hold(field)
+        FIELDS[field].audience.allows(self.role == ConfigRole::Host) && self.conditions_hold(field)
     }
 
     fn conditions_hold(&self, field: usize) -> bool {
@@ -228,7 +274,7 @@ impl FormModel {
         (0..FIELDS.len())
             .find(|&index| {
                 FIELDS[index].path == path
-                    && audience(FIELDS[index].path).allows(self.role == ConfigRole::Host)
+                    && FIELDS[index].audience.allows(self.role == ConfigRole::Host)
                     && self.conditions_hold(index)
             })
             .map(|index| self.text(index))
@@ -298,7 +344,7 @@ impl FormModel {
                 )))
             }
             (Value::Pairs(pairs), Kind::Pairs) => pairs_value(pairs).map(Some),
-            (Value::Text(text), kind) => text_value(text.trim(), kind, field.optional),
+            (Value::Text(text), _) => text_value(text.trim(), field),
             _ => Err(FieldError::WrongShape),
         }
     }
@@ -410,6 +456,16 @@ fn read_value(table: &Table, field: &Field) -> Value {
                 .collect()
         })),
         Kind::Integer { .. } | Kind::Decimal => Value::Text(found.map_or_default(number_text)),
+        Kind::Bitrate { stored, .. } => Value::Text(
+            found
+                .and_then(Toml::as_integer)
+                .map_or_default(|value| stored_bitrate_text(value, stored, field.zero)),
+        ),
+        Kind::Bytes { .. } => Value::Text(
+            found
+                .and_then(Toml::as_integer)
+                .map_or_default(|value| stored_bytes_text(value, field.zero)),
+        ),
         Kind::Choice(_) | Kind::Text | Kind::Address => {
             Value::Text(found.and_then(Toml::as_str).unwrap_or_default().to_owned())
         }
@@ -426,6 +482,31 @@ fn number_text(value: &Toml) -> String {
         Toml::Float(float) => (*float as f32).to_string(),
         _ => String::new(),
     }
+}
+
+fn stored_bitrate_text(value: i64, stored: RateUnit, zero: Option<&str>) -> String {
+    if let (0, Some(word)) = (value, zero) {
+        return word.to_owned();
+    }
+
+    let kbps = u32::try_from(value).ok().and_then(|value| match stored {
+        RateUnit::Kbps => Some(value),
+        RateUnit::Mbps => value.checked_mul(KBPS_PER_MBPS),
+    });
+
+    match (kbps, stored) {
+        (Some(kbps), _) => bitrate_input_text(kbps),
+        (None, RateUnit::Mbps) => format!("{value} Mbit/s"),
+        (None, RateUnit::Kbps) => format!("{value} kbit/s"),
+    }
+}
+
+fn stored_bytes_text(value: i64, zero: Option<&str>) -> String {
+    if let (0, Some(word)) = (value, zero) {
+        return word.to_owned();
+    }
+
+    u64::try_from(value).map_or_else(|_| value.to_string(), bytes_input_text)
 }
 
 fn dimension(table: &Toml, key: &str) -> Option<i64> {
@@ -464,17 +545,27 @@ fn expect_choice(options: &[&str], value: &str) -> Result<(), FieldError> {
     }
 }
 
-fn text_value(text: &str, kind: Kind, optional: bool) -> Result<Option<Toml>, FieldError> {
+fn text_value(text: &str, field: &Field) -> Result<Option<Toml>, FieldError> {
     if text.is_empty() {
-        return if optional {
+        return if field.optional {
             Ok(None)
         } else {
             Err(FieldError::Required)
         };
     }
 
-    let value = match kind {
+    let zero = field
+        .zero
+        .is_some_and(|word| text.eq_ignore_ascii_case(word));
+
+    let value = match field.kind {
         Kind::Integer { min, max } => integer_value(text, min, max)?,
+        Kind::Bitrate {
+            stored,
+            min_kbps,
+            max_kbps,
+        } => bitrate_value(text, zero, stored, min_kbps, max_kbps)?,
+        Kind::Bytes { min, max } => bytes_value(text, zero, min, max)?,
         Kind::Decimal => text
             .parse::<f64>()
             .ok()
@@ -507,6 +598,50 @@ fn integer_value(text: &str, min: i64, max: i64) -> Result<Toml, FieldError> {
     } else {
         Err(FieldError::OutOfRange { min, max })
     }
+}
+
+const KBPS_PER_MBPS: u32 = 1_000;
+
+fn bitrate_value(
+    text: &str,
+    zero: bool,
+    stored: RateUnit,
+    min_kbps: u32,
+    max_kbps: u32,
+) -> Result<Toml, FieldError> {
+    let kbps = if zero {
+        0
+    } else {
+        parse_bitrate_kbps(text).map_err(FieldError::NotABitrate)?
+    };
+
+    if !(min_kbps..=max_kbps).contains(&kbps) {
+        return Err(FieldError::BitrateOutOfRange { min_kbps, max_kbps });
+    }
+
+    let value = match stored {
+        RateUnit::Kbps => kbps,
+        RateUnit::Mbps if kbps.is_multiple_of(KBPS_PER_MBPS) => kbps / KBPS_PER_MBPS,
+        RateUnit::Mbps => return Err(FieldError::BitrateNotWholeMbit { kbps }),
+    };
+
+    Ok(Toml::Integer(i64::from(value)))
+}
+
+fn bytes_value(text: &str, zero: bool, min: u64, max: u64) -> Result<Toml, FieldError> {
+    let bytes = if zero {
+        0
+    } else {
+        parse_bytes(text).map_err(FieldError::NotASize)?
+    };
+
+    if !(min..=max).contains(&bytes) {
+        return Err(FieldError::SizeOutOfRange { min, max });
+    }
+
+    i64::try_from(bytes)
+        .map(Toml::Integer)
+        .map_err(|_| FieldError::SizeOutOfRange { min, max })
 }
 
 fn positive(text: &str) -> Option<i64> {
@@ -581,7 +716,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::settings::schema::{Audience, audience};
+    use crate::settings::schema::Audience;
 
     fn form(config: &Config) -> FormModel {
         form_as(config, ConfigRole::Host)
@@ -596,7 +731,7 @@ mod tests {
     }
 
     fn role_for(index: usize) -> ConfigRole {
-        match audience(FIELDS[index].path) {
+        match FIELDS[index].audience {
             Audience::Client => ConfigRole::Client,
             Audience::Host | Audience::Shared => ConfigRole::Host,
         }
@@ -611,6 +746,40 @@ mod tests {
 
     fn first_with_path(path: &str) -> usize {
         FIELDS.iter().position(|field| field.path == path).unwrap()
+    }
+
+    fn row(model: &FormModel, path: &str) -> usize {
+        model.visible_field_with_path(path).unwrap()
+    }
+
+    fn stored(role: ConfigRole, path: &str, text: &str) -> i64 {
+        let mut model = form_as(&Config::default(), role);
+
+        let index = row(&model, path);
+
+        model.set_text(index, text);
+
+        let table = to_table(&model.build().unwrap()).unwrap();
+
+        lookup(&table, path).and_then(Toml::as_integer).unwrap()
+    }
+
+    fn checked(role: ConfigRole, path: &str, text: &str) -> Result<(), FieldError> {
+        let mut model = form_as(&Config::default(), role);
+
+        let index = row(&model, path);
+
+        model.set_text(index, text);
+        model.check_field(index)
+    }
+
+    fn exclusive(first: &[Condition], second: &[Condition]) -> bool {
+        first.iter().any(|left| {
+            second.iter().any(|right| {
+                left.path == right.path
+                    && !left.any_of.iter().any(|value| right.any_of.contains(value))
+            })
+        })
     }
 
     fn with_encoder(encoder: VideoEncoderConfig) -> Config {
@@ -655,6 +824,16 @@ mod tests {
         ]
     }
 
+    fn set_unit_values(config: &mut Config) {
+        config.audio.opus.bitrate_kbps = 128;
+        config.audio.microphone.bitrate_kbps = 24;
+        config.network.adaptive_bitrate_floor_kbps = 12_500;
+        config.network.bitrate_hint_min_kbps = 3_000;
+        config.network.pacing_max_mbps = 940;
+        config.network.socket_buffer_bytes = 3 * 1024 * 1024 / 2;
+        config.input.clipboard_max_bytes = 100_000;
+    }
+
     fn populated_configs() -> Vec<Config> {
         let mut base = Config::default();
 
@@ -680,7 +859,7 @@ mod tests {
         base.peers.pin_file = Some("/tmp/rusplay-pin".into());
         base.peers.control_socket_path = Some("/tmp/rusplay-control".into());
         base.audio.flac.compression_level = 5;
-        base.audio.opus.bitrate_kbps = 128;
+        set_unit_values(&mut base);
         base.video.color.matrix = Some(MatrixCoefficients::Bt601);
         base.color.target.primaries = Some(ColorPrimaries::DisplayP3);
         base.color.target.transfer = Some(TransferFunction::Pq);
@@ -848,8 +1027,40 @@ mod tests {
             assert!(!client.peers.host_on_launch);
             assert_eq!(host.video.bitrate_kbps, config.video.bitrate_kbps);
             assert_eq!(client.video.bitrate_kbps, config.video.bitrate_kbps);
-            assert_eq!(host.network, config.network);
-            assert_eq!(client.network, config.network);
+            assert_eq!(host.video.resolution, config.video.resolution);
+            assert_eq!(client.video.resolution, config.video.resolution);
+
+            let defaults = Config::default().network;
+
+            assert_eq!(
+                client.network.adaptive_bitrate_floor_kbps,
+                config.network.adaptive_bitrate_floor_kbps
+            );
+            assert_eq!(
+                host.network.adaptive_bitrate_floor_kbps,
+                defaults.adaptive_bitrate_floor_kbps
+            );
+            assert_eq!(
+                host.network.bitrate_hint_min_kbps,
+                config.network.bitrate_hint_min_kbps
+            );
+            assert_eq!(
+                client.network.bitrate_hint_min_kbps,
+                defaults.bitrate_hint_min_kbps
+            );
+            assert_eq!(host.network.pacing_max_mbps, config.network.pacing_max_mbps);
+            assert_eq!(
+                client.network.pacing_max_mbps,
+                config.network.pacing_max_mbps
+            );
+            assert_eq!(
+                client.network.socket_buffer_bytes,
+                config.network.socket_buffer_bytes
+            );
+            assert_eq!(
+                host.input.clipboard_max_bytes,
+                config.input.clipboard_max_bytes
+            );
             assert_eq!(form(&host).build().unwrap(), host);
             assert_eq!(client_form(&client).build().unwrap(), client);
         }
@@ -868,6 +1079,22 @@ mod tests {
                 missing.is_empty(),
                 "options without a form field: {missing:?}"
             );
+        }
+    }
+
+    #[test]
+    fn no_role_writes_a_path_twice() {
+        for host in [true, false] {
+            for (first, left) in FIELDS.iter().enumerate() {
+                for right in &FIELDS[first + 1..] {
+                    let clash = left.path == right.path
+                        && left.audience.allows(host)
+                        && right.audience.allows(host)
+                        && !exclusive(left.when, right.when);
+
+                    assert!(!clash, "{} has two rows for one role", left.path);
+                }
+            }
         }
     }
 
@@ -1045,24 +1272,385 @@ mod tests {
         let capture = first_with_path("capture.source");
         let present = first_with_path("video.present_mode");
         let launch = first_with_path("peers.host_on_launch");
-        let bitrate = first_with_path("video.bitrate_kbps");
+        let limit = index_of("video.bitrate_kbps", "Bitrate limit");
+        let preferred = index_of("video.bitrate_kbps", "Preferred bitrate");
 
         assert!(host.is_visible(encoder));
         assert!(!host.is_visible(decoder));
         assert!(host.is_visible(capture));
         assert!(!host.is_visible(present));
         assert!(host.is_visible(launch));
-        assert!(host.is_visible(bitrate));
+        assert!(host.is_visible(limit));
+        assert!(!host.is_visible(preferred));
 
         assert!(!client.is_visible(encoder));
         assert!(client.is_visible(decoder));
         assert!(!client.is_visible(capture));
         assert!(client.is_visible(present));
         assert!(!client.is_visible(launch));
-        assert!(client.is_visible(bitrate));
-        assert_eq!(audience("video.encoder.device"), Audience::Host);
-        assert_eq!(audience("video.decoder.device"), Audience::Client);
-        assert_eq!(audience("network.port"), Audience::Shared);
+        assert!(client.is_visible(preferred));
+        assert!(!client.is_visible(limit));
+        assert_eq!(
+            FIELDS[first_with_path("video.encoder.device")].audience,
+            Audience::Host
+        );
+        assert_eq!(
+            FIELDS[first_with_path("video.decoder.device")].audience,
+            Audience::Client
+        );
+        assert_eq!(
+            FIELDS[first_with_path("network.port")].audience,
+            Audience::Shared
+        );
+    }
+
+    #[test]
+    fn the_bitrate_and_resolution_rows_name_the_role_that_uses_them() {
+        let host = form(&Config::default());
+        let client = client_form(&Config::default());
+
+        for path in ["video.bitrate_kbps", "video.resolution"] {
+            let host_row = &FIELDS[row(&host, path)];
+            let client_row = &FIELDS[row(&client, path)];
+
+            assert_eq!(host_row.audience, Audience::Host);
+            assert_eq!(client_row.audience, Audience::Client);
+            assert_ne!(host_row.label, client_row.label);
+            assert_ne!(host_row.note, "");
+            assert_ne!(client_row.note, "");
+            assert!(client_row.live);
+            assert!(!host_row.live);
+        }
+
+        assert_eq!(
+            FIELDS[row(&host, "video.bitrate_kbps")].label,
+            "Bitrate limit"
+        );
+        assert_eq!(
+            FIELDS[row(&client, "video.bitrate_kbps")].label,
+            "Preferred bitrate"
+        );
+    }
+
+    #[test]
+    fn adaptive_rows_belong_to_the_client_and_the_hint_floor_to_the_host() {
+        let host = form(&Config::default());
+        let client = client_form(&Config::default());
+
+        for (index, field) in FIELDS.iter().enumerate() {
+            if field.path.starts_with("network.adaptive_bitrate") {
+                assert_eq!(field.audience, Audience::Client, "{}", field.path);
+                assert!(client.is_visible(index));
+                assert!(!host.is_visible(index));
+            }
+        }
+
+        let hint = first_with_path("network.bitrate_hint_min_kbps");
+
+        assert_eq!(FIELDS[hint].audience, Audience::Host);
+        assert_eq!(FIELDS[hint].label, "Lowest rate a client may ask for");
+    }
+
+    #[test]
+    fn bitrate_rows_show_and_take_units() {
+        let host = form(&Config::default());
+        let client = client_form(&Config::default());
+
+        assert_eq!(host.text(row(&host, "video.bitrate_kbps")), "80 Mbit/s");
+        assert_eq!(
+            host.text(row(&host, "audio.opus.bitrate_kbps")),
+            "256 kbit/s"
+        );
+        assert_eq!(
+            client.text(row(&client, "audio.microphone.bitrate_kbps")),
+            "32 kbit/s"
+        );
+        assert_eq!(
+            client.text(row(&client, "network.adaptive_bitrate_floor_kbps")),
+            "10 Mbit/s"
+        );
+        assert_eq!(
+            host.text(row(&host, "network.bitrate_hint_min_kbps")),
+            "2 Mbit/s"
+        );
+        assert_eq!(
+            host.text(row(&host, "network.link_test_max_mbps")),
+            "2500 Mbit/s"
+        );
+
+        let cases: &[(ConfigRole, &str, &str, i64)] = &[
+            (
+                ConfigRole::Client,
+                "video.bitrate_kbps",
+                "95.5 Mbit/s",
+                95_500,
+            ),
+            (
+                ConfigRole::Host,
+                "video.bitrate_kbps",
+                "1.2 Gbit/s",
+                1_200_000,
+            ),
+            (ConfigRole::Host, "video.bitrate_kbps", "150", 150_000),
+            (ConfigRole::Host, "audio.opus.bitrate_kbps", "128k", 128),
+            (
+                ConfigRole::Client,
+                "network.adaptive_bitrate_step_kbps",
+                "500 kbps",
+                500,
+            ),
+            (ConfigRole::Host, "network.pacing_max_mbps", "940", 940),
+            (
+                ConfigRole::Host,
+                "network.pacing_max_mbps",
+                "2.5 Gbit/s",
+                2_500,
+            ),
+            (ConfigRole::Host, "network.pacing_max_mbps", "OFF", 0),
+            (ConfigRole::Host, "network.pacing_max_mbps", "0", 0),
+            (
+                ConfigRole::Client,
+                "network.link_test_start_mbps",
+                "50 Mbit/s",
+                50,
+            ),
+        ];
+
+        for (role, path, text, expected) in cases {
+            assert_eq!(stored(*role, path, text), *expected, "{path} = {text}");
+        }
+    }
+
+    #[test]
+    fn a_zero_pacing_cap_reads_as_off() {
+        let host = form(&Config::default());
+        let mut capped = Config::default();
+
+        capped.network.pacing_max_mbps = 940;
+
+        let capped = form(&capped);
+
+        assert_eq!(host.text(row(&host, "network.pacing_max_mbps")), "off");
+        assert_eq!(
+            capped.text(row(&capped, "network.pacing_max_mbps")),
+            "940 Mbit/s"
+        );
+    }
+
+    #[test]
+    fn malformed_and_out_of_range_bitrates_are_rejected_on_their_row() {
+        let cases: &[(ConfigRole, &str, &str, FieldError)] = &[
+            (
+                ConfigRole::Host,
+                "video.bitrate_kbps",
+                "fast",
+                FieldError::NotABitrate(UnitError::NotANumber),
+            ),
+            (
+                ConfigRole::Host,
+                "video.bitrate_kbps",
+                "80 kbits",
+                FieldError::NotABitrate(UnitError::UnknownUnit {
+                    unit: "kbits".to_owned(),
+                }),
+            ),
+            (
+                ConfigRole::Client,
+                "video.bitrate_kbps",
+                "-5",
+                FieldError::NotABitrate(UnitError::Negative),
+            ),
+            (
+                ConfigRole::Client,
+                "video.bitrate_kbps",
+                "5000 Gbit/s",
+                FieldError::NotABitrate(UnitError::TooLarge),
+            ),
+            (
+                ConfigRole::Client,
+                "network.adaptive_bitrate_floor_kbps",
+                "0",
+                FieldError::BitrateOutOfRange {
+                    min_kbps: 1,
+                    max_kbps: u32::MAX,
+                },
+            ),
+            (
+                ConfigRole::Host,
+                "network.link_test_max_mbps",
+                "200 Gbit/s",
+                FieldError::BitrateOutOfRange {
+                    min_kbps: 1_000,
+                    max_kbps: 100_000_000,
+                },
+            ),
+            (
+                ConfigRole::Host,
+                "network.pacing_max_mbps",
+                "80.5",
+                FieldError::BitrateNotWholeMbit { kbps: 80_500 },
+            ),
+            (
+                ConfigRole::Host,
+                "network.pacing_max_mbps",
+                "kernel default",
+                FieldError::NotABitrate(UnitError::NotANumber),
+            ),
+        ];
+
+        for (role, path, text, error) in cases {
+            assert_eq!(
+                checked(*role, path, text).as_ref(),
+                Err(error),
+                "{path} = {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn size_rows_show_and_take_binary_units() {
+        let host = form(&Config::default());
+
+        assert_eq!(
+            host.text(row(&host, "network.socket_buffer_bytes")),
+            "8 MiB"
+        );
+        assert_eq!(host.text(row(&host, "input.clipboard_max_bytes")), "64 KiB");
+
+        let cases: &[(&str, &str, i64)] = &[
+            ("network.socket_buffer_bytes", "16M", 16 << 20),
+            ("network.socket_buffer_bytes", "512 KiB", 512 << 10),
+            ("network.socket_buffer_bytes", "4 MB", 4_000_000),
+            ("network.socket_buffer_bytes", "Kernel default", 0),
+            ("network.socket_buffer_bytes", "0", 0),
+            ("input.clipboard_max_bytes", "1 MiB", 1 << 20),
+            ("input.clipboard_max_bytes", "4096", 4_096),
+        ];
+
+        for (path, text, expected) in cases {
+            assert_eq!(
+                stored(ConfigRole::Host, path, text),
+                *expected,
+                "{path} = {text}"
+            );
+        }
+
+        let mut unset = Config::default();
+
+        unset.network.socket_buffer_bytes = 0;
+
+        let unset = form(&unset);
+
+        assert_eq!(
+            unset.text(row(&unset, "network.socket_buffer_bytes")),
+            "kernel default"
+        );
+    }
+
+    #[test]
+    fn malformed_and_out_of_range_sizes_are_rejected_on_their_row() {
+        let cases: &[(&str, &str, FieldError)] = &[
+            (
+                "network.socket_buffer_bytes",
+                "big",
+                FieldError::NotASize(UnitError::NotANumber),
+            ),
+            (
+                "network.socket_buffer_bytes",
+                "8 Mbit/s",
+                FieldError::NotASize(UnitError::UnknownUnit {
+                    unit: "Mbit/s".to_owned(),
+                }),
+            ),
+            (
+                "network.socket_buffer_bytes",
+                "8 GiB",
+                FieldError::SizeOutOfRange {
+                    min: 0,
+                    max: u64::from(u32::MAX),
+                },
+            ),
+            (
+                "input.clipboard_max_bytes",
+                "2 MiB",
+                FieldError::SizeOutOfRange {
+                    min: 1,
+                    max: 1 << 20,
+                },
+            ),
+            (
+                "input.clipboard_max_bytes",
+                "0",
+                FieldError::SizeOutOfRange {
+                    min: 1,
+                    max: 1 << 20,
+                },
+            ),
+        ];
+
+        for (path, text, error) in cases {
+            assert_eq!(
+                checked(ConfigRole::Host, path, text).as_ref(),
+                Err(error),
+                "{path} = {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn unit_errors_read_as_advice() {
+        let cases: &[(FieldError, &str)] = &[
+            (
+                FieldError::NotABitrate(UnitError::NotANumber),
+                "expected a rate such as 80 Mbit/s or 500 kbit/s",
+            ),
+            (
+                FieldError::NotABitrate(UnitError::UnknownUnit {
+                    unit: "kbits".to_owned(),
+                }),
+                "kbits is not a rate unit: use kbit/s, Mbit/s or Gbit/s",
+            ),
+            (
+                FieldError::BitrateOutOfRange {
+                    min_kbps: 1_000,
+                    max_kbps: 100_000_000,
+                },
+                "must be between 1 Mbit/s and 100000 Mbit/s",
+            ),
+            (
+                FieldError::BitrateOutOfRange {
+                    min_kbps: 1,
+                    max_kbps: u32::MAX,
+                },
+                "must be at least 1 kbit/s",
+            ),
+            (
+                FieldError::BitrateNotWholeMbit { kbps: 80_500 },
+                "80.5 Mbit/s is not a whole number of Mbit/s",
+            ),
+            (
+                FieldError::NotASize(UnitError::Negative),
+                "a size cannot be negative",
+            ),
+            (
+                FieldError::SizeOutOfRange {
+                    min: 1,
+                    max: 1 << 20,
+                },
+                "must be between 1 byte and 1 MiB",
+            ),
+            (
+                FieldError::SizeOutOfRange {
+                    min: 0,
+                    max: u64::from(u32::MAX),
+                },
+                "must be at least 0 bytes",
+            ),
+        ];
+
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), *text);
+        }
     }
 
     #[test]
@@ -1100,7 +1688,7 @@ mod tests {
 
         assert!(model.is_visible(maximum));
         assert!(!model.is_visible(quantizer));
-        assert_eq!(model.text(maximum), "120000");
+        assert_eq!(model.text(maximum), "120 Mbit/s");
 
         model.set_text(mode, "constant-quality");
 
@@ -1128,8 +1716,9 @@ mod tests {
 
     #[test]
     fn non_numeric_input_is_reported_on_its_field() {
-        let bitrate = first_with_path("video.bitrate_kbps");
         let mut model = form(&Config::default());
+
+        let bitrate = row(&model, "video.bitrate_kbps");
 
         model.set_text(bitrate, "fast");
 
@@ -1140,7 +1729,7 @@ mod tests {
         assert!(matches!(
             &issues[0],
             FormError::Field {
-                error: FieldError::NotAnInteger,
+                error: FieldError::NotABitrate(UnitError::NotANumber),
                 ..
             }
         ));
@@ -1204,9 +1793,10 @@ mod tests {
 
     #[test]
     fn several_field_errors_are_reported_together() {
-        let bitrate = first_with_path("video.bitrate_kbps");
-        let address = first_with_path("network.bind_address");
         let mut model = form(&Config::default());
+
+        let bitrate = row(&model, "video.bitrate_kbps");
+        let address = row(&model, "network.bind_address");
 
         model.set_text(bitrate, "");
         model.set_text(address, "not-an-address");

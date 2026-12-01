@@ -36,7 +36,9 @@ written as words, and numbers that hold still.
 - **Empty states are one left-aligned muted line**, not a centred box.
 - **Numbers use tabular figures** (`.font_features(theme::tabular())`) wherever they update or
   line up. Units come from the shared helpers in `stats.rs`: `millis_text` (ms), `fps_text`,
-  `rate_text` (/s) and `bitrate_text` (Mbit/s), one decimal.
+  `rate_text` (/s) and `bitrate_text` (Mbit/s), one decimal. Editable bitrates and sizes use
+  `units.rs` instead (`bitrate_input_text`, `bytes_input_text`), which is exact rather than
+  rounded, so a value survives being shown and saved.
 - **Layouts do not jump as data arrives.** The connection details panel always shows the same
   sections and rows (`stream/readout.rs`); a value not known yet is a faint `waiting`, and once
   rates exist a missing presentation feedback says `no feedback`. Non-zero loss, decode-error
