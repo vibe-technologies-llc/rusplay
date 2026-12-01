@@ -15,6 +15,10 @@ const NICE_RANGE: RangeInclusive<i8> = -20..=19;
 const RTKIT_PRIORITY_MAX: u8 = 99;
 const KBPS_PER_MBPS: u32 = 1_000;
 const BACKOFF_PERCENT_RANGE: RangeInclusive<u8> = 1..=90;
+const LINK_TEST_STEP_RANGE_MS: RangeInclusive<u16> = 200..=10_000;
+const LINK_TEST_MAX_MBPS: u32 = 100_000;
+const LINK_TEST_LOSS_RANGE: RangeInclusive<u8> = 1..=50;
+const LINK_TEST_MAX_HEADROOM_PERCENT: u8 = 90;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -68,6 +72,11 @@ pub struct NetworkConfig {
     pub adaptive_bitrate_backoff_percent: u8,
     pub bitrate_hint_min_kbps: u32,
     pub clock_sync_interval_ms: u32,
+    pub link_test_step_ms: u16,
+    pub link_test_start_mbps: u32,
+    pub link_test_max_mbps: u32,
+    pub link_test_loss_percent: u8,
+    pub link_test_headroom_percent: u8,
 }
 
 impl Default for NetworkConfig {
@@ -114,6 +123,11 @@ impl Default for NetworkConfig {
             adaptive_bitrate_backoff_percent: 25,
             bitrate_hint_min_kbps: 2_000,
             clock_sync_interval_ms: 1_000,
+            link_test_step_ms: 1_000,
+            link_test_start_mbps: 20,
+            link_test_max_mbps: 2_500,
+            link_test_loss_percent: 1,
+            link_test_headroom_percent: 20,
         }
     }
 }
@@ -215,7 +229,8 @@ impl NetworkConfig {
             return Err(ConfigError::ZeroKeyframeRequestInterval);
         }
 
-        self.validate_bitrate_adaptation()
+        self.validate_bitrate_adaptation()?;
+        self.validate_link_test()
     }
 
     fn validate_bitrate_adaptation(&self) -> Result<(), ConfigError> {
@@ -244,6 +259,44 @@ impl NetworkConfig {
         Ok(())
     }
 
+    fn validate_link_test(&self) -> Result<(), ConfigError> {
+        if !LINK_TEST_STEP_RANGE_MS.contains(&self.link_test_step_ms) {
+            return Err(ConfigError::LinkTestStepOutOfRange(self.link_test_step_ms));
+        }
+
+        if self.link_test_start_mbps == 0 || self.link_test_start_mbps > self.link_test_max_mbps {
+            return Err(ConfigError::LinkTestStartOutOfRange {
+                start_mbps: self.link_test_start_mbps,
+                max_mbps: self.link_test_max_mbps,
+            });
+        }
+
+        if self.link_test_max_mbps > LINK_TEST_MAX_MBPS {
+            return Err(ConfigError::LinkTestMaxOutOfRange(self.link_test_max_mbps));
+        }
+
+        if !LINK_TEST_LOSS_RANGE.contains(&self.link_test_loss_percent) {
+            return Err(ConfigError::LinkTestLossOutOfRange(
+                self.link_test_loss_percent,
+            ));
+        }
+
+        if self.link_test_headroom_percent > LINK_TEST_MAX_HEADROOM_PERCENT {
+            return Err(ConfigError::LinkTestHeadroomOutOfRange(
+                self.link_test_headroom_percent,
+            ));
+        }
+
+        Ok(())
+    }
+
+    pub const fn link_test_kbps_range(&self) -> (u32, u32) {
+        (
+            self.link_test_start_mbps.saturating_mul(KBPS_PER_MBPS),
+            self.link_test_max_mbps.saturating_mul(KBPS_PER_MBPS),
+        )
+    }
+
     pub fn pacing_multiple(&self) -> Option<u32> {
         (self.pacing_bitrate_multiple > 0).then(|| u32::from(self.pacing_bitrate_multiple))
     }
@@ -256,6 +309,43 @@ impl NetworkConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_test_bounds_are_checked() {
+        let start_above_max = NetworkConfig {
+            link_test_start_mbps: 3_000,
+            ..NetworkConfig::default()
+        };
+        let no_loss = NetworkConfig {
+            link_test_loss_percent: 0,
+            ..NetworkConfig::default()
+        };
+        let short_step = NetworkConfig {
+            link_test_step_ms: 50,
+            ..NetworkConfig::default()
+        };
+
+        assert!(NetworkConfig::default().validate().is_ok());
+        assert_eq!(
+            NetworkConfig::default().link_test_kbps_range(),
+            (20_000, 2_500_000)
+        );
+        assert!(matches!(
+            start_above_max.validate(),
+            Err(ConfigError::LinkTestStartOutOfRange {
+                start_mbps: 3_000,
+                max_mbps: 2_500
+            })
+        ));
+        assert!(matches!(
+            no_loss.validate(),
+            Err(ConfigError::LinkTestLossOutOfRange(0))
+        ));
+        assert!(matches!(
+            short_step.validate(),
+            Err(ConfigError::LinkTestStepOutOfRange(50))
+        ));
+    }
 
     #[test]
     fn zero_session_timings_are_rejected() {

@@ -59,6 +59,27 @@ paths:
   client takes it whenever it arrives and re-bases on a different value. `ProtocolVersion::CURRENT`
   28 added it; the `control` fuzz target forces its tag in front of arbitrary bytes with the other
   fixed layouts.
+- `ProtocolVersion::CURRENT` 29 added the live session messages, all fixed big-endian layouts
+  except the list. Short and long bodies are rejected, and the `control` fuzz target forces each
+  tag in front of arbitrary bytes:
+  - `DisplayList(HostDisplays)` (tag 17, host to client, variable): a count byte (1 to
+    `HostDisplays::MAX_DISPLAYS`, 8), the active `DisplaySelection` byte, then per display u32
+    width and height (each `1..=16384`), a flags byte (bit 0: position present; other bits are
+    `UnknownDisplayFlags`, a position without its flag is `DisplayPositionWithoutFlag`) and i32
+    x and y in the compositor's logical layout. `DisplaySelection` is one byte: `0xFF` is `All`,
+    anything else is `One(index)` and must be below 8 (`DisplayIndexOutOfRange`); the list also
+    refuses an active index at or past its count.
+  - `SelectDisplay(DisplaySelection)` (tag 18, client to host, 2 bytes).
+  - `RequestResolution(Option<Resolution>)` (tag 19, client to host, 9 bytes): u32 width and
+    height, both zero meaning the host's own size, one zero axis being `HalfResolution`.
+  - `ResolutionRejected { requested }` (tag 24, host to client, 9 bytes).
+  - `LinkTestStep { step, kbps, duration_ms }` (tag 25, client to host, 9 bytes: u16, u32, u16)
+    and `LinkTestSent { step, datagrams }` (tag 26, host to client, 7 bytes: u16, u32), the link
+    test's step request and the host's count of what it sent for that step.
+- `StreamKind::Probe` (10) carries link test filler: a `PacketHeader` whose `frame` is the step
+  (`ProbePacket`, a step above `u16::MAX` is `ProbeStepOutOfRange`) and `sequence` counts the
+  step's datagrams from 0, followed by zero padding up to `max_datagram_len`. It is sealed like
+  every media kind, so the measured rate includes the AEAD cost.
 - FEC is `reed-solomon-simd` (pure Rust, Leopard codes). A frame's data fragments are split into
   balanced blocks of at most `data_shards` fragments (`FecScheme::blocks`), each block with its
   own parity shards (`parity_shards` scaled to the block size, at least one), so a large keyframe

@@ -124,6 +124,18 @@ pub enum ConfigError {
     },
     #[error("hotkey key {key:?} is bound to more than one action")]
     HotkeyKeyReused { key: HotkeyKey, field: &'static str },
+    #[error("escape hold indicator delay of {delay_ms} ms is not below the {hold_ms} ms hold")]
+    EscapeIndicatorNotBelowHold { delay_ms: u16, hold_ms: u16 },
+    #[error("link test step of {0} ms is outside 200..=10000 ms")]
+    LinkTestStepOutOfRange(u16),
+    #[error("link test start of {start_mbps} Mbps is outside 1..={max_mbps} Mbps")]
+    LinkTestStartOutOfRange { start_mbps: u32, max_mbps: u32 },
+    #[error("link test maximum of {0} Mbps is above 100000 Mbps")]
+    LinkTestMaxOutOfRange(u32),
+    #[error("link test loss threshold {0}% is outside 1..=50%")]
+    LinkTestLossOutOfRange(u8),
+    #[error("link test headroom {0}% is above 90%")]
+    LinkTestHeadroomOutOfRange(u8),
     #[error("reconnect timeout must be greater than zero")]
     ZeroReconnectTimeout,
     #[error("handshake timeout must be greater than zero")]
@@ -313,6 +325,14 @@ impl ConfigError {
             Self::ClipboardMaxBytesOutOfRange(_) => Some("input.clipboard_max_bytes"),
             Self::HotkeyChordShadowsRelease { .. } => Some("input.hotkey_chord"),
             Self::HotkeyKeyReused { field, .. } => Some(*field),
+            Self::EscapeIndicatorNotBelowHold { .. } => {
+                Some("input.escape_hold_indicator_delay_ms")
+            }
+            Self::LinkTestStepOutOfRange(_) => Some("network.link_test_step_ms"),
+            Self::LinkTestStartOutOfRange { .. } => Some("network.link_test_start_mbps"),
+            Self::LinkTestMaxOutOfRange(_) => Some("network.link_test_max_mbps"),
+            Self::LinkTestLossOutOfRange(_) => Some("network.link_test_loss_percent"),
+            Self::LinkTestHeadroomOutOfRange(_) => Some("network.link_test_headroom_percent"),
             Self::EmptyHostPeersFile => Some("peers.host_file"),
             Self::EmptyPinFile => Some("peers.pin_file"),
             Self::EmptyControlSocketPath => Some("peers.control_socket_path"),

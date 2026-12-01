@@ -24,10 +24,21 @@ pub enum SourceKind {
     Virtual,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InitialDisplay {
+    #[default]
+    First,
+    All,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct CaptureConfig {
     pub source: SourceKind,
+    pub multiple_displays: bool,
+    pub initial_display: InitialDisplay,
     pub cursor: CursorMode,
     pub prefer_dmabuf: bool,
     pub dmabuf_gpu_fence_wait: bool,
@@ -46,6 +57,8 @@ impl Default for CaptureConfig {
     fn default() -> Self {
         Self {
             source: SourceKind::default(),
+            multiple_displays: true,
+            initial_display: InitialDisplay::default(),
             cursor: CursorMode::default(),
             prefer_dmabuf: true,
             dmabuf_gpu_fence_wait: true,

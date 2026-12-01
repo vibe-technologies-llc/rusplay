@@ -175,6 +175,7 @@ const HOTKEY_KEYS: &[&str] = &[
 const CHROMA_SITINGS: &[&str] = &["left", "center"];
 const SOURCE_KINDS: &[&str] = &["monitor", "window", "any", "virtual"];
 const CURSOR_MODES: &[&str] = &["hidden", "embedded", "metadata"];
+const INITIAL_DISPLAYS: &[&str] = &["first", "all"];
 const SCALE_FILTERS: &[&str] = &[
     "bilinear",
     "hermite",
@@ -1332,6 +1333,57 @@ pub static FIELDS: &[Field] = &[
     )
     .unit("ms"),
     field(
+        Audience::Client,
+        Section::Network,
+        "Link test",
+        "network.link_test_step_ms",
+        "Step length",
+        Kind::Integer {
+            min: 200,
+            max: 10_000,
+        },
+    )
+    .unit("ms"),
+    field(
+        Audience::Client,
+        Section::Network,
+        "Link test",
+        "network.link_test_start_mbps",
+        "Starting rate",
+        POSITIVE_U32,
+    )
+    .unit("Mbps"),
+    field(
+        Audience::Shared,
+        Section::Network,
+        "Link test",
+        "network.link_test_max_mbps",
+        "Highest rate",
+        Kind::Integer {
+            min: 1,
+            max: 100_000,
+        },
+    )
+    .unit("Mbps"),
+    field(
+        Audience::Client,
+        Section::Network,
+        "Link test",
+        "network.link_test_loss_percent",
+        "Loss that ends a step",
+        Kind::Integer { min: 1, max: 50 },
+    )
+    .unit("%"),
+    field(
+        Audience::Client,
+        Section::Network,
+        "Link test",
+        "network.link_test_headroom_percent",
+        "Headroom below the result",
+        Kind::Integer { min: 0, max: 90 },
+    )
+    .unit("%"),
+    field(
         Audience::Shared,
         Section::Network,
         "Bitrate adaptation",
@@ -1568,6 +1620,14 @@ pub static FIELDS: &[Field] = &[
         Audience::Client,
         Section::Input,
         "Hotkeys",
+        "input.hotkey_next_display",
+        "Next display key",
+        Kind::Choice(HOTKEY_KEYS),
+    ),
+    field(
+        Audience::Client,
+        Section::Input,
+        "Hotkeys",
         "input.escape_hold_ms",
         "Hold Esc to leave",
         U16,
@@ -1579,6 +1639,15 @@ pub static FIELDS: &[Field] = &[
         "Hotkeys",
         "input.escape_tap_ms",
         "Tapped Esc length",
+        U16,
+    )
+    .unit("ms"),
+    field(
+        Audience::Client,
+        Section::Input,
+        "Hotkeys",
+        "input.escape_hold_indicator_delay_ms",
+        "Show the Esc countdown after",
         U16,
     )
     .unit("ms"),
@@ -1666,6 +1735,22 @@ pub static FIELDS: &[Field] = &[
         "capture.source",
         "Source",
         Kind::Choice(SOURCE_KINDS),
+    ),
+    field(
+        Audience::Host,
+        Section::Capture,
+        "Source",
+        "capture.multiple_displays",
+        "Offer several displays",
+        Kind::Flag,
+    ),
+    field(
+        Audience::Host,
+        Section::Capture,
+        "Source",
+        "capture.initial_display",
+        "Show at connect",
+        Kind::Choice(INITIAL_DISPLAYS),
     ),
     field(
         Audience::Host,

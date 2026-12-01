@@ -2,7 +2,9 @@
 
 use libfuzzer_sys::fuzz_target;
 use rusplay_fuzz::stamped;
-use rusplay_protocol::{ClientName, FecHeader, PacketHeader, StreamKind, VideoFrameHeader};
+use rusplay_protocol::{
+    ClientName, FecHeader, PacketHeader, ProbePacket, StreamKind, VideoFrameHeader,
+};
 
 fuzz_target!(|data: &[u8]| {
     let _ = PacketHeader::parse(data);
@@ -21,5 +23,10 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Ok((_, payload)) = PacketHeader::parse(&stamped(data, StreamKind::Video)) {
         let _ = VideoFrameHeader::parse(payload);
+    }
+    if let Ok((header, _)) = PacketHeader::parse(&stamped(data, StreamKind::Probe))
+        && let Ok(probe) = ProbePacket::from_header(&header)
+    {
+        assert_eq!(probe.header().sequence, header.sequence);
     }
 });

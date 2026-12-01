@@ -4,7 +4,7 @@ use crate::ProtocolError;
 pub struct ProtocolVersion(pub u16);
 
 impl ProtocolVersion {
-    pub const CURRENT: Self = Self(28);
+    pub const CURRENT: Self = Self(29);
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub enum StreamKind {
     Pairing = 7,
     Reconnect = 8,
     Microphone = 9,
+    Probe = 10,
 }
 
 impl TryFrom<u8> for StreamKind {
@@ -37,6 +38,7 @@ impl TryFrom<u8> for StreamKind {
             7 => Ok(Self::Pairing),
             8 => Ok(Self::Reconnect),
             9 => Ok(Self::Microphone),
+            10 => Ok(Self::Probe),
             unknown => Err(ProtocolError::UnknownStreamKind(unknown)),
         }
     }
@@ -188,6 +190,7 @@ mod tests {
             StreamKind::Pairing,
             StreamKind::Reconnect,
             StreamKind::Microphone,
+            StreamKind::Probe,
         ];
 
         for kind in kinds {

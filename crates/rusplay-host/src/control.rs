@@ -552,7 +552,13 @@ impl ControlStage {
                     | ControlMessage::BitrateCeiling { .. }
                     | ControlMessage::ClockPong { .. }
                     | ControlMessage::QualityReport(_)
-                    | ControlMessage::QualityUnavailable { .. },
+                    | ControlMessage::QualityUnavailable { .. }
+                    | ControlMessage::DisplayList(_)
+                    | ControlMessage::SelectDisplay(_)
+                    | ControlMessage::RequestResolution(_)
+                    | ControlMessage::ResolutionRejected { .. }
+                    | ControlMessage::LinkTestStep { .. }
+                    | ControlMessage::LinkTestSent { .. },
                 )
                 | ControlEvent::Acked { .. } => {}
             }

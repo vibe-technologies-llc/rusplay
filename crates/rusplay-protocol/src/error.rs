@@ -135,4 +135,16 @@ pub enum ProtocolError {
     ClipboardTextEmpty,
     #[error("clipboard text of {len} bytes exceeds what the wire format can number ({max})")]
     ClipboardTextTooLong { len: usize, max: usize },
+    #[error("display list of {count} displays is outside 1..={max}")]
+    DisplayCountOutOfRange { count: usize, max: usize },
+    #[error("display index {index} is outside the {max} displays")]
+    DisplayIndexOutOfRange { index: u8, max: usize },
+    #[error("display flags {0:#04x} carry unknown bits")]
+    UnknownDisplayFlags(u8),
+    #[error("display position ({x}, {y}) is set without its flag")]
+    DisplayPositionWithoutFlag { x: i32, y: i32 },
+    #[error("requested resolution {width}x{height} sets only one axis")]
+    HalfResolution { width: u32, height: u32 },
+    #[error("probe step {0} does not fit the 16-bit step counter")]
+    ProbeStepOutOfRange(u32),
 }

@@ -231,6 +231,10 @@ impl<'a> Reader<'a> {
     pub(crate) fn u32(&mut self) -> Result<u32, ProtocolError> {
         Ok(u32::from_be_bytes(self.take()?))
     }
+
+    pub(crate) fn i32(&mut self) -> Result<i32, ProtocolError> {
+        Ok(i32::from_be_bytes(self.take()?))
+    }
 }
 
 pub(crate) const fn primaries_extra_len(primaries: ColorPrimaries) -> usize {

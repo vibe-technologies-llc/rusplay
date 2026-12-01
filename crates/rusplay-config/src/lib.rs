@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::{
     audio::{AudioConfig, FlacConfig, MicrophoneConfig, OpusConfig, OpusFrameDuration},
-    capture::{CaptureConfig, CursorMode, SourceKind},
+    capture::{CaptureConfig, CursorMode, InitialDisplay, SourceKind},
     choice::{
         ChromaChoice, CodecChoice, DepthChoice, FrameRateChoice, PixelFormatChoice,
         StreamColorMode, UNDETECTED_FRAME_RATE, UNNEGOTIATED_CODEC, UNNEGOTIATED_PIXEL_FORMAT,

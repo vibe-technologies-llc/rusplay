@@ -149,7 +149,9 @@ pub struct InputConfig {
     pub hotkey_stats: HotkeyKey,
     pub hotkey_disconnect: HotkeyKey,
     pub hotkey_pointer_mode: HotkeyKey,
+    pub hotkey_next_display: HotkeyKey,
     pub escape_hold_ms: u16,
+    pub escape_hold_indicator_delay_ms: u16,
     pub escape_tap_ms: u16,
     pub fullscreen_hint_ms: u16,
     pub inhibit_shortcuts: bool,
@@ -182,7 +184,9 @@ impl Default for InputConfig {
             hotkey_stats: HotkeyKey::S,
             hotkey_disconnect: HotkeyKey::D,
             hotkey_pointer_mode: HotkeyKey::P,
+            hotkey_next_display: HotkeyKey::N,
             escape_hold_ms: 1000,
+            escape_hold_indicator_delay_ms: 250,
             escape_tap_ms: 50,
             fullscreen_hint_ms: 3000,
             inhibit_shortcuts: true,
@@ -221,6 +225,13 @@ impl InputConfig {
             ));
         }
 
+        if self.escape_hold_ms > 0 && self.escape_hold_indicator_delay_ms >= self.escape_hold_ms {
+            return Err(ConfigError::EscapeIndicatorNotBelowHold {
+                delay_ms: self.escape_hold_indicator_delay_ms,
+                hold_ms: self.escape_hold_ms,
+            });
+        }
+
         if self.hotkeys {
             self.validate_hotkeys()?;
         }
@@ -245,6 +256,7 @@ impl InputConfig {
             ("input.hotkey_stats", self.hotkey_stats),
             ("input.hotkey_disconnect", self.hotkey_disconnect),
             ("input.hotkey_pointer_mode", self.hotkey_pointer_mode),
+            ("input.hotkey_next_display", self.hotkey_next_display),
         ];
 
         for (position, (field, key)) in bound.iter().enumerate() {
@@ -260,6 +272,44 @@ impl InputConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_escape_indicator_must_appear_before_the_hold_completes() {
+        let late = InputConfig {
+            escape_hold_indicator_delay_ms: 1000,
+            ..InputConfig::default()
+        };
+        let hold_off = InputConfig {
+            escape_hold_ms: 0,
+            escape_hold_indicator_delay_ms: 1000,
+            ..InputConfig::default()
+        };
+
+        assert!(matches!(
+            late.validate(),
+            Err(ConfigError::EscapeIndicatorNotBelowHold {
+                delay_ms: 1000,
+                hold_ms: 1000
+            })
+        ));
+        assert!(hold_off.validate().is_ok());
+    }
+
+    #[test]
+    fn the_next_display_hotkey_cannot_share_a_key() {
+        let shared = InputConfig {
+            hotkey_next_display: HotkeyKey::D,
+            ..InputConfig::default()
+        };
+
+        assert!(matches!(
+            shared.validate(),
+            Err(ConfigError::HotkeyKeyReused {
+                key: HotkeyKey::D,
+                field: "input.hotkey_next_display"
+            })
+        ));
+    }
 
     #[test]
     fn gamepad_slot_count_must_be_in_range() {

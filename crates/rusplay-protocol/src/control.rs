@@ -1,8 +1,9 @@
-use rusplay_core::FormatSet;
+use rusplay_core::{FormatSet, Resolution};
 
 use crate::{
-    ClientDisplay, ClipboardChunk, PacketFlags, PacketHeader, ProtocolError, ProtocolVersion,
-    QualityReport, QualityUnavailableReason, StreamDescription, StreamKind, stream::Reader,
+    ClientDisplay, ClipboardChunk, DisplaySelection, HostDisplays, PacketFlags, PacketHeader,
+    ProtocolError, ProtocolVersion, QualityReport, QualityUnavailableReason, StreamDescription,
+    StreamKind, layout::check_resolution, stream::Reader,
 };
 
 const TAG_HELLO: u8 = 0;
@@ -22,10 +23,16 @@ const TAG_PLAYER_LEDS: u8 = 13;
 const TAG_TRIGGER_EFFECT: u8 = 14;
 const TAG_DISPLAY: u8 = 15;
 const TAG_BITRATE_CEILING: u8 = 16;
+const TAG_DISPLAY_LIST: u8 = 17;
+const TAG_SELECT_DISPLAY: u8 = 18;
+const TAG_REQUEST_RESOLUTION: u8 = 19;
 const TAG_CLIPBOARD: u8 = 20;
 const TAG_QUALITY_REQUEST: u8 = 21;
 const TAG_QUALITY_REPORT: u8 = 22;
 const TAG_QUALITY_UNAVAILABLE: u8 = 23;
+const TAG_RESOLUTION_REJECTED: u8 = 24;
+const TAG_LINK_TEST_STEP: u8 = 25;
+const TAG_LINK_TEST_SENT: u8 = 26;
 
 pub const TRIGGER_EFFECT_LEN: usize = 11;
 
@@ -96,15 +103,35 @@ pub enum ControlMessage {
     QualityUnavailable {
         reason: QualityUnavailableReason,
     },
+    DisplayList(HostDisplays),
+    SelectDisplay(DisplaySelection),
+    RequestResolution(Option<Resolution>),
+    ResolutionRejected {
+        requested: Resolution,
+    },
+    LinkTestStep {
+        step: u16,
+        kbps: u32,
+        duration_ms: u16,
+    },
+    LinkTestSent {
+        step: u16,
+        datagrams: u32,
+    },
+}
+
+const fn larger(a: usize, b: usize) -> usize {
+    if a > b { a } else { b }
 }
 
 impl ControlMessage {
-    pub const MAX_ENCODED_LEN: usize =
-        1 + if StreamDescription::MAX_ENCODED_LEN > ClipboardChunk::MAX_ENCODED_LEN {
-            StreamDescription::MAX_ENCODED_LEN
-        } else {
-            ClipboardChunk::MAX_ENCODED_LEN
-        };
+    pub const MAX_ENCODED_LEN: usize = 1 + larger(
+        larger(
+            StreamDescription::MAX_ENCODED_LEN,
+            ClipboardChunk::MAX_ENCODED_LEN,
+        ),
+        HostDisplays::MAX_ENCODED_LEN,
+    );
 
     pub const fn encoded_len(&self) -> usize {
         match self {
@@ -113,18 +140,25 @@ impl ControlMessage {
             | Self::BitrateCeiling { .. }
             | Self::AcknowledgeFrame { .. }
             | Self::Lightbar { .. } => 5,
-            Self::Hello { .. } | Self::ReportLoss { .. } => 7,
+            Self::Hello { .. } | Self::ReportLoss { .. } | Self::LinkTestSent { .. } => 7,
             Self::Goodbye | Self::Keepalive => 1,
-            Self::QualityRequest { .. } | Self::QualityUnavailable { .. } => 2,
+            Self::QualityRequest { .. }
+            | Self::QualityUnavailable { .. }
+            | Self::SelectDisplay(_) => 2,
             Self::QualityReport(_) => 1 + QualityReport::ENCODED_LEN,
             Self::Rumble { .. } => 10,
             Self::StreamFormat(description) => 1 + description.encoded_len(),
             Self::Display(display) => 1 + display.encoded_len(),
-            Self::ClockPing { .. } | Self::RequestRecovery { .. } => 9,
+            Self::ClockPing { .. }
+            | Self::RequestRecovery { .. }
+            | Self::RequestResolution(_)
+            | Self::ResolutionRejected { .. }
+            | Self::LinkTestStep { .. } => 9,
             Self::ClockPong { .. } => 17,
             Self::PlayerLeds { .. } => 3,
             Self::TriggerEffect { .. } => 3 + TRIGGER_EFFECT_LEN,
             Self::Clipboard(chunk) => 1 + chunk.encoded_len(),
+            Self::DisplayList(list) => 1 + list.encoded_len(),
         }
     }
 
@@ -219,6 +253,12 @@ impl ControlMessage {
             Self::QualityRequest { .. }
             | Self::QualityReport(_)
             | Self::QualityUnavailable { .. } => self.write_quality(out),
+            Self::DisplayList(_)
+            | Self::SelectDisplay(_)
+            | Self::RequestResolution(_)
+            | Self::ResolutionRejected { .. }
+            | Self::LinkTestStep { .. }
+            | Self::LinkTestSent { .. } => self.write_session(out)?,
         }
 
         Ok(len)
@@ -232,23 +272,11 @@ impl ControlMessage {
             });
         };
 
-        if tag == TAG_STREAM_FORMAT {
-            return read_whole(body, StreamDescription::read).map(Self::StreamFormat);
-        }
-
-        if let Some(decoded) = Self::decode_pad_feedback(tag, body) {
-            return decoded;
-        }
-
-        if tag == TAG_DISPLAY {
-            return read_whole(body, ClientDisplay::read).map(Self::Display);
-        }
-
-        if tag == TAG_CLIPBOARD {
-            return ClipboardChunk::read(body).map(Self::Clipboard);
-        }
-
-        if let Some(decoded) = Self::decode_quality(tag, body) {
+        if let Some(decoded) = Self::decode_variable(tag, body)
+            .or_else(|| Self::decode_pad_feedback(tag, body))
+            .or_else(|| Self::decode_quality(tag, body))
+            .or_else(|| Self::decode_session(tag, body))
+        {
             return decoded;
         }
 
@@ -343,6 +371,12 @@ fn write_word(out: &mut [u8], tag: u8, word: u32) {
     out[1..].copy_from_slice(&word.to_be_bytes());
 }
 
+fn write_size(out: &mut [u8], tag: u8, size: Resolution) {
+    out[0] = tag;
+    out[1..5].copy_from_slice(&size.width.to_be_bytes());
+    out[5..9].copy_from_slice(&size.height.to_be_bytes());
+}
+
 fn write_tagged(out: &mut [u8], tag: u8, write: impl FnOnce(&mut Vec<u8>)) {
     let mut body = Vec::with_capacity(out.len());
 
@@ -366,6 +400,116 @@ fn read_whole<'a, T>(
 }
 
 impl ControlMessage {
+    fn decode_variable(tag: u8, body: &[u8]) -> Option<Result<Self, ProtocolError>> {
+        match tag {
+            TAG_STREAM_FORMAT => {
+                Some(read_whole(body, StreamDescription::read).map(Self::StreamFormat))
+            }
+            TAG_DISPLAY => Some(read_whole(body, ClientDisplay::read).map(Self::Display)),
+            TAG_CLIPBOARD => Some(ClipboardChunk::read(body).map(Self::Clipboard)),
+            _ => None,
+        }
+    }
+
+    fn write_session(&self, out: &mut [u8]) -> Result<(), ProtocolError> {
+        match self {
+            Self::DisplayList(list) => {
+                let mut body = Vec::with_capacity(out.len());
+
+                body.push(TAG_DISPLAY_LIST);
+                list.write(&mut body)?;
+                out.copy_from_slice(&body);
+            }
+            Self::SelectDisplay(selection) => {
+                out.copy_from_slice(&[TAG_SELECT_DISPLAY, selection.code()?]);
+            }
+            Self::RequestResolution(resolution) => {
+                let size = resolution.unwrap_or(Resolution::new(0, 0));
+
+                write_size(out, TAG_REQUEST_RESOLUTION, size);
+            }
+            Self::ResolutionRejected { requested } => {
+                write_size(out, TAG_RESOLUTION_REJECTED, *requested);
+            }
+            Self::LinkTestStep {
+                step,
+                kbps,
+                duration_ms,
+            } => {
+                out[0] = TAG_LINK_TEST_STEP;
+                out[1..3].copy_from_slice(&step.to_be_bytes());
+                out[3..7].copy_from_slice(&kbps.to_be_bytes());
+                out[7..9].copy_from_slice(&duration_ms.to_be_bytes());
+            }
+            Self::LinkTestSent { step, datagrams } => {
+                out[0] = TAG_LINK_TEST_SENT;
+                out[1..3].copy_from_slice(&step.to_be_bytes());
+                out[3..7].copy_from_slice(&datagrams.to_be_bytes());
+            }
+            _ => {}
+        }
+
+        Ok(())
+    }
+
+    fn decode_session(tag: u8, body: &[u8]) -> Option<Result<Self, ProtocolError>> {
+        if tag == TAG_DISPLAY_LIST {
+            return Some(read_whole(body, HostDisplays::read).map(Self::DisplayList));
+        }
+
+        let expected = match tag {
+            TAG_SELECT_DISPLAY => 1,
+            TAG_REQUEST_RESOLUTION | TAG_RESOLUTION_REJECTED | TAG_LINK_TEST_STEP => 8,
+            TAG_LINK_TEST_SENT => 6,
+            _ => return None,
+        };
+
+        if body.len() < expected {
+            return Some(Err(ProtocolError::BufferTooShort {
+                needed: 1 + expected,
+                available: 1 + body.len(),
+            }));
+        }
+
+        if body.len() > expected {
+            return Some(Err(ProtocolError::TrailingBytes {
+                extra: body.len() - expected,
+            }));
+        }
+
+        let half = |at: usize| u16::from_be_bytes([body[at], body[at + 1]]);
+        let word =
+            |at: usize| u32::from_be_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
+
+        Some(match tag {
+            TAG_SELECT_DISPLAY => DisplaySelection::from_code(body[0]).map(Self::SelectDisplay),
+            TAG_REQUEST_RESOLUTION => match Resolution::new(word(0), word(4)) {
+                Resolution {
+                    width: 0,
+                    height: 0,
+                } => Ok(Self::RequestResolution(None)),
+                Resolution { width, height } if width == 0 || height == 0 => {
+                    Err(ProtocolError::HalfResolution { width, height })
+                }
+                size => check_resolution(size).map(|()| Self::RequestResolution(Some(size))),
+            },
+            TAG_RESOLUTION_REJECTED => {
+                let requested = Resolution::new(word(0), word(4));
+
+                check_resolution(requested).map(|()| Self::ResolutionRejected { requested })
+            }
+            TAG_LINK_TEST_STEP => Ok(Self::LinkTestStep {
+                step: half(0),
+                kbps: word(2),
+                duration_ms: half(6),
+            }),
+            _ => Ok(Self::LinkTestSent {
+                step: half(0),
+                datagrams: word(2),
+            }),
+        })
+    }
+
     fn write_quality(&self, out: &mut [u8]) {
         match self {
             Self::QualityRequest { enabled } => {
@@ -547,9 +691,9 @@ impl ControlPacket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{QualityDecibels, QualityPlanes};
+    use crate::{HostDisplay, QualityDecibels, QualityPlanes};
 
-    fn every_message() -> [ControlMessage; 20] {
+    fn every_message() -> [ControlMessage; 27] {
         [
             ControlMessage::Hello {
                 version: ProtocolVersion::CURRENT,
@@ -607,7 +751,100 @@ mod tests {
             ControlMessage::QualityUnavailable {
                 reason: QualityUnavailableReason::MeasurementFailed,
             },
+            ControlMessage::DisplayList(full_display_list()),
+            ControlMessage::SelectDisplay(DisplaySelection::One(3)),
+            ControlMessage::RequestResolution(Some(Resolution::new(2560, 1440))),
+            ControlMessage::RequestResolution(None),
+            ControlMessage::ResolutionRejected {
+                requested: Resolution::new(16_384, 2),
+            },
+            ControlMessage::LinkTestStep {
+                step: 4,
+                kbps: 640_000,
+                duration_ms: 1000,
+            },
+            ControlMessage::LinkTestSent {
+                step: 4,
+                datagrams: 55_000,
+            },
         ]
+    }
+
+    fn full_display_list() -> HostDisplays {
+        let displays: Vec<HostDisplay> = (0..8)
+            .map(|index| HostDisplay {
+                resolution: Resolution::new(1920, 1080),
+                position: Some((index * 1920, -index)),
+            })
+            .collect();
+
+        HostDisplays::new(&displays, DisplaySelection::All).unwrap()
+    }
+
+    #[test]
+    fn session_messages_have_fixed_big_endian_layouts() {
+        let mut buf = [0; ControlMessage::MAX_ENCODED_LEN];
+
+        let select = ControlMessage::SelectDisplay(DisplaySelection::All)
+            .encode(&mut buf)
+            .unwrap();
+
+        assert_eq!(&buf[..select], [18, 0xFF]);
+
+        let request = ControlMessage::RequestResolution(Some(Resolution::new(1920, 1080)))
+            .encode(&mut buf)
+            .unwrap();
+
+        assert_eq!(&buf[..request], [19, 0, 0, 7, 0x80, 0, 0, 4, 0x38]);
+
+        let step = ControlMessage::LinkTestStep {
+            step: 2,
+            kbps: 0x0102_0304,
+            duration_ms: 0x0506,
+        }
+        .encode(&mut buf)
+        .unwrap();
+
+        assert_eq!(&buf[..step], [25, 0, 2, 1, 2, 3, 4, 5, 6]);
+
+        let sent = ControlMessage::LinkTestSent {
+            step: 2,
+            datagrams: 9,
+        }
+        .encode(&mut buf)
+        .unwrap();
+
+        assert_eq!(&buf[..sent], [26, 0, 2, 0, 0, 0, 9]);
+    }
+
+    #[test]
+    fn malformed_session_messages_are_rejected() {
+        assert_eq!(
+            ControlMessage::decode(&[19, 0, 0, 0, 0, 0, 0, 0, 9]),
+            Err(ProtocolError::HalfResolution {
+                width: 0,
+                height: 9
+            })
+        );
+        assert!(matches!(
+            ControlMessage::decode(&[24, 0, 0, 0, 0, 0, 0, 0, 0]),
+            Err(ProtocolError::ResolutionOutOfRange { .. })
+        ));
+        assert_eq!(
+            ControlMessage::decode(&[18, 9]),
+            Err(ProtocolError::DisplayIndexOutOfRange { index: 9, max: 8 })
+        );
+        assert_eq!(
+            ControlMessage::decode(&[26, 0, 0, 0, 0, 0, 0, 0]),
+            Err(ProtocolError::TrailingBytes { extra: 1 })
+        );
+        assert!(ControlMessage::decode(&[25, 0]).is_err());
+        assert!(ControlMessage::decode(&[17, 0, 0xFF]).is_err());
+        assert!(
+            ControlMessage::SelectDisplay(DisplaySelection::One(8))
+                .encode(&mut [0; 2])
+                .is_err()
+        );
     }
 
     fn quality_report() -> QualityReport {

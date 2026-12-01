@@ -728,7 +728,13 @@ impl ReceiveStage {
                     | ControlMessage::AcknowledgeFrame { .. }
                     | ControlMessage::RequestRecovery { .. }
                     | ControlMessage::Display(_)
-                    | ControlMessage::QualityRequest { .. },
+                    | ControlMessage::QualityRequest { .. }
+                    | ControlMessage::DisplayList(_)
+                    | ControlMessage::SelectDisplay(_)
+                    | ControlMessage::RequestResolution(_)
+                    | ControlMessage::ResolutionRejected { .. }
+                    | ControlMessage::LinkTestStep { .. }
+                    | ControlMessage::LinkTestSent { .. },
                 ) => {}
             }
         }
