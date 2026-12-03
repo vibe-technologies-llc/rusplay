@@ -191,8 +191,10 @@ paths:
   says so. The next display hotkey (`ClientAction::NextDisplay`) cycles `DisplaySelection::next`
   through each display then `All`. The
   client hotkeys are not repeated in the header; the details panel lists them under Shortcuts. Losing window activation
-  (`observe_window_activation`) releases. `Quit` and `F11` are ignored while input is engaged,
-  because the keyboard also reaches gpui and `ctrl-q` and `F11` belong to the game then; the
+  (`observe_window_activation`) releases. `Quit`, `F11`, `Tab` and `Shift+Tab` (focus movement)
+  are ignored while input is engaged, because the keyboard also reaches gpui and those keys
+  belong to the game then, and engaging moves gpui focus to the stream view, so a text field of
+  the details panel focused before never receives the game's keys; the
   client hotkeys (`input.md`) are the way to act on the client from there.
 - Fullscreen: the header's `Fullscreen` button, `F11` while not engaged (root action
   `ToggleFullscreen`) and the fullscreen hotkey all call gpui's `Window::toggle_fullscreen`. The
@@ -241,13 +243,18 @@ paths:
   where the existing optional overlay remains.
 - Live stream settings: the top of the details panel's scroll area is a "Stream settings" block
   (`render_stream_controls` in `stream/details.rs`, above the readout sections, the place for
-  further live controls): Resolution as a segmented choice of Native (the host's own size) and
-  the `RESOLUTION_PRESETS` (3840×2160, 2560×1440, 1920×1080, 1280×720), a text field for a custom
+  further live controls). It starts collapsed (`Disclosure`, per stream view): a one-line
+  heading with a chevron, the title and a muted summary of the request (`resolution_summary` and
+  the preferred bitrate, `Native · 80 Mbit/s`); a click on the heading opens it, and closing it
+  moves focus back to the stream view so a hidden field keeps no keys. Open, it shows the Display
+  segments when the host has several displays, then Resolution as one full-width row of equal
+  segments, Native (the host's own size) and the `RESOLUTION_PRESETS` (3840×2160, 2560×1440,
+  1920×1080, 1280×720) labelled by height (`preset_label`, `2160p`), a text field for a custom
   size applied on Enter (`stream/live.rs` `parse_resolution`, `WIDTHxHEIGHT` with `x`, `X` or
   `×`; empty means Native), then Preferred bitrate, a text field applied on Enter and parsed by
   `units::parse_bitrate_kbps` (written back with `bitrate_input_text`), and under it a `Host
-  limit` line that reads `waiting` until the host's ceiling arrives, so the block never changes
-  height. They call `ClientStream::request_resolution` and `set_preferred_bitrate` (`client.md`);
+  limit` line that reads `waiting` until the host's ceiling arrives, so the open block never
+  changes height. They call `ClientStream::request_resolution` and `set_preferred_bitrate` (`client.md`);
   a value set while still connecting is applied when the stream arrives. A bad entry marks the
   field invalid and raises a notice; a host `ResolutionRejected` raises a failure notice naming
   the size and puts the choice back to what the client asked for before.

@@ -29,8 +29,9 @@ use rusplay_config::{
 };
 use rusplay_core::{FrameRate, Resolution};
 
-use self::live::{
-    ResolutionChoice, Running, live_changes, parse_resolution, resolution_input_text,
+use self::{
+    details::Disclosure,
+    live::{ResolutionChoice, Running, live_changes, parse_resolution, resolution_input_text},
 };
 use crate::{
     clipboard::{self, FocusSlot},
@@ -171,6 +172,7 @@ pub struct StreamView {
     clipboard_slot: FocusSlot,
     clipboard: Option<FocusClipboardHandle>,
     show_stats: bool,
+    controls: Disclosure,
     stats_overlay: bool,
     preferred_bitrate_kbps: u32,
     requested_resolution: Option<Resolution>,
@@ -268,6 +270,7 @@ impl StreamView {
             clipboard_slot,
             clipboard: None,
             show_stats: true,
+            controls: Disclosure::Collapsed,
             stats_overlay,
             preferred_bitrate_kbps,
             requested_resolution,
@@ -479,6 +482,14 @@ impl StreamView {
     fn toggle_quality(&mut self, cx: &mut Context<Self>) {
         if let Some(stream) = &self.live.borrow().stream {
             stream.set_quality_metrics(!stream.quality_metrics());
+        }
+        cx.notify();
+    }
+
+    fn toggle_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.controls = self.controls.toggled();
+        if self.controls == Disclosure::Collapsed {
+            window.focus(&self.focus_handle, cx);
         }
         cx.notify();
     }
@@ -734,6 +745,9 @@ impl StreamView {
 
         if engaged != self.engaged {
             self.engaged = engaged;
+            if engaged {
+                window.focus(&self.focus_handle, cx);
+            }
             cx.notify();
         }
 

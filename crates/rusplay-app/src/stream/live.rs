@@ -3,6 +3,7 @@ use rusplay_config::Config;
 use rusplay_core::Resolution;
 use thiserror::Error;
 
+pub const NATIVE_LABEL: &str = "Native";
 const RESOLUTION_SEPARATORS: [char; 3] = ['x', 'X', '×'];
 
 pub const RESOLUTION_PRESETS: [Resolution; 4] = [
@@ -44,6 +45,18 @@ pub fn parse_resolution(text: &str) -> Result<Resolution, ResolutionTextError> {
 
 pub fn resolution_input_text(resolution: Resolution) -> String {
     format!("{}×{}", resolution.width, resolution.height)
+}
+
+pub fn preset_label(preset: Resolution) -> String {
+    format!("{}p", preset.height)
+}
+
+pub fn resolution_summary(requested: Option<Resolution>) -> String {
+    match ResolutionChoice::of(requested) {
+        ResolutionChoice::Native => NATIVE_LABEL.to_owned(),
+        ResolutionChoice::Preset(preset) => preset_label(preset),
+        ResolutionChoice::Custom(resolution) => resolution_input_text(resolution),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,5 +293,18 @@ mod tests {
             Some(Resolution::new(3440, 1440))
         );
         assert_eq!(ResolutionChoice::of(Some(UHD)).custom(), None);
+    }
+
+    #[test]
+    fn presets_read_as_their_height_and_a_custom_size_in_full() {
+        let labels: Vec<String> = RESOLUTION_PRESETS.into_iter().map(preset_label).collect();
+
+        assert_eq!(labels, ["2160p", "1440p", "1080p", "720p"]);
+        assert_eq!(resolution_summary(None), "Native");
+        assert_eq!(resolution_summary(Some(UHD)), "2160p");
+        assert_eq!(
+            resolution_summary(Some(Resolution::new(3440, 1440))),
+            "3440×1440"
+        );
     }
 }

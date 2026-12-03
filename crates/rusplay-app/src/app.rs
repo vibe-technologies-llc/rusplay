@@ -641,8 +641,16 @@ impl Render for RusplayApp {
         let body = div()
             .id("root")
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                if !this.input_engaged(cx) {
+                    window.focus_next(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| {
+                if !this.input_engaged(cx) {
+                    window.focus_prev(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
                 if !this.input_engaged(cx) {
                     window.toggle_fullscreen();

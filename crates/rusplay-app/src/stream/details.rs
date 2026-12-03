@@ -1,21 +1,42 @@
-use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Div, FontWeight, IntoElement, SharedString, Stateful, div, prelude::*, px,
+};
 use rusplay_client::{ClientStats, ClientStream};
 
 use super::{
     StreamView,
-    live::{RESOLUTION_PRESETS, ResolutionChoice, resolution_input_text},
+    live::{NATIVE_LABEL, RESOLUTION_PRESETS, ResolutionChoice, preset_label, resolution_summary},
     readout::{Figure, Reading, Row, Section, SectionKind, Sources, host_limit_text},
 };
 use crate::{
     theme,
+    units::bitrate_input_text,
     widgets::controls::{ButtonStyle, button, segment, segmented},
 };
 
-const PANEL_WIDTH: f32 = 300.0;
+const PANEL_WIDTH: f32 = 320.0;
+const HEADING_HEIGHT: f32 = 28.0;
+const CHEVRON_WIDTH: f32 = 10.0;
+const CHEVRON_OPEN: &str = "\u{25be}";
+const CHEVRON_CLOSED: &str = "\u{25b8}";
 const CONTROLS_TITLE: &str = "Stream settings";
-const NATIVE_LABEL: &str = "Native";
 const WAITING: &str = "waiting";
 const NO_FIGURE: &str = "\u{2014}";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Disclosure {
+    Collapsed,
+    Expanded,
+}
+
+impl Disclosure {
+    pub(super) const fn toggled(self) -> Self {
+        match self {
+            Self::Collapsed => Self::Expanded,
+            Self::Expanded => Self::Collapsed,
+        }
+    }
+}
 
 impl StreamView {
     pub(super) fn render_details(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -106,90 +127,157 @@ impl StreamView {
         stats: Option<&ClientStats>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let choice = ResolutionChoice::of(self.requested_resolution);
-        let options = std::iter::once((None, NATIVE_LABEL.to_owned())).chain(
-            RESOLUTION_PRESETS
-                .into_iter()
-                .map(|preset| (Some(preset), resolution_input_text(preset))),
-        );
-
-        let segments = options.enumerate().map(|(position, (resolution, label))| {
-            segment(
-                ("stream-resolution", position),
-                label,
-                choice == ResolutionChoice::of(resolution),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.choose_resolution(resolution, cx)))
-        });
-        let host_limit = stats.and_then(|stats| stats.host_limit_kbps);
-        let displays = super::display_segments(self.displays);
-        let display_row =
-            (!displays.is_empty()).then(|| {
-                let buttons = displays.into_iter().enumerate().map(
-                    |(position, (selection, label, selected))| {
-                        segment(("details-display", position), label, selected).on_click(
-                            cx.listener(move |this, _, _, _| this.select_display(selection)),
-                        )
-                    },
-                );
-
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(control_label("Display"))
-                    .child(segmented(buttons))
-            });
+        let heading = self.render_controls_heading(cx);
+        let body =
+            (self.controls == Disclosure::Expanded).then(|| self.render_controls_body(stats, cx));
 
         div()
             .flex()
             .flex_col()
+            .pt_3()
+            .pb_1()
+            .border_b_1()
+            .border_color(theme::rule())
+            .child(heading)
+            .children(body)
+    }
+
+    fn render_controls_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let open = self.controls == Disclosure::Expanded;
+        let summary = format!(
+            "{} \u{00b7} {}",
+            resolution_summary(self.requested_resolution),
+            bitrate_input_text(self.preferred_bitrate_kbps)
+        );
+
+        div()
+            .id("stream-controls-toggle")
+            .flex()
+            .items_center()
             .gap_2()
-            .pt_4()
+            .h(px(HEADING_HEIGHT))
+            .px_1()
+            .when(open, Styled::mb_2)
+            .rounded(theme::radius_control())
+            .cursor_pointer()
+            .hover(|style| style.bg(theme::raised()))
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_controls(window, cx)))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(24.0))
+                    .flex_none()
+                    .w(px(CHEVRON_WIDTH))
+                    .text_xs()
+                    .text_color(theme::text_faint())
+                    .child(if open { CHEVRON_OPEN } else { CHEVRON_CLOSED }),
+            )
+            .child(
+                div()
+                    .flex_none()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::text())
                     .child(CONTROLS_TITLE),
             )
-            .children(display_row)
-            .child(control_label("Resolution"))
-            .child(segmented(segments))
-            .child(self.resolution_field.clone())
-            .child(control_label("Preferred bitrate"))
-            .child(self.bitrate_field.clone())
             .child(
                 div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
-                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_right()
                     .text_xs()
-                    .child(div().text_color(theme::text_muted()).child("Host limit"))
+                    .font_features(theme::tabular())
+                    .text_color(theme::text_muted())
+                    .when(!open, |this| this.child(summary)),
+            )
+    }
+
+    fn render_controls_body(
+        &self,
+        stats: Option<&ClientStats>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let choice = ResolutionChoice::of(self.requested_resolution);
+        let options = std::iter::once((None, NATIVE_LABEL.to_owned())).chain(
+            RESOLUTION_PRESETS
+                .into_iter()
+                .map(|preset| (Some(preset), preset_label(preset))),
+        );
+
+        let segments = options.enumerate().map(|(position, (resolution, label))| {
+            filled(segment(
+                ("stream-resolution", position),
+                label,
+                choice == ResolutionChoice::of(resolution),
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| this.choose_resolution(resolution, cx)))
+        });
+        let host_limit = stats.and_then(|stats| stats.host_limit_kbps);
+        let displays = super::display_segments(self.displays);
+        let display_group =
+            (!displays.is_empty()).then(|| {
+                let buttons = displays.into_iter().enumerate().map(
+                    |(position, (selection, label, selected))| {
+                        filled(segment(("details-display", position), label, selected)).on_click(
+                            cx.listener(move |this, _, _, _| this.select_display(selection)),
+                        )
+                    },
+                );
+
+                control_group("Display").child(segmented(buttons).w_full().flex_nowrap())
+            });
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .pb_4()
+            .children(display_group)
+            .child(
+                control_group("Resolution")
+                    .child(segmented(segments).w_full().flex_nowrap())
+                    .child(self.resolution_field.clone()),
+            )
+            .child(
+                control_group("Preferred bitrate")
+                    .child(self.bitrate_field.clone())
                     .child(
                         div()
-                            .font_features(theme::tabular())
-                            .text_color(if host_limit.is_some() {
-                                theme::text()
-                            } else {
-                                theme::text_faint()
-                            })
-                            .child(host_limit.map_or_else(|| WAITING.to_owned(), host_limit_text)),
+                            .flex()
+                            .items_baseline()
+                            .justify_between()
+                            .gap_3()
+                            .pt_0p5()
+                            .text_xs()
+                            .child(div().text_color(theme::text_muted()).child("Host limit"))
+                            .child(
+                                div()
+                                    .font_features(theme::tabular())
+                                    .text_color(if host_limit.is_some() {
+                                        theme::text()
+                                    } else {
+                                        theme::text_faint()
+                                    })
+                                    .child(
+                                        host_limit
+                                            .map_or_else(|| WAITING.to_owned(), host_limit_text),
+                                    ),
+                            ),
                     ),
             )
     }
 }
 
-fn control_label(label: impl Into<SharedString>) -> impl IntoElement {
-    div()
-        .pt_1()
-        .text_xs()
-        .text_color(theme::text_muted())
-        .child(label.into())
+fn filled(segment: Stateful<Div>) -> Stateful<Div> {
+    segment.flex_1().min_w_0().px_1().justify_center()
+}
+
+fn control_group(label: impl Into<SharedString>) -> Div {
+    div().flex().flex_col().gap_1p5().child(
+        div()
+            .text_xs()
+            .text_color(theme::text_muted())
+            .child(label.into()),
+    )
 }
 
 fn render_figure(position: usize, figure: Figure) -> impl IntoElement {
