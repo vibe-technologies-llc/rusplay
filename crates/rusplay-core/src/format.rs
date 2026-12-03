@@ -49,6 +49,10 @@ impl CodecFormat {
         };
         let depth = depth_index(self.format.depth);
         let chroma = chroma_index(self.format.chroma);
+        let automatic = match preference.depth {
+            DepthPreference::Pinned(_) => None,
+            DepthPreference::Auto(automatic) => Some(automatic.span_for(self.codec)),
+        };
 
         PreferenceRank {
             pinned_codec: preference
@@ -59,10 +63,7 @@ impl CodecFormat {
                 DepthPreference::Pinned(pinned) => AxisRank::of(depth, depth_index(pinned)),
                 DepthPreference::Auto(_) => AxisRank::Same,
             },
-            auto_depth: match preference.depth {
-                DepthPreference::Pinned(_) => AxisRank::Same,
-                DepthPreference::Auto(target) => AxisRank::of(depth, depth_index(target)),
-            },
+            auto_depth: automatic.map_or(AxisRank::Same, |span| span.rank(depth)),
             auto_chroma: if preference.chroma.is_some() {
                 0
             } else {
@@ -73,6 +74,8 @@ impl CodecFormat {
             } else {
                 codec_rank(self.codec, CODEC_FALLBACK_ORDER[0])
             },
+            auto_precision: automatic
+                .map_or(AxisRank::Same, |span| AxisRank::of(depth, span.deepest)),
         }
     }
 }
@@ -80,7 +83,66 @@ impl CodecFormat {
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum DepthPreference {
     Pinned(BitDepth),
-    Auto(BitDepth),
+    Auto(AutoDepth),
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct AutoDepth {
+    pub source: BitDepth,
+    pub deeper: BitDepth,
+}
+
+impl AutoDepth {
+    pub const fn of_source(source: BitDepth) -> Self {
+        Self {
+            source,
+            deeper: source,
+        }
+    }
+
+    pub const fn deepened(source: BitDepth, deeper: BitDepth) -> Self {
+        Self {
+            source,
+            deeper: if deeper.bits() > source.bits() {
+                deeper
+            } else {
+                source
+            },
+        }
+    }
+
+    const fn span_for(self, codec: Codec) -> DepthSpan {
+        DepthSpan {
+            shallowest: depth_index(self.source),
+            deepest: depth_index(if deepens_cheaply(codec) {
+                self.deeper
+            } else {
+                self.source
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DepthSpan {
+    shallowest: usize,
+    deepest: usize,
+}
+
+impl DepthSpan {
+    fn rank(self, depth: usize) -> AxisRank {
+        if depth < self.shallowest {
+            AxisRank::Below(self.shallowest - depth)
+        } else if depth > self.deepest {
+            AxisRank::Above(depth - self.deepest)
+        } else {
+            AxisRank::Same
+        }
+    }
+}
+
+const fn deepens_cheaply(codec: Codec) -> bool {
+    matches!(codec, Codec::Hevc | Codec::Av1)
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -162,6 +224,7 @@ struct PreferenceRank {
     auto_depth: AxisRank,
     auto_chroma: usize,
     auto_codec: usize,
+    auto_precision: AxisRank,
 }
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
@@ -286,10 +349,14 @@ mod tests {
     const AUTO_EIGHT: FormatPreference = FormatPreference {
         codec: None,
         chroma: None,
-        depth: DepthPreference::Auto(BitDepth::Eight),
+        depth: DepthPreference::Auto(AutoDepth::of_source(BitDepth::Eight)),
     };
     const AUTO_TEN: FormatPreference = FormatPreference {
-        depth: DepthPreference::Auto(BitDepth::Ten),
+        depth: DepthPreference::Auto(AutoDepth::of_source(BitDepth::Ten)),
+        ..AUTO_EIGHT
+    };
+    const AUTO_EIGHT_DEEPENED: FormatPreference = FormatPreference {
+        depth: DepthPreference::Auto(AutoDepth::deepened(BitDepth::Eight, BitDepth::Ten)),
         ..AUTO_EIGHT
     };
 
@@ -339,8 +406,44 @@ mod tests {
     }
 
     #[test]
+    fn a_deepened_eight_bit_source_takes_ten_bits_after_chroma_and_codec() {
+        let radeonsi = set(&[H264_420_8, HEVC_420_8, HEVC_420_10, AV1_420_8, AV1_420_10]);
+        let wide_but_shallow = set(&[HEVC_444_8, AV1_420_10]);
+        let better_codec_but_shallow = set(&[AV1_420_8, HEVC_420_10]);
+        let h264_only = set(&[H264_420_8, H264_420_10]);
+        let deep_only = set(&[HEVC_420_10, HEVC_420_12]);
+
+        assert_eq!(radeonsi.best_for(AUTO_EIGHT_DEEPENED), Some(AV1_420_10));
+        assert_eq!(
+            wide_but_shallow.best_for(AUTO_EIGHT_DEEPENED),
+            Some(HEVC_444_8)
+        );
+        assert_eq!(
+            better_codec_but_shallow.best_for(AUTO_EIGHT_DEEPENED),
+            Some(AV1_420_8)
+        );
+        assert_eq!(h264_only.best_for(AUTO_EIGHT_DEEPENED), Some(H264_420_8));
+        assert_eq!(deep_only.best_for(AUTO_EIGHT_DEEPENED), Some(HEVC_420_10));
+        assert_eq!(radeonsi.best_for(AUTO_EIGHT), Some(AV1_420_8));
+    }
+
+    #[test]
+    fn deepening_never_lowers_the_source_depth() {
+        let deepened = AutoDepth::deepened(BitDepth::Ten, BitDepth::Eight);
+
+        assert_eq!(deepened, AutoDepth::of_source(BitDepth::Ten));
+        assert_eq!(
+            set(&[HEVC_420_8, HEVC_420_10]).best_for(FormatPreference {
+                depth: DepthPreference::Auto(deepened),
+                ..AUTO_EIGHT
+            }),
+            Some(HEVC_420_10)
+        );
+    }
+
+    #[test]
     fn an_auto_preference_orders_every_format_strictly() {
-        for preference in [AUTO_EIGHT, AUTO_TEN] {
+        for preference in [AUTO_EIGHT, AUTO_TEN, AUTO_EIGHT_DEEPENED] {
             let mut ranks: Vec<_> = CodecFormat::all()
                 .map(|candidate| candidate.rank(preference))
                 .collect();
@@ -432,6 +535,10 @@ mod tests {
     const HEVC_422_8: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv422, BitDepth::Eight);
     const HEVC_420_8: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv420, BitDepth::Eight);
     const HEVC_420_10: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv420, BitDepth::Ten);
+    const HEVC_420_12: CodecFormat =
+        format(Codec::Hevc, ChromaSubsampling::Yuv420, BitDepth::Twelve);
+    const HEVC_444_8: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv444, BitDepth::Eight);
+    const H264_420_10: CodecFormat = format(Codec::H264, ChromaSubsampling::Yuv420, BitDepth::Ten);
     const HEVC_444_10: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv444, BitDepth::Ten);
     const AV1_420_8: CodecFormat = format(Codec::Av1, ChromaSubsampling::Yuv420, BitDepth::Eight);
     const AV1_420_10: CodecFormat = format(Codec::Av1, ChromaSubsampling::Yuv420, BitDepth::Ten);

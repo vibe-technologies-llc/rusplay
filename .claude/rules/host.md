@@ -584,10 +584,13 @@ paths:
   - Measured at 3840x2160 on an RX 9070 XT (radeonsi, VCN 5) from a DMA-BUF `XR24` capture,
     `GpuPipeline::encode` from import to encoded frame, median of 240 frames with both paths run
     round robin (`cargo nextest run --release -p rusplay-host --all-features --lib --run-ignored only
-    --no-capture handoff_frame_times`): 8-bit AV1 and HEVC take 5.4 ms handed off against 9.6 ms read back,
-    10-bit (`P010`) 10.6 ms against 25 to 27 ms, where the readback also pays the CPU shift into
-    `P010`. GPU clocks swing a whole run by up to 2x (one run gave 8-bit AV1 10.9 against 17.1 ms),
-    so only paths timed in the same run compare.
+    --no-capture handoff_frame_times`): 8-bit AV1 and HEVC take 5.4 to 5.5 ms handed off against
+    7.6 to 8.0 ms read back, 10-bit (`P010`) 5.3 to 5.4 ms against 9.6 ms, where the readback also
+    pays the CPU shift into `P010`. `handoff_depth_frame_times` runs the 8-bit and the 10-bit
+    hand-off of the same 8-bit capture round robin: AV1 5.49 against 5.44 ms, HEVC 5.35 against
+    5.28 ms, so a deeper stream costs the hand-off nothing (`auto.md`). GPU clocks swing a whole
+    run by up to 2x (one run gave 8-bit AV1 10.9 against 17.1 ms, and an older one 10-bit at
+    10.6 ms), so only paths timed in the same run compare.
   - The encoder is opened on the first frame and reopened when the stream resolution changes
     (a capture resize with `video.resolution` unset); the new encoder starts with a keyframe and
     keeps the last bitrate hint.

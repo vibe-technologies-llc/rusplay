@@ -231,28 +231,35 @@ impl Scene {
         }
     }
 
-    fn frame(&self, index: usize) -> Frame {
+    fn frame(&self, index: usize, depth: BitDepth) -> Frame {
         let (width, height) = self.size();
-        let sample = |value: u64| u8::try_from(value).unwrap_or(u8::MAX);
+        let widening = depth.bits() - 8;
+        let bytes = bytes_per_sample(depth);
 
-        let luma =
-            (0..height).flat_map(|y| (0..width).map(move |x| sample(self.luma_at(x, y, index))));
+        let sample = move |value: u64| {
+            let value = u16::try_from(value.min(255) << widening).unwrap_or(u16::MAX);
+            value.to_le_bytes().into_iter().take(bytes)
+        };
+
+        let luma = (0..height)
+            .flat_map(|y| (0..width).flat_map(move |x| sample(self.luma_at(x, y, index))));
         let chroma = [(&self.cb, 96), (&self.cr, 104)]
             .into_iter()
             .flat_map(|(canvas, tint)| {
                 (0..height / 2).flat_map(move |y| {
-                    (0..width / 2).map(move |x| sample(self.chroma_at(canvas, tint, x, y, index)))
+                    (0..width / 2)
+                        .flat_map(move |x| sample(self.chroma_at(canvas, tint, x, y, index)))
                 })
             });
 
         Frame {
             resolution: self.resolution,
-            format: fourcc_for(yuv420(BitDepth::Eight)),
+            format: fourcc_for(yuv420(depth)),
             timestamp: timestamp(index as u64),
             color: ColorSpace::default(),
             buffer: FrameBuffer::Shm {
                 data: luma.chain(chroma).collect(),
-                stride: self.resolution.width,
+                stride: self.resolution.width * u32::try_from(bytes).unwrap(),
             },
         }
     }
@@ -264,9 +271,9 @@ struct Source {
     picture: SamplePicture,
 }
 
-fn source(display: &Rc<Display>, scene: &Scene, index: usize) -> Source {
-    let format = yuv420(BitDepth::Eight);
-    let planar = scene.frame(index);
+fn source(display: &Rc<Display>, scene: &Scene, index: usize, depth: BitDepth) -> Source {
+    let format = yuv420(depth);
+    let planar = scene.frame(index, depth);
 
     let view = YuvFrame::from_frame(&planar, crate::Backend::Vaapi, format).unwrap();
     let surface_format = surface_format(format);
@@ -311,15 +318,24 @@ fn source(display: &Rc<Display>, scene: &Scene, index: usize) -> Source {
 
 struct Variant {
     name: String,
+    depth: BitDepth,
     params: Vec<(&'static str, String)>,
 }
 
 impl Variant {
+    fn eight_bit(name: String, params: Vec<(&'static str, String)>) -> Self {
+        Self {
+            name,
+            depth: BitDepth::Eight,
+            params,
+        }
+    }
+
     fn config(&self, codec: Codec, resolution: Resolution, bitrate_kbps: u32) -> VideoConfig {
         let config = VideoConfig {
             bitrate_kbps,
             frame_rate: FrameRateChoice::Fixed(FrameRate::integer(FRAME_RATE)),
-            ..video(codec, yuv420(BitDepth::Eight), resolution)
+            ..video(codec, yuv420(self.depth), resolution)
         };
 
         with_vaapi(config, |vaapi| {
@@ -392,6 +408,26 @@ impl Shuffler {
     }
 }
 
+fn widened(picture: SamplePicture, depth: BitDepth) -> SamplePicture {
+    let format = picture.format();
+    let shift = depth.bits() - format.depth.bits();
+
+    if shift == 0 {
+        return picture;
+    }
+
+    let planes = picture.planes().each_ref().map(|plane| {
+        let samples = plane
+            .samples()
+            .iter()
+            .map(|&value| value << shift)
+            .collect();
+        SamplePlane::new(plane.width(), plane.height(), samples).unwrap()
+    });
+
+    SamplePicture::new(PixelFormat { depth, ..format }, planes).unwrap()
+}
+
 fn score_all(
     source: &SamplePicture,
     history: [&SamplePlane; 2],
@@ -414,6 +450,55 @@ fn score_all(
     })
 }
 
+struct DepthSources {
+    scored_depth: BitDepth,
+    loops: Vec<(BitDepth, Vec<Source>)>,
+    references: Vec<SamplePicture>,
+}
+
+impl DepthSources {
+    fn new(display: &Rc<Display>, scene: &Scene, variants: &[Variant]) -> Self {
+        let scored_depth = variants
+            .iter()
+            .map(|variant| variant.depth)
+            .max_by_key(|depth| depth.bits())
+            .unwrap();
+        let loops: Vec<(BitDepth, Vec<Source>)> =
+            [BitDepth::Eight, BitDepth::Ten, BitDepth::Twelve]
+                .into_iter()
+                .filter(|&depth| variants.iter().any(|variant| variant.depth == depth))
+                .map(|depth| {
+                    let frames = (0..LOOP_FRAMES)
+                        .map(|index| source(display, scene, index, depth))
+                        .collect();
+                    (depth, frames)
+                })
+                .collect();
+
+        let references = loops[0]
+            .1
+            .iter()
+            .map(|source| widened(source.picture.clone(), scored_depth))
+            .collect();
+
+        Self {
+            scored_depth,
+            loops,
+            references,
+        }
+    }
+
+    fn at(&self, depth: BitDepth, position: usize) -> &Source {
+        let (_, frames) = self
+            .loops
+            .iter()
+            .find(|(candidate, _)| *candidate == depth)
+            .unwrap();
+
+        &frames[position]
+    }
+}
+
 fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[Variant]) {
     if !device_present() {
         return;
@@ -429,14 +514,13 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
     let display = Display::open(&VaapiConfig::default().device).unwrap();
     let scene = Scene::new(resolution);
 
-    let sources: Vec<Source> = (0..LOOP_FRAMES)
-        .map(|index| source(&display, &scene, index))
-        .collect();
+    let sources = DepthSources::new(&display, &scene, variants);
+
     let mut tallies: Vec<Tally> = variants.iter().map(|_| Tally::default()).collect();
     let mut shuffler = Shuffler(0x2545_f491_4f6c_dd1d);
 
     for index in 0..WARMUP_FRAMES + MEASURED_FRAMES {
-        let current = &sources[index % LOOP_FRAMES];
+        let position = index % LOOP_FRAMES;
         let measured = index >= WARMUP_FRAMES;
         let sampled = measured && index % SAMPLE_INTERVAL == 0;
         let order = shuffler.order(variants.len());
@@ -449,6 +533,7 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
                 assert!(encoder.capture_reconstruction());
             }
 
+            let current = sources.at(variants[variant].depth, position);
             let started = Instant::now();
             let packet = encoder.encode(&current.frame).unwrap().unwrap();
             let elapsed = started.elapsed();
@@ -459,19 +544,18 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
             tallies[variant].bytes += packet.data.len();
             tallies[variant].frames += 1;
             if sampled {
-                reconstructions.push(encoder.take_reconstruction().unwrap().unwrap());
+                let reconstruction = encoder.take_reconstruction().unwrap().unwrap();
+
+                reconstructions.push(widened(reconstruction, sources.scored_depth));
             } else {
                 tallies[variant].times.push(elapsed);
             }
         }
 
         if sampled {
-            let history = [1, 2].map(|back| {
-                sources[(index + LOOP_FRAMES - back) % LOOP_FRAMES]
-                    .picture
-                    .luma()
-            });
-            let scores = score_all(&current.picture, history, &reconstructions);
+            let history = [1, 2]
+                .map(|back| sources.references[(index + LOOP_FRAMES - back) % LOOP_FRAMES].luma());
+            let scores = score_all(&sources.references[position], history, &reconstructions);
             for (&variant, score) in order.iter().zip(scores) {
                 tallies[variant].scores.push(score);
             }
@@ -520,18 +604,18 @@ fn quality_mode_variants() -> Vec<Variant> {
     for preset in ["speed", "balanced", "quality", "high-quality"] {
         for vbaq in [false, true] {
             for pre_encode in [false, true] {
-                variants.push(Variant {
-                    name: format!(
+                variants.push(Variant::eight_bit(
+                    format!(
                         "{preset} vbaq {} pre-encode {}",
                         switch(vbaq),
                         switch(pre_encode)
                     ),
-                    params: vec![
+                    vec![
                         ("preset", preset.to_owned()),
                         ("vbaq", switch(vbaq).to_owned()),
                         ("pre-encode", switch(pre_encode).to_owned()),
                     ],
-                });
+                ));
             }
         }
     }
@@ -553,12 +637,14 @@ fn refresh_variants(codec: Codec, resolution: Resolution) -> Vec<Variant> {
     let rows_per_frame = rows.div_ceil(FRAME_RATE);
 
     let former_sweep = rows.div_ceil(rows_per_frame);
-    let named = |name: String, frames: Option<u32>| Variant {
-        name,
-        params: frames
-            .map(|frames| ("intra-refresh-frames", frames.to_string()))
-            .into_iter()
-            .collect(),
+    let named = |name: String, frames: Option<u32>| {
+        Variant::eight_bit(
+            name,
+            frames
+                .map(|frames| ("intra-refresh-frames", frames.to_string()))
+                .into_iter()
+                .collect(),
+        )
     };
 
     vec![
@@ -581,5 +667,26 @@ fn intra_refresh_cadence_times_and_scores() {
             bitrate_kbps,
             &refresh_variants(codec, resolution),
         );
+    }
+}
+
+fn depth_variants() -> Vec<Variant> {
+    [BitDepth::Eight, BitDepth::Ten]
+        .into_iter()
+        .map(|depth| Variant {
+            name: format!("{}-bit encode of the 8-bit source", depth.bits()),
+            depth,
+            params: Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "measures 8-bit against 10-bit encoding of an 8-bit source on the VAAPI device"]
+fn eight_bit_source_depth_times_and_scores() {
+    for (codec, resolution, bitrate_kbps) in measured_cases() {
+        if codec != Codec::H264 {
+            compare(codec, resolution, bitrate_kbps, &depth_variants());
+        }
     }
 }

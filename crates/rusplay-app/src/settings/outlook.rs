@@ -1,6 +1,7 @@
 use rusplay_config::{VideoDecoderConfig, VideoEncoderConfig};
 use rusplay_core::{
-    BitDepth, ChromaSubsampling, Codec, CodecFormat, DepthPreference, FormatPreference, FormatSet,
+    AutoDepth, BitDepth, ChromaSubsampling, Codec, CodecFormat, DepthPreference, FormatPreference,
+    FormatSet,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,7 +75,7 @@ pub fn encoder_outlook(
 
     let deep = match preference.depth {
         DepthPreference::Auto(_) => available.best_for(FormatPreference {
-            depth: DepthPreference::Auto(BitDepth::Ten),
+            depth: DepthPreference::Auto(AutoDepth::of_source(BitDepth::Ten)),
             ..preference
         }),
         DepthPreference::Pinned(_) => None,
@@ -353,6 +354,7 @@ mod tests {
             rusplay_config::CodecChoice::Auto,
             rusplay_config::PixelFormatChoice::default(),
             None,
+            true,
         );
 
         let outlook = encoder_outlook("VAAPI", automatic, available);

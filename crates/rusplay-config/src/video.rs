@@ -212,6 +212,10 @@ impl Default for VideoEncoderConfig {
 }
 
 impl VideoEncoderConfig {
+    pub const fn is_hardware(&self) -> bool {
+        matches!(self, Self::Auto(_) | Self::Vaapi(_) | Self::Nvenc(_))
+    }
+
     pub const fn is_constant_quality(&self) -> bool {
         matches!(
             self,

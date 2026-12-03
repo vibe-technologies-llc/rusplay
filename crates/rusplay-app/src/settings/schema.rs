@@ -135,6 +135,7 @@ const BACKOFF_PERCENT: Kind = Kind::Integer { min: 1, max: 90 };
 const CODECS: &[&str] = &["auto", "h264", "hevc", "av1"];
 const CHROMA: &[&str] = &["auto", "4:2:0", "4:2:2", "4:4:4"];
 const BIT_DEPTHS: &[&str] = &["auto", "eight", "ten", "twelve"];
+const EIGHT_BIT_SOURCE_DEPTHS: &[&str] = &["auto", "eight", "ten"];
 const COLOR_MODES: &[&str] = &["source", "configured"];
 pub const PRIMARIES: &[&str] = &[
     "bt709",
@@ -489,6 +490,15 @@ pub static FIELDS: &[Field] = &[
         "Bit depth",
         Kind::Choice(BIT_DEPTHS),
     ),
+    field(
+        Audience::Host,
+        Section::Video,
+        "Pixel format",
+        "video.pixel_format.eight_bit_source",
+        "8-bit source depth",
+        Kind::Choice(EIGHT_BIT_SOURCE_DEPTHS),
+    )
+    .note("The depth an 8-bit source is sent at over HEVC and AV1 while Bit depth is automatic. Automatic sends 10-bit from a hardware encoder and 8-bit from a software one."),
     field(
         Audience::Host,
         Section::Video,

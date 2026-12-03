@@ -21,9 +21,9 @@ pub use crate::{
     audio::{AudioConfig, FlacConfig, MicrophoneConfig, OpusConfig, OpusFrameDuration},
     capture::{CaptureConfig, CursorMode, InitialDisplay, SourceKind},
     choice::{
-        ChromaChoice, CodecChoice, DepthChoice, FrameRateChoice, PixelFormatChoice,
-        StreamColorMode, UNDETECTED_FRAME_RATE, UNNEGOTIATED_CODEC, UNNEGOTIATED_PIXEL_FORMAT,
-        format_preference,
+        ChromaChoice, CodecChoice, DepthChoice, EightBitSourceDepth, FrameRateChoice,
+        PixelFormatChoice, StreamColorMode, UNDETECTED_FRAME_RATE, UNNEGOTIATED_CODEC,
+        UNNEGOTIATED_PIXEL_FORMAT, format_preference,
     },
     color::{
         ColorConfig, ColorMethod, ColorProcessingConfig, DisplayOutputConfig, DisplayTargetConfig,

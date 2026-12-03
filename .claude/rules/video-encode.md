@@ -537,6 +537,24 @@ paths:
   this file's pattern frames, PSNR and VAAPI decode for the x264 recovery tests. Every hardware test skips visibly (`src/hardware.rs`) when the codec or
   the format is missing, and fails under `RUSPLAY_REQUIRE_HW=1` when the render node is missing.
 
+- `eight_bit_source_depth_times_and_scores` (`vaapi/tests/measure.rs`) encodes the same 8-bit
+  scene at 8 and at 10 bits (the samples shifted up) at the same CBR rate, scoring both against
+  the 10-bit shifted source (an 8-bit reconstruction is shifted the same way, so both compare on
+  one scale). `Variant::depth` picks the encoder depth; a run whose variants are all 8-bit scores
+  natively as before. RX 9070 XT, radeonsi, Mesa 26.3.1, luma PSNR / luma XPSNR / chroma XPSNR
+  in dB:
+
+  | Case | 8-bit | 10-bit |
+  |---|---|---|
+  | HEVC 1080p 20 Mbit/s | 37.02 / 37.73 / 47.27 | 37.16 / 37.90 / 47.07 |
+  | HEVC 2160p 80 Mbit/s | 37.88 / 40.95 / 50.22 | 38.03 / 41.13 / 50.36 |
+  | AV1 1080p 20 Mbit/s | 37.68 / 38.30 / 48.40 | 37.58 / 38.29 / 49.27 |
+  | AV1 2160p 80 Mbit/s | 38.15 / 41.18 / 50.88 | 38.08 / 41.19 / 52.63 |
+
+  Encode time and rate are the same at both depths (2.1 to 2.5 ms at 1080p, 9.3 to 9.6 ms at
+  2160p). HEVC gains about 0.15 dB of luma, AV1 holds luma XPSNR and gains 0.9 to 1.75 dB of
+  chroma XPSNR. The scene starts in 8-bit Y'CbCr, so this is only the codec's share; the larger
+  gain of a 10-bit stream for an 8-bit RGB source is the conversion's (`auto.md`).
 - `vaapi/tests/compare.rs` compares HEVC 8-bit and 10-bit motion and long-term reference
   recovery byte-for-byte against FFmpeg software decoding, including both chroma planes.
   `pipeline/tests/handoff/hevc.rs` in the host compares GPU handoff and readback streams

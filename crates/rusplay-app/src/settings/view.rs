@@ -66,6 +66,7 @@ enum DeviceKey {
 
 struct Detected {
     backend: String,
+    hardware: bool,
     formats: FormatSet,
 }
 
@@ -1286,6 +1287,7 @@ impl SettingsView {
                                 outlook::encoder_backend(&resolved),
                                 automatic,
                             ),
+                            hardware: resolved.is_hardware(),
                             formats,
                         })
                         .map_err(|error| error.to_string())
@@ -1299,6 +1301,7 @@ impl SettingsView {
                                 outlook::decoder_backend(&resolved),
                                 automatic,
                             ),
+                            hardware: false,
                             formats,
                         })
                         .map_err(|error| error.to_string())
@@ -1363,6 +1366,7 @@ impl SettingsView {
                         config.video.codec,
                         config.video.pixel_format,
                         None,
+                        detected.hardware,
                     ),
                     detected.formats,
                 )),

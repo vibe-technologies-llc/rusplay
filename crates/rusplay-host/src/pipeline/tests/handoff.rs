@@ -297,3 +297,57 @@ fn handoff_frame_times() {
         );
     }
 }
+
+#[test]
+#[ignore = "measures 4K hand-off latency of an 8-bit capture at both stream depths"]
+fn handoff_depth_frame_times() {
+    for codec in [Codec::Av1, Codec::Hevc] {
+        let depths = [BitDepth::Eight, BitDepth::Ten];
+
+        if !depths
+            .iter()
+            .all(|&depth| supported(&vaapi_config(codec, depth, true)))
+        {
+            continue;
+        }
+
+        let (Some(mut eight), Some(mut ten)) = (
+            dmabuf_pipeline(vaapi_config(codec, BitDepth::Eight, true)),
+            dmabuf_pipeline(vaapi_config(codec, BitDepth::Ten, true)),
+        ) else {
+            return;
+        };
+        let sources: Vec<OwnedFd> = (0..BENCH_SOURCES)
+            .filter_map(|index| dmabuf_source(BENCH_RESOLUTION, index))
+            .collect();
+        let mut eight_times = Vec::new();
+        let mut ten_times = Vec::new();
+
+        for index in 0..BENCH_WARMUP_FRAMES + BENCH_FRAMES {
+            let fd = &sources[(index % BENCH_SOURCES) as usize];
+            let mut order = [(&mut eight, &mut eight_times), (&mut ten, &mut ten_times)];
+
+            if index % 2 == 1 {
+                order.reverse();
+            }
+            for (pipeline, times) in order {
+                let frame = dmabuf_capture(fd, BENCH_RESOLUTION, index);
+                let started = Instant::now();
+
+                pipeline.encode(&frame, index == 0).unwrap();
+                if index >= BENCH_WARMUP_FRAMES {
+                    times.push(started.elapsed());
+                }
+            }
+        }
+
+        assert!(eight.hands_off());
+        assert!(ten.hands_off());
+
+        println!(
+            "{codec:?} {BENCH_RESOLUTION} from an 8-bit capture: 8-bit {:.2} ms, 10-bit {:.2} ms per frame (median of {BENCH_FRAMES})",
+            median(&mut eight_times).as_secs_f64() * 1000.0,
+            median(&mut ten_times).as_secs_f64() * 1000.0,
+        );
+    }
+}

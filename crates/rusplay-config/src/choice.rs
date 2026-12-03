@@ -1,5 +1,6 @@
 use rusplay_core::{
-    BitDepth, ChromaSubsampling, Codec, DepthPreference, FormatPreference, FrameRate, PixelFormat,
+    AutoDepth, BitDepth, ChromaSubsampling, Codec, DepthPreference, FormatPreference, FrameRate,
+    PixelFormat,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -105,6 +106,26 @@ impl DepthChoice {
 pub struct PixelFormatChoice {
     pub chroma: ChromaChoice,
     pub depth: DepthChoice,
+    pub eight_bit_source: EightBitSourceDepth,
+}
+
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EightBitSourceDepth {
+    #[default]
+    Auto,
+    Eight,
+    Ten,
+}
+
+impl EightBitSourceDepth {
+    pub const fn resolve(self, hardware_encoder: bool) -> BitDepth {
+        match self {
+            Self::Auto if hardware_encoder => BitDepth::Ten,
+            Self::Auto | Self::Eight => BitDepth::Eight,
+            Self::Ten => BitDepth::Ten,
+        }
+    }
 }
 
 impl PixelFormatChoice {
@@ -112,6 +133,7 @@ impl PixelFormatChoice {
         Self {
             chroma: ChromaChoice::pinned(format.chroma),
             depth: DepthChoice::pinned(format.depth),
+            eight_bit_source: EightBitSourceDepth::Auto,
         }
     }
 
@@ -140,14 +162,18 @@ pub const fn format_preference(
     codec: CodecChoice,
     pixel_format: PixelFormatChoice,
     source_depth: Option<BitDepth>,
+    hardware_encoder: bool,
 ) -> FormatPreference {
     FormatPreference {
         codec: codec.fixed(),
         chroma: pixel_format.chroma.fixed(),
         depth: match (pixel_format.depth.fixed(), source_depth) {
             (Some(depth), _) => DepthPreference::Pinned(depth),
-            (None, Some(depth)) => DepthPreference::Auto(depth),
-            (None, None) => DepthPreference::Auto(BitDepth::Eight),
+            (None, Some(BitDepth::Eight) | None) => DepthPreference::Auto(AutoDepth::deepened(
+                BitDepth::Eight,
+                pixel_format.eight_bit_source.resolve(hardware_encoder),
+            )),
+            (None, Some(depth)) => DepthPreference::Auto(AutoDepth::of_source(depth)),
         },
     }
 }
@@ -273,6 +299,59 @@ mod tests {
             UNNEGOTIATED_PIXEL_FORMAT
         );
         assert_eq!(FrameRateChoice::Auto.or_undetected(), UNDETECTED_FRAME_RATE);
+    }
+
+    #[test]
+    fn an_eight_bit_source_is_deepened_on_a_hardware_encoder_unless_told_otherwise() {
+        let automatic = PixelFormatChoice::default();
+        let eight = PixelFormatChoice {
+            eight_bit_source: EightBitSourceDepth::Eight,
+            ..automatic
+        };
+        let ten = PixelFormatChoice {
+            eight_bit_source: EightBitSourceDepth::Ten,
+            ..automatic
+        };
+        let depth = |format, source, hardware| {
+            format_preference(CodecChoice::Auto, format, source, hardware).depth
+        };
+        let deepened = DepthPreference::Auto(AutoDepth::deepened(BitDepth::Eight, BitDepth::Ten));
+        let kept = DepthPreference::Auto(AutoDepth::of_source(BitDepth::Eight));
+
+        assert_eq!(depth(automatic, Some(BitDepth::Eight), true), deepened);
+        assert_eq!(depth(automatic, None, true), deepened);
+        assert_eq!(depth(automatic, Some(BitDepth::Eight), false), kept);
+        assert_eq!(depth(eight, Some(BitDepth::Eight), true), kept);
+        assert_eq!(depth(ten, Some(BitDepth::Eight), false), deepened);
+        assert_eq!(
+            depth(ten, Some(BitDepth::Twelve), true),
+            DepthPreference::Auto(AutoDepth::of_source(BitDepth::Twelve))
+        );
+        assert_eq!(
+            depth(
+                PixelFormatChoice {
+                    depth: DepthChoice::Eight,
+                    ..ten
+                },
+                Some(BitDepth::Eight),
+                true
+            ),
+            DepthPreference::Pinned(BitDepth::Eight)
+        );
+    }
+
+    #[test]
+    fn the_eight_bit_source_depth_reads_from_toml() {
+        let holder: Holder = toml::from_str(
+            "rate = \"auto\"\ncodec = \"auto\"\n[format]\neight_bit_source = \"ten\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(holder.format.eight_bit_source, EightBitSourceDepth::Ten);
+        assert_eq!(
+            PixelFormatChoice::default().eight_bit_source,
+            EightBitSourceDepth::Auto
+        );
     }
 
     #[test]

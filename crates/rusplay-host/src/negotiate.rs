@@ -25,6 +25,7 @@ pub(crate) struct StreamChoice {
     codec: CodecChoice,
     pixel_format: PixelFormatChoice,
     color_mode: StreamColorMode,
+    hardware_encoder: bool,
 }
 
 impl StreamChoice {
@@ -33,6 +34,7 @@ impl StreamChoice {
             codec: video.codec,
             pixel_format: video.pixel_format,
             color_mode: video.color_mode,
+            hardware_encoder: video.encoder.is_hardware(),
         }
     }
 
@@ -42,7 +44,12 @@ impl StreamChoice {
     }
 
     pub(crate) const fn preference(self, source_depth: Option<BitDepth>) -> FormatPreference {
-        format_preference(self.codec, self.pixel_format, source_depth)
+        format_preference(
+            self.codec,
+            self.pixel_format,
+            source_depth,
+            self.hardware_encoder,
+        )
     }
 }
 
@@ -109,6 +116,7 @@ impl Negotiation {
 mod tests {
     use std::{sync::Arc, thread};
 
+    use rusplay_config::{VideoEncoderConfig, X265Config};
     use rusplay_core::{BitDepth, ChromaSubsampling, Codec, PixelFormat};
 
     use super::*;
@@ -214,7 +222,10 @@ mod tests {
 
     #[test]
     fn auto_follows_the_source_depth_and_is_never_a_fallback() {
-        let choice = StreamChoice::of(&VideoConfig::default());
+        let choice = StreamChoice::of(&VideoConfig {
+            encoder: VideoEncoderConfig::X265(X265Config::default()),
+            ..VideoConfig::default()
+        });
         let encodable = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]);
         let decodable = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]);
 
@@ -226,6 +237,27 @@ mod tests {
         assert_eq!(ten.chosen, AV1_420_10);
         assert_eq!(eight.chosen, AV1_420_8);
         assert!(!ten.is_fallback() && !eight.is_fallback());
+    }
+
+    #[test]
+    fn a_hardware_encoder_sends_an_eight_bit_source_at_ten_bits() {
+        let choice = StreamChoice::of(&VideoConfig::default());
+        let formats = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]);
+
+        let eight =
+            super::negotiate(choice.preference(Some(BitDepth::Eight)), formats, formats).unwrap();
+        let undetected = super::negotiate(choice.preference(None), formats, formats).unwrap();
+        let shallow_client = super::negotiate(
+            choice.preference(Some(BitDepth::Eight)),
+            formats,
+            set(&[AV1_420_8]),
+        )
+        .unwrap();
+
+        assert_eq!(eight.chosen, AV1_420_10);
+        assert_eq!(undetected.chosen, AV1_420_10);
+        assert_eq!(shallow_client.chosen, AV1_420_8);
+        assert!(!eight.is_fallback() && !shallow_client.is_fallback());
     }
 
     #[test]

@@ -21,7 +21,8 @@ always wins over detection, and a pinned axis always outranks an automatic one.
 ## Config and migration
 
 - `video.encoder.backend`, `video.decoder.backend`, `video.frame_rate`, `video.codec`,
-  `video.pixel_format.chroma` and `video.pixel_format.depth` take `"auto"` (the default), and
+  `video.pixel_format.chroma`, `video.pixel_format.depth` and
+  `video.pixel_format.eight_bit_source` take `"auto"` (the default), and
   `video.color_mode` is `"source"` (default) or `"configured"`. The types are
   `rusplay-config/src/choice.rs` (`CodecChoice`, `ChromaChoice`, `DepthChoice`,
   `PixelFormatChoice`, `FrameRateChoice` written as `"auto"` or the usual table, `StreamColorMode`)
@@ -80,17 +81,30 @@ always wins over detection, and a pinned axis always outranks an automatic one.
 ## Stream format
 
 - `FormatSet::best_for(FormatPreference)` ranks lexicographically: pinned codec, pinned chroma,
-  pinned depth (each as `closest_to` always did), then the automatic depth nearest its target,
-  then the widest automatic chroma, then the automatic codec in AV1, HEVC, H.264 order. A fully
-  pinned preference ranks exactly like `closest_to` (tested over many sets).
+  pinned depth (each as `closest_to` always did), then the automatic depth, then the widest
+  automatic chroma, then the automatic codec in AV1, HEVC, H.264 order, then the automatic depth's
+  precision. An automatic depth is an `AutoDepth { source, deeper }`: for HEVC and AV1 every depth
+  from `source` to `deeper` ranks as on target and the last key prefers `deeper`; H.264 (whose
+  High 10 no GPU decodes) and any depth outside the span rank by distance as before. So a deeper
+  depth never costs a wider chroma or a better codec, and with `deeper == source` the order is the
+  old one. A fully pinned preference ranks exactly like `closest_to` (tested over many sets).
   `FormatPreference::configured(chosen)` fills the automatic axes from the choice, so an automatic
   axis never makes a stream a fallback.
-- `rusplay_config::format_preference(codec, pixel_format, source_depth)` is the one mapping from
-  config to preference, used by the host's negotiation (`StreamChoice`) and the Settings outlook.
-  An automatic depth targets the source: 10-bit when the latest captured frame is a 10-bit fourcc
-  or carries PQ/HLG, 8-bit otherwise or before any frame (`SourceTraits` on the `CaptureFeed`,
-  updated by the capture stage on every frame, so it survives sessions). With an automatic depth
-  the capture offers its 10-bit formats first.
+- `rusplay_config::format_preference(codec, pixel_format, source_depth, hardware_encoder)` is the
+  one mapping from config to preference, used by the host's negotiation (`StreamChoice`, with
+  `VideoEncoderConfig::is_hardware` of the resolved encoder) and the Settings outlook (with the
+  probed backend). An automatic depth targets the source: 10-bit when the latest captured frame is
+  a 10-bit fourcc or carries PQ/HLG, 8-bit otherwise or before any frame (`SourceTraits` on the
+  `CaptureFeed`, updated by the capture stage on every frame, so it survives sessions). With an
+  automatic depth the capture offers its 10-bit formats first.
+- An 8-bit source is deepened to `video.pixel_format.eight_bit_source` (`EightBitSourceDepth`:
+  `auto` default, `eight`, `ten`); `auto` is 10-bit on a hardware encoder (VAAPI, NVENC, and an
+  unresolved `auto` backend) and 8-bit on a software one. The reasons, measured on an RX 9070 XT:
+  an 8-bit RGB source converted to 8-bit limited-range Y'CbCr cannot come back for 84% of RGB
+  colours even through a lossless codec (up to 1.6 codes off, 52.9 dB), while at 10 bits every
+  one round-trips (64.9 dB); the encoders do as well or better at 10 bits at the same bitrate
+  (`video-encode.md`); and the GPU hand-off costs the same at both depths (`host.md`). A software
+  encoder reads back and encodes 10-bit on the CPU, which costs time, so `auto` leaves it at 8.
 - While `StreamChoice::follows_source` and no frame has been seen, the control stage holds its
   `Hello` answer until the first frame or `video.auto_detect_wait_ms` after the session started.
 
