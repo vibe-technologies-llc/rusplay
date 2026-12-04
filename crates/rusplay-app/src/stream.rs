@@ -38,7 +38,7 @@ use crate::{
     hosts::{HostEntry, HostId},
     notice::{Notice, error_chain},
     session::{self, SessionError},
-    stats::{FrameTimings, JsonReporter, StatsSampler, StreamRates, TimingSink},
+    stats::{FrameTimings, JsonReporter, StatsHistory, StatsSampler, StreamRates, TimingSink},
     theme,
     units::{bitrate_input_text, parse_bitrate_kbps},
     widgets::{
@@ -181,6 +181,7 @@ pub struct StreamView {
     sampler: StatsSampler,
     json_reporter: Option<JsonReporter>,
     rates: Option<StreamRates>,
+    history: StatsHistory,
     screen: Screen,
     focus_handle: FocusHandle,
     tasks: Vec<Task<()>>,
@@ -279,6 +280,7 @@ impl StreamView {
             sampler: StatsSampler::new(timings),
             json_reporter,
             rates: None,
+            history: StatsHistory::default(),
             screen: Screen::from_window(window.is_fullscreen()),
             focus_handle: cx.focus_handle(),
             tasks: vec![task],
@@ -796,6 +798,8 @@ impl StreamView {
                 None => rates,
             };
 
+            self.history
+                .push(&rates, stats.as_ref().and_then(|stats| stats.rtt));
             self.rates = Some(rates);
             self.sync_overlay();
             cx.notify();
@@ -848,19 +852,27 @@ impl StreamView {
         }
     }
 
-    fn status(&self) -> String {
+    const fn state_word(&self) -> &'static str {
         match self.phase {
-            Phase::Connecting => "Connecting\u{2026}".to_owned(),
-            Phase::Streaming if self.engaged => format!(
-                "Input captured \u{00b7} {}{} releases",
+            Phase::Connecting => "Connecting\u{2026}",
+            Phase::Streaming if self.engaged => "Input captured",
+            Phase::Streaming => "Streaming",
+            Phase::Abandoned | Phase::Ended => "Session ended",
+        }
+    }
+
+    fn status_hint(&self) -> Option<String> {
+        match self.phase {
+            Phase::Streaming if self.engaged => Some(format!(
+                "{}{} releases",
                 chord_label(self.input.release_chord),
                 escape_hint(&self.input)
-            ),
-            Phase::Streaming => format!(
+            )),
+            Phase::Streaming => Some(format!(
                 "Click the picture or press {} to capture input",
                 chord_label(self.input.release_chord)
-            ),
-            Phase::Abandoned | Phase::Ended => "Session ended".to_owned(),
+            )),
+            Phase::Connecting | Phase::Abandoned | Phase::Ended => None,
         }
     }
 }
@@ -1189,6 +1201,25 @@ impl StreamView {
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let picker = self.render_display_picker(cx);
+        let pointer = self.pointer.map(|(mode, active)| {
+            button(
+                "pointer-mode",
+                pointer_label(mode, active),
+                ButtonStyle::Quiet,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, _| this.cycle_pointer_mode()))
+        });
+
+        let has_stream_controls = picker.is_some() || pointer.is_some();
+        let hint = self.status_hint().map(|hint| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .text_color(theme::text_muted())
+                .child(hint)
+        });
 
         div()
             .flex()
@@ -1211,29 +1242,35 @@ impl StreamView {
                     .child(status_dot(self.tone()))
                     .child(
                         div()
+                            .flex()
                             .flex_none()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(self.host.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_xs()
-                            .font_features(theme::tabular())
-                            .text_color(theme::text_faint())
-                            .child(self.host.address.to_string()),
+                            .items_baseline()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(self.host.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_features(theme::tabular())
+                                    .text_color(theme::text_faint())
+                                    .child(self.host.address.to_string()),
+                            ),
                     )
                     .child(divider())
                     .child(
                         div()
-                            .min_w_0()
-                            .truncate()
+                            .flex_none()
                             .text_sm()
-                            .text_color(theme::text_muted())
-                            .child(self.status()),
-                    ),
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(self.tone().color())
+                            .child(self.state_word()),
+                    )
+                    .children(hint),
             )
             .child(
                 div()
@@ -1241,20 +1278,13 @@ impl StreamView {
                     .flex_none()
                     .items_center()
                     .gap_1()
-                    .children(self.pointer.map(|(mode, active)| {
-                        button(
-                            "pointer-mode",
-                            pointer_label(mode, active),
-                            ButtonStyle::Quiet,
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, _| this.cycle_pointer_mode()))
-                    }))
+                    .children(pointer)
+                    .children(picker)
+                    .when(has_stream_controls, |this| this.child(divider()))
                     .child(
                         button_toggled("stats", "Details", self.show_stats)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_stats(cx))),
                     )
-                    .children(picker)
                     .child(
                         button("stream-settings", "Settings", ButtonStyle::Quiet, true)
                             .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
@@ -1269,6 +1299,24 @@ impl StreamView {
                             .on_click(cx.listener(|this, _, _, cx| this.disconnect(cx))),
                     ),
             )
+    }
+
+    fn render_connecting(&self) -> Option<impl IntoElement + use<>> {
+        (self.phase == Phase::Connecting).then(|| {
+            div()
+                .absolute()
+                .top_4()
+                .left_4()
+                .right_4()
+                .truncate()
+                .text_sm()
+                .font_features(theme::tabular())
+                .text_color(theme::text_muted())
+                .child(format!(
+                    "Connecting to {} at {}\u{2026}",
+                    self.host.name, self.host.address
+                ))
+        })
     }
 }
 
@@ -1296,6 +1344,7 @@ impl Render for StreamView {
         .size_full();
 
         let header = self.render_header(cx);
+        let connecting = self.render_connecting();
 
         div()
             .id("stream")
@@ -1311,11 +1360,13 @@ impl Render for StreamView {
                     .min_h_0()
                     .child(
                         div()
+                            .relative()
                             .flex_1()
                             .min_w_0()
                             .h_full()
                             .bg(theme::backdrop())
-                            .child(picture),
+                            .child(picture)
+                            .children(connecting),
                     )
                     .children(
                         (self.show_stats && !window.is_fullscreen())

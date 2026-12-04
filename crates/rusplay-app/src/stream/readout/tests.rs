@@ -7,7 +7,7 @@ use rusplay_core::{
     PixelFormat, Resolution,
 };
 
-use super::{Reading, SectionKind, Sources};
+use super::{Reading, SectionKind, Sources, Stage, StageKind};
 use crate::stats::{ClientLatency, DisplayTiming, EndToEnd, StreamRates};
 
 const ADDRESS: &str = "192.168.1.20:47800";
@@ -206,9 +206,62 @@ fn the_latency_figure_prefers_the_display_then_the_present_then_the_client() {
         (latency.label, latency.value.unwrap())
     };
 
-    assert_eq!(figure(&client), ("client latency", "4.0".to_owned()));
-    assert_eq!(figure(&present), ("capture → present", "12.3".to_owned()));
-    assert_eq!(figure(&display), ("capture → display", "16.4".to_owned()));
+    assert_eq!(figure(&client), ("Client latency", "4.0".to_owned()));
+    assert_eq!(figure(&present), ("Capture → present", "12.3".to_owned()));
+    assert_eq!(figure(&display), ("Capture → display", "16.4".to_owned()));
+}
+
+#[test]
+fn the_latency_stages_split_the_capture_to_display_time_and_fold_unknown_marks_forward() {
+    let fixture = Fixture::new();
+    let client = rates();
+    let full = StreamRates {
+        end_to_end: Some(EndToEnd {
+            receive: Some(Duration::from_millis(5)),
+            decode: Some(Duration::from_millis(9)),
+            present: Duration::from_millis(11),
+        }),
+        display: Some(DisplayTiming {
+            submit_to_display: Duration::from_millis(6),
+            capture_to_display: Some(Duration::from_millis(17)),
+            refresh: None,
+        }),
+        ..client
+    };
+    let partial = StreamRates {
+        end_to_end: Some(EndToEnd {
+            receive: None,
+            decode: Some(Duration::from_millis(9)),
+            present: Duration::from_millis(8),
+        }),
+        display: None,
+        ..client
+    };
+
+    let stages = |rates: &StreamRates| fixture.sources(None, Some(rates)).readout().stages;
+    let stage = |kind, millis| Stage {
+        kind,
+        time: Duration::from_millis(millis),
+    };
+
+    assert_eq!(stages(&client), None);
+    assert_eq!(fixture.sources(None, None).readout().stages, None);
+    assert_eq!(
+        stages(&full),
+        Some(vec![
+            stage(StageKind::HostAndNetwork, 5),
+            stage(StageKind::Decode, 4),
+            stage(StageKind::Present, 2),
+            stage(StageKind::Display, 6),
+        ])
+    );
+    assert_eq!(
+        stages(&partial),
+        Some(vec![
+            stage(StageKind::Decode, 9),
+            stage(StageKind::Present, 0),
+        ])
+    );
 }
 
 #[test]
@@ -259,12 +312,18 @@ fn the_shortcuts_list_every_way_out_that_is_turned_on() {
 
     let bare = labels(&fixture);
 
+    let keys = |prefix, keys: &[&str]| Reading::Keys {
+        prefix,
+        keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+    };
+
     assert_eq!(
         on[0],
-        ("Release input", Reading::Value("Ctrl+Alt+Shift".to_owned()))
+        ("Release input", keys(None, &["Ctrl", "Alt", "Shift"]))
     );
-    assert!(on.contains(&("Fullscreen", Reading::Value("Ctrl+Alt+F".to_owned()))));
-    assert!(on.contains(&("Next display", Reading::Value("Ctrl+Alt+N".to_owned()))));
+    assert!(on.contains(&("Release and leave fullscreen", keys(Some("hold"), &["Esc"]))));
+    assert!(on.contains(&("Fullscreen", keys(None, &["Ctrl", "Alt", "F"]))));
+    assert!(on.contains(&("Next display", keys(None, &["Ctrl", "Alt", "N"]))));
     assert_eq!(bare.len(), 1);
 }
 

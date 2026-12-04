@@ -54,9 +54,9 @@ paths:
 | `hosting` | Loads `host.toml`, opens the paired-client store (`PairedClients`) and starts the `HostService` (`HostHandle`); the only place the app calls into `rusplay-host` |
 | `host_page` | `HostModel` (phase, pairing window, connected client, rates; no gpui types) and `HostPageView`, the Host this PC page |
 | `stream` | `StreamView`: the stream page, owning the `ClientStream` and `StreamWindow` from connect to teardown; `stream/readout.rs` builds the details panel's content (no gpui types) |
-| `stats` | `TimingSink` (wraps the window's sink and records `PresentedFrame` timings), `StatsSampler` and `StreamRates`; no gpui types |
+| `stats` | `TimingSink` (wraps the window's sink and records `PresentedFrame` timings), `StatsSampler`, `StreamRates` and `stats/history.rs` (`StatsHistory`, the sparkline samples, and `headline_latency`); no gpui types |
 | `notice` | `Notice` and the `NoticeRaised` event views emit; the root renders the latest one in the status bar |
-| `widgets` | `TextField` (single-line input with IME, selection, clipboard) and stateless controls (buttons, underline tabs, segments, panels and their headings, state text, status dots, value rows, dropdown parts) |
+| `widgets` | `TextField` (single-line input with IME, selection, clipboard) and stateless controls (buttons, underline tabs, segments, panels and their headings, state text, status dots, keycaps, value rows, dropdown parts) |
 | `theme` | The palette as role functions, radii, tabular figures and the window shadow; the visual rules are in `ui-design.md` |
 
 - Arguments (`cli.rs`): `--connect <NAME|ADDRESS>` looks the host up in the host book
@@ -179,8 +179,13 @@ paths:
 - Input: once connected, `StreamView` calls `StreamWindow::capture_input` with the config's
   `input` section; a failure there is reported as a notice and the stream continues without
   input. A click on the picture or the release chord engages, the chord releases again; the
-  header (state dot, host name, address, one status line) shows which, naming the chord
-  (`chord_label`), and a pointer button next to `Details` names the active pointer
+  header (state dot, host name, address, then a state word in the dot's tone, `Connecting…`,
+  `Streaming`, `Input captured` or `Session ended`, and a muted hint) shows which, the hint naming
+  the chord (`chord_label`). The header's right side is grouped by dividers: the stream's own
+  controls (pointer button, display picker) when there are any, then `Details`, `Settings` and
+  `Fullscreen`, then `Disconnect`. While connecting, the picture area shows one muted line
+  `Connecting to <host> at <address>…` in its top-left corner, which the subsurface covers once the
+  picture is mapped. The pointer button names the active pointer
   (`Pointer: auto (relative)`) and cycles `input.pointer_mode` for the session on click. When the
   host captures several displays (`ClientStream::displays` has more than one), a faint `Display`
   label and a segmented control (`1`, `2`, ..., `All`; `display_segments`, unit tested) sit
@@ -230,14 +235,25 @@ paths:
 - Statistics: the same poll feeds `StatsSampler` with `ClientStream::stats()` and the
   `FrameTimings` that `TimingSink` fills from each `PresentedFrame`. Every 500 ms it turns the
   counter deltas into per-second rates and the timing deltas into average and peak client latency
-  (`received_at` to `submitted_at`, split at `decoded_at`). A scrollable connection details panel
-  beside the picture shows its content from `stream/readout.rs` (`Sources::readout`, pure and unit
-  tested): a line of three figures (the best latency available, capture to display, then capture
-  to present, then client total; presented fps; round trip), then the sections Connection (host,
+  (`received_at` to `submitted_at`, split at `decoded_at`). Each sample is also pushed into
+  `StatsHistory`, a ring of the last 60 samples (30 s) of the headline latency, presented fps and
+  round trip. The connection details panel beside the picture shows its content from
+  `stream/readout.rs` (`Sources::readout`, pure and unit tested). On top, outside the scroll, the
+  headline latency (`headline_latency`: capture to display, then capture to present, then client
+  total) in large figures with the window's peak and a sparkline, then two cells, presented fps and
+  round trip, each with a smaller sparkline. `StatsHistory::bars` scales each sparkline to its
+  window, from its low minus its span (at least 2 ms or 2 fps, never below 0) to its high, so a
+  steady series still shows its jitter and a dip or spike stands out; slots without data are
+  empty and the strip keeps its size. Below scroll the Stream settings block and the sections Connection (host,
   address, round trip), Stream (codec with depth and chroma, resolution, colour, the configured
   format on fallback, decoder and frame transfer, preferred bitrate, host limit
   (`constant quality` for a host without a bitrate to steer) and adaptive target),
-  Latency, Delivery, Audio, Encode quality and Shortcuts. Every section and row is present from
+  Latency, Delivery, Audio, Encode quality and Shortcuts, each under a hairline. Latency starts
+  with the stage bar (`Readout::stages`, `latency_stages`): capture to display split into host
+  and network (capture to receive), decode, present and display, a missing intermediate mark
+  folding into the next stage, drawn as one stacked bar and a legend of the four stages with their
+  times. Shortcuts render as keycaps (`Reading::Keys`, the chord split on `+`, `hold` before Esc).
+  Every section and row is present from
   the start, a value not known yet reads `waiting`, so nothing moves as data arrives. The header's
   `Details` toggle and the stats hotkey show and hide it. The panel is omitted in fullscreen,
   where the existing optional overlay remains.

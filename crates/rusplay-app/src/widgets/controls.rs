@@ -13,6 +13,7 @@ const TOGGLE_HEIGHT: f32 = 20.0;
 const TOGGLE_KNOB: f32 = 14.0;
 const DOT_SIZE: f32 = 6.0;
 const TAB_BAR_INSET: f32 = 10.0;
+const KEYCAP_HEIGHT: f32 = 18.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonStyle {
@@ -370,6 +371,24 @@ pub fn status_dot(tone: Tone) -> Div {
         .size(px(DOT_SIZE))
         .rounded_full()
         .bg(tone.color())
+}
+
+pub fn keycap(label: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(KEYCAP_HEIGHT))
+        .px_1p5()
+        .rounded(theme::radius_control())
+        .border_1()
+        .border_b_2()
+        .border_color(theme::rule_strong())
+        .bg(theme::inset())
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme::text())
+        .child(label.into())
 }
 
 pub fn value_row(

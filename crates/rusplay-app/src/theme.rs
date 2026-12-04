@@ -73,6 +73,19 @@ pub fn rule_strong() -> Rgba {
     rgb8(0x3d, 0x3d, 0x42)
 }
 
+pub fn meter() -> Rgba {
+    rgb8(0x4c, 0x4c, 0x52)
+}
+
+pub fn meter_ramp() -> [Rgba; 4] {
+    [
+        text_muted(),
+        rgb8(0x7a, 0x7a, 0x80),
+        rgb8(0x58, 0x58, 0x5e),
+        rgb8(0x40, 0x40, 0x46),
+    ]
+}
+
 pub fn text() -> Rgba {
     rgb8(0xe6, 0xe6, 0xe8)
 }

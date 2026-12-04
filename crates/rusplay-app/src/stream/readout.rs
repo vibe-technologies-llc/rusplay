@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, time::Duration};
 
 use rusplay_client::{ClientStats, StreamDescription};
 use rusplay_config::{InputConfig, VideoDecoderConfig};
@@ -6,12 +6,17 @@ use rusplay_core::{Codec, ColorRange};
 
 use super::chord_label;
 use crate::stats::{
-    StreamRates, bitrate_text, fps_text, millis, millis_text, quality_rows, rate_text,
+    Series, StreamRates, bitrate_text, fps_text, headline_latency, millis, millis_text,
+    quality_rows, rate_text,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reading {
     Value(String),
+    Keys {
+        prefix: Option<&'static str>,
+        keys: Vec<String>,
+    },
     Waiting,
 }
 
@@ -35,6 +40,17 @@ impl Row {
         Self {
             label,
             value: Reading::Waiting,
+            attention: false,
+        }
+    }
+
+    fn keys(label: &'static str, prefix: Option<&'static str>, chord: &str) -> Self {
+        Self {
+            label,
+            value: Reading::Keys {
+                prefix,
+                keys: chord.split('+').map(str::to_owned).collect(),
+            },
             attention: false,
         }
     }
@@ -87,11 +103,38 @@ pub struct Figure {
     pub label: &'static str,
     pub value: Option<String>,
     pub unit: &'static str,
+    pub series: Series,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageKind {
+    HostAndNetwork,
+    Decode,
+    Present,
+    Display,
+}
+
+impl StageKind {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::HostAndNetwork => "Host and network",
+            Self::Decode => "Decode",
+            Self::Present => "Present",
+            Self::Display => "Display",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stage {
+    pub kind: StageKind,
+    pub time: Duration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Readout {
     pub figures: [Figure; 3],
+    pub stages: Option<Vec<Stage>>,
     pub sections: Vec<Section>,
 }
 
@@ -113,21 +156,24 @@ impl Sources<'_> {
             figures: [
                 self.latency_figure(),
                 Figure {
-                    label: "presented",
+                    label: "Presented",
                     value: self
                         .rates
                         .map(|rates| format!("{:.1}", rates.presented_fps)),
                     unit: "fps",
+                    series: Series::Presented,
                 },
                 Figure {
-                    label: "round trip",
+                    label: "Round trip",
                     value: self
                         .stats
                         .and_then(|stats| stats.rtt)
                         .map(|rtt| format!("{:.1}", millis(rtt))),
                     unit: "ms",
+                    series: Series::RoundTrip,
                 },
             ],
+            stages: self.latency_stages(),
             sections: vec![
                 self.connection(),
                 self.stream(),
@@ -141,32 +187,48 @@ impl Sources<'_> {
     }
 
     fn latency_figure(&self) -> Figure {
-        let display = self
-            .rates
-            .and_then(|rates| rates.display)
-            .and_then(|display| display.capture_to_display)
-            .map(|time| ("capture → display", time));
-        let present = self
-            .rates
-            .and_then(|rates| rates.end_to_end)
-            .map(|end_to_end| ("capture → present", end_to_end.present));
-        let client = self
-            .rates
-            .and_then(|rates| rates.latency)
-            .map(|latency| ("client latency", latency.total()));
-
-        match display.or(present).or(client) {
-            Some((label, time)) => Figure {
-                label,
-                value: Some(format!("{:.1}", millis(time))),
+        match self.rates.and_then(headline_latency) {
+            Some(headline) => Figure {
+                label: headline.label,
+                value: Some(format!("{:.1}", millis(headline.time))),
                 unit: "ms",
+                series: Series::Latency,
             },
             None => Figure {
-                label: "latency",
+                label: "Latency",
                 value: None,
                 unit: "ms",
+                series: Series::Latency,
             },
         }
+    }
+
+    fn latency_stages(&self) -> Option<Vec<Stage>> {
+        let rates = self.rates?;
+        let end_to_end = rates.end_to_end?;
+        let display = rates.display.and_then(|display| display.capture_to_display);
+
+        let marks = [
+            (StageKind::HostAndNetwork, end_to_end.receive),
+            (StageKind::Decode, end_to_end.decode),
+            (StageKind::Present, Some(end_to_end.present)),
+            (StageKind::Display, display),
+        ];
+
+        let mut reached = Duration::ZERO;
+
+        Some(
+            marks
+                .into_iter()
+                .filter_map(|(kind, mark)| {
+                    let mark = mark?;
+                    let time = mark.saturating_sub(reached);
+
+                    reached = reached.max(mark);
+                    Some(Stage { kind, time })
+                })
+                .collect(),
+        )
     }
 
     fn connection(&self) -> Section {
@@ -376,35 +438,29 @@ impl Sources<'_> {
 
     fn shortcuts(&self) -> Section {
         let input = self.input;
-        let mut rows = vec![Row::value(
+        let mut rows = vec![Row::keys(
             "Release input",
+            None,
             chord_label(input.release_chord),
         )];
 
         if input.escape_hold_ms != 0 {
-            rows.push(Row::value("Release and leave fullscreen", "hold Esc"));
+            rows.push(Row::keys(
+                "Release and leave fullscreen",
+                Some(HOLD_PREFIX),
+                ESCAPE_KEY,
+            ));
         }
         if input.hotkeys {
             let chord = chord_label(input.hotkey_chord);
+            let hotkey = |label, key| Row::keys(label, None, &format!("{chord}+{key:?}"));
 
             rows.extend([
-                Row::value(
-                    "Fullscreen",
-                    format!("{chord}+{:?}", input.hotkey_fullscreen),
-                ),
-                Row::value("Details", format!("{chord}+{:?}", input.hotkey_stats)),
-                Row::value(
-                    "Disconnect",
-                    format!("{chord}+{:?}", input.hotkey_disconnect),
-                ),
-                Row::value(
-                    "Pointer mode",
-                    format!("{chord}+{:?}", input.hotkey_pointer_mode),
-                ),
-                Row::value(
-                    "Next display",
-                    format!("{chord}+{:?}", input.hotkey_next_display),
-                ),
+                hotkey("Fullscreen", input.hotkey_fullscreen),
+                hotkey("Details", input.hotkey_stats),
+                hotkey("Disconnect", input.hotkey_disconnect),
+                hotkey("Pointer mode", input.hotkey_pointer_mode),
+                hotkey("Next display", input.hotkey_next_display),
             ]);
         }
 
@@ -416,6 +472,8 @@ impl Sources<'_> {
 }
 
 const UNSTEERED_LIMIT_KBPS: u32 = 0;
+const HOLD_PREFIX: &str = "hold";
+const ESCAPE_KEY: &str = "Esc";
 
 pub fn host_limit_text(kbps: u32) -> String {
     if kbps == UNSTEERED_LIMIT_KBPS {

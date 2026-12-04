@@ -16,6 +16,10 @@ use rusplay_host::host_stats_json_line;
 
 use crate::hosting::HostStats;
 
+mod history;
+
+pub use history::{Series, StatsHistory, headline_latency};
+
 const SAMPLE_WINDOW: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Default)]

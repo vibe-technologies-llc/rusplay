@@ -43,6 +43,11 @@ written as words, and numbers that hold still.
   sections and rows (`stream/readout.rs`); a value not known yet is a faint `waiting`, and once
   rates exist a missing presentation feedback says `no feedback`. Non-zero loss, decode-error
   and underrun rates are `warning`.
+- **Meters are neutral.** Sparklines are fixed-size strips of bars in `meter`, the newest bar in
+  `text_muted`, over a `rule` baseline; the latency stage bar is a stacked bar on `inset` in the
+  graphite `meter_ramp`, with a swatch legend. Neither uses the accent or a status colour, and
+  neither changes size as data arrives. Key chords are `keycap`s (`inset`, `rule_strong` border
+  with a heavier bottom edge, 4px radius).
 - **Disabled controls**: a disabled primary button turns neutral (`raised`, `text_faint`)
   instead of a dimmed accent; other buttons fade to 40%.
 - **Type scale**: `text_lg` for page and section titles, `text_sm` for body and controls,
