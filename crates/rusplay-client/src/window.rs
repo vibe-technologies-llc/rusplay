@@ -903,10 +903,13 @@ mod tests {
 
     use super::*;
 
+    #[cfg(target_os = "linux")]
     const TEST_NICE: i8 = 7;
     const REFUSED_NICE: i8 = -20;
+    #[cfg(target_os = "linux")]
     const NICE_FIELD_AFTER_COMM: usize = 16;
 
+    #[cfg(target_os = "linux")]
     fn current_thread_nice() -> i32 {
         let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
         let after_comm = &stat[stat.rfind(')').unwrap() + 1..];
@@ -951,6 +954,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_presenter_thread_is_tuned_before_it_presents() {
         let shared = Arc::new(Shared::new(ColorVolume::srgb_display()));

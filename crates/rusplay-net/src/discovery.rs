@@ -531,7 +531,10 @@ mod tests {
     fn unsolicited_announcement_is_ignored() {
         let intruder = UdpSocket::bind(LOOPBACK).unwrap();
         let browser = DiscoveryBrowser::new(vec![intruder.local_addr().unwrap()]).unwrap();
-        let browser_addr = browser.socket.local_addr().unwrap();
+        let browser_addr = SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            browser.socket.local_addr().unwrap().port(),
+        );
         let forged = DiscoveryMessage::Announce {
             nonce: 12345,
             port: 9,

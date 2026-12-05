@@ -68,9 +68,11 @@ fn recorder() -> (
     (seen, sink)
 }
 
+#[cfg(target_os = "linux")]
 const NICE_FIELD_AFTER_COMM: usize = 16;
 const TEST_NICE: i8 = 7;
 
+#[cfg(target_os = "linux")]
 fn current_thread_nice() -> i32 {
     let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
     let after_comm = &stat[stat.rfind(')').unwrap() + 1..];
@@ -83,6 +85,7 @@ fn current_thread_nice() -> i32 {
         .unwrap()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_stage_threads_take_the_configured_nice_value() {
     let Some(gpu) = common::gpu() else {

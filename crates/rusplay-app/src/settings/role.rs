@@ -27,6 +27,8 @@ mod tests {
 
     use super::*;
 
+    const HOSTING_BUILDS_HERE: bool = cfg!(target_os = "linux");
+
     fn scratch(name: &str) -> (ConfigEnvironment, PathBuf) {
         let root =
             std::env::temp_dir().join(format!("rusplay-app-roles-{}-{name}", std::process::id()));
@@ -87,6 +89,6 @@ mod tests {
     fn both_roles_have_a_label() {
         assert_eq!(role_label(ConfigRole::Client), "Client");
         assert_eq!(role_label(ConfigRole::Host), "Host");
-        assert_eq!(ROLES.len(), 2);
+        assert_eq!(ROLES.contains(&ConfigRole::Host), HOSTING_BUILDS_HERE);
     }
 }
