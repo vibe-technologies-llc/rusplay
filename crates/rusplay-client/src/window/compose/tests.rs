@@ -519,24 +519,25 @@ fn an_identity_chain_reproduces_the_source_codes() {
 const INDICATOR_WIDTH: u32 = 32;
 const INDICATOR_HEIGHT: u32 = 24;
 const GREY_CODE: u8 = 64;
-const PLATE_CODE: u8 = 29;
-const TRACK_CODE: u8 = 97;
+const PLATE_CODE: u8 = 18;
+const TRACK_CODE: u8 = 65;
 const INK_CODE: u8 = 255;
+
+fn square(origin: [i32; 2], size: [u32; 2]) -> Plate {
+    Plate {
+        area: Placement { origin, size },
+        radius: 0,
+    }
+}
 
 fn indicator_placement() -> IndicatorPlacement {
     IndicatorPlacement {
-        plate: Placement {
-            origin: [4, 2],
-            size: [16, 12],
-        },
+        plate: square([4, 2], [16, 12]),
         label: Placement {
             origin: [4, 2],
             size: [16, 8],
         },
-        bar: Placement {
-            origin: [6, 10],
-            size: [12, 2],
-        },
+        bar: square([6, 10], [12, 2]),
         fill: 6,
     }
 }
@@ -621,6 +622,33 @@ fn the_hold_indicator_is_drawn_inside_its_plate_only() {
         let found = red_at(&bytes, x, y);
 
         assert!(found.abs_diff(code) <= 1, "({x}, {y}): {found} != {code}");
+    }
+}
+
+#[test]
+fn rounded_corners_leave_the_picture_outside_the_arc() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+    let rounded = IndicatorPlacement {
+        plate: Plate {
+            radius: 4,
+            ..indicator_placement().plate
+        },
+        ..indicator_placement()
+    };
+
+    let bytes = composed_indicator(&gpu, Some(rounded));
+
+    for (x, y) in [(4, 2), (19, 2), (4, 13), (19, 13)] {
+        let found = red_at(&bytes, x, y);
+
+        assert!(found.abs_diff(GREY_CODE) <= 1, "({x}, {y}): {found}");
+    }
+    for (x, y) in [(5, 6), (19, 7), (11, 13)] {
+        let found = red_at(&bytes, x, y);
+
+        assert!(found.abs_diff(PLATE_CODE) <= 1, "({x}, {y}): {found}");
     }
 }
 

@@ -17,6 +17,7 @@ window = [
     "dep:half",
     "dep:pollster",
     "dep:rustix",
+    "dep:swash",
     "rusplay-clipboard/wayland",
     "rusplay-input/wayland",
     "wayland-client/dlopen",
@@ -38,6 +39,7 @@ rusplay-priority.workspace = true
 rusplay-protocol.workspace = true
 rusplay-scale.workspace = true
 rustix = { workspace = true, features = ["event", "time"], optional = true }
+swash = { workspace = true, optional = true }
 thiserror.workspace = true
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging"] }

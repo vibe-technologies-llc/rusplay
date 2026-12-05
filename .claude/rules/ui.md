@@ -292,13 +292,13 @@ paths:
   side latency measured from `PresentedFrame`. When the window has presentation feedback,
   `StreamRates::with_presentation(&StreamWindow::presentation())` adds `DisplayTiming`: the
   panel shows submit-to-display latency, display refresh (`variable` without a fixed one, `no feedback` without feedback) and the
-  capture-to-display figure, the overlay a `DISPLAY +x MS <n> HZ|VRR` line and an `E2E` line under
+  capture-to-display figure, the overlay a `Display +x ms <n> Hz|VRR` line and an `E2E` line under
   it.
   The panel's Encode quality section shows `stats::quality_rows` (the state, PSNR Y/U/V and
   overall, XPSNR Y/U/V, the sampled frame and the sample's age) and has a
   `Measure` / `Stop measuring` button in that section's heading that calls
   `ClientStream::set_quality_metrics` for the session (`video.quality_metrics` is only the
-  initial state). While a report is in hand the overlay adds a `PSNR <overall> DB XPSNR Y <luma>`
+  initial state). While a report is in hand the overlay adds a `PSNR <overall> dB XPSNR Y <luma>`
   line.
   With `video.stats_overlay` (default off) the same rates are also drawn over the picture, for
   when the header is hidden, as two aligned columns (label padded to 8 cells, value right-aligned

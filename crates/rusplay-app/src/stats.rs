@@ -218,7 +218,7 @@ impl DisplayTiming {
     fn rate_label(self) -> String {
         self.refresh.map_or_else(
             || "VRR".to_owned(),
-            |refresh| format!("{:.0} HZ", 1.0 / refresh.as_secs_f64()),
+            |refresh| format!("{:.0} Hz", 1.0 / refresh.as_secs_f64()),
         )
     }
 }
@@ -296,52 +296,49 @@ impl StreamRates {
             overlay_row(
                 "FPS",
                 &format!("{:.0}", self.presented_fps),
-                &format!("RECV {:.0}", self.received_fps),
+                &format!("recv {:.0}", self.received_fps),
             ),
-            overlay_row("LOST", &format!("{:.1}", self.frames_lost), "/S"),
+            overlay_row("Lost", &format!("{:.1}", self.frames_lost), "/s"),
         ];
 
         if let Some(end_to_end) = self.end_to_end {
-            lines.push(overlay_row("E2E", &ms(end_to_end.present), "MS"));
+            lines.push(overlay_row("E2E", &ms(end_to_end.present), "ms"));
             lines.extend(
                 end_to_end
                     .receive
-                    .map(|time| overlay_row(" RX", &ms(time), "MS")),
+                    .map(|time| overlay_row(" RX", &ms(time), "ms")),
             );
             lines.extend(
                 end_to_end
                     .decode
-                    .map(|time| overlay_row(" DEC", &ms(time), "MS")),
+                    .map(|time| overlay_row(" Dec", &ms(time), "ms")),
             );
         }
         if let Some(display) = self.display {
             lines.push(overlay_row(
-                "DISPLAY",
+                "Display",
                 &format!("+{}", ms(display.submit_to_display)),
-                &format!("MS {}", display.rate_label()),
+                &format!("ms {}", display.rate_label()),
             ));
             lines.extend(
                 display
                     .capture_to_display
-                    .map(|time| overlay_row(" E2E", &ms(time), "MS")),
+                    .map(|time| overlay_row(" E2E", &ms(time), "ms")),
             );
         }
         if let Some(latency) = self.latency {
             lines.push(overlay_row(
-                "CLIENT",
+                "Client",
                 &ms(latency.total()),
-                &format!("MS PEAK {}", ms(latency.peak)),
+                &format!("ms peak {}", ms(latency.peak)),
             ));
         }
         if let Some(report) = self.quality {
-            lines.push(
-                overlay_row(
-                    "PSNR",
-                    &decibels_text(report.psnr_overall),
-                    &format!("DB XPSNR Y {}", decibels_text(report.xpsnr.luma)),
-                )
-                .to_uppercase(),
-            );
+            lines.push(overlay_row(
+                "PSNR",
+                &decibels_text(report.psnr_overall),
+                &format!("dB XPSNR Y {}", decibels_text(report.xpsnr.luma)),
+            ));
         }
 
         OverlayText::new(lines)
@@ -607,7 +604,7 @@ mod tests {
                 .overlay()
                 .lines()
                 .iter()
-                .any(|line| line == "PSNR     42.00 DB XPSNR Y 39.50")
+                .any(|line| line == "PSNR     42.00 dB XPSNR Y 39.50")
         );
         assert!(quiet.quality.is_none());
     }
@@ -773,21 +770,21 @@ mod tests {
                 .overlay()
                 .lines()
                 .iter()
-                .any(|line| line == "DISPLAY   +4.2 MS 60 HZ")
+                .any(|line| line == "Display   +4.2 ms 60 Hz")
         );
         assert!(
             rates
                 .overlay()
                 .lines()
                 .iter()
-                .any(|line| line == " E2E      21.0 MS")
+                .any(|line| line == " E2E      21.0 ms")
         );
         assert!(
             variable
                 .overlay()
                 .lines()
                 .iter()
-                .any(|line| line == "DISPLAY   +4.2 MS VRR")
+                .any(|line| line == "Display   +4.2 ms VRR")
         );
         assert_eq!(
             measured_rates()
@@ -804,12 +801,12 @@ mod tests {
         assert_eq!(
             overlay.lines(),
             [
-                "FPS         60 RECV 60",
-                "LOST       0.0 /S",
-                "E2E       12.3 MS",
-                " RX        3.1 MS",
-                " DEC       9.0 MS",
-                "CLIENT     2.5 MS PEAK 6.5",
+                "FPS         60 recv 60",
+                "Lost       0.0 /s",
+                "E2E       12.3 ms",
+                " RX        3.1 ms",
+                " Dec       9.0 ms",
+                "Client     2.5 ms peak 6.5",
             ]
         );
     }

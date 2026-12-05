@@ -11,6 +11,7 @@ mod overlay;
 mod pacing;
 mod presentation;
 mod surface;
+mod text;
 
 use std::{
     sync::{Arc, mpsc},

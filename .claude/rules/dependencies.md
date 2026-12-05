@@ -77,7 +77,8 @@ paths:
 
   Pure-Rust choices already made: `wayland-client` and `wayland-protocols` (`client`, `staging`)
   for the compositor's output colour description in `rusplay-client`, on wayland-rs's pure-Rust
-  backend, `opus-rs` (Opus), `flacenc` (FLAC, `rusplay-audio/flac`),
+  backend, `swash` (shaping and rasterizing the stream overlay's text in `rusplay-client/window`,
+  default features, the version gpui's text stack already locks), `opus-rs` (Opus), `flacenc` (FLAC, `rusplay-audio/flac`),
   `ashpd` 0.14 over zbus 6 (portals, the `async-io` feature, which is zbus's own `default-rt` runtime; `rusplay-priority` talks to rtkit with the same `zbus`, `default-rt` and `proxy` only, so rusplay's own crates share one D-Bus stack. gpui still builds ashpd 0.13 on zbus 5, so the app also carries zbus 5 until Zed moves; `rusplay-hostd` holds zbus 6 alone), `reed-solomon-simd` (FEC), `rustix` (socket options and syscalls;
   its `net` feature needs `time` to compile), `reis` (the EI protocol for libei input injection,
   `rusplay-input/libei`, with `rustix` for its socket polling and clock), `evdev` (uinput virtual

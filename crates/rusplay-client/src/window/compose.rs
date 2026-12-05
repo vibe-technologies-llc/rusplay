@@ -33,18 +33,31 @@ impl Placement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Plate {
+    pub area: Placement,
+    pub radius: u32,
+}
+
+impl Plate {
+    const NONE: Self = Self {
+        area: Placement::NONE,
+        radius: 0,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct IndicatorPlacement {
-    pub plate: Placement,
+    pub plate: Plate,
     pub label: Placement,
-    pub bar: Placement,
+    pub bar: Plate,
     pub fill: u32,
 }
 
 impl IndicatorPlacement {
     const NONE: Self = Self {
-        plate: Placement::NONE,
+        plate: Plate::NONE,
         label: Placement::NONE,
-        bar: Placement::NONE,
+        bar: Plate::NONE,
         fill: 0,
     };
 }
@@ -52,7 +65,7 @@ impl IndicatorPlacement {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Layers<'a> {
     pub cursor: Option<(&'a wgpu::TextureView, Placement)>,
-    pub overlay: Option<(&'a wgpu::TextureView, Placement)>,
+    pub overlay: Option<(&'a wgpu::TextureView, Plate)>,
     pub indicator: Option<(&'a wgpu::TextureView, IndicatorPlacement)>,
 }
 
@@ -164,12 +177,17 @@ impl Composer {
             indicator,
         } = layers;
 
-        let placements = [cursor, overlay]
-            .map(|layer| layer.map_or(Placement::NONE, |(_, placement)| placement));
+        let cursor_placement = cursor.map_or(Placement::NONE, |(_, placement)| placement);
+        let overlay_plate = overlay.map_or(Plate::NONE, |(_, plate)| plate);
         let indicator_placement =
             indicator.map_or(IndicatorPlacement::NONE, |(_, placement)| placement);
 
-        let bytes = params_bytes(placements, indicator_placement, &self.encoding);
+        let bytes = params_bytes(
+            cursor_placement,
+            overlay_plate,
+            indicator_placement,
+            &self.encoding,
+        );
 
         if self.last_params != bytes {
             queue.write_buffer(&self.params, 0, &bytes);
@@ -457,24 +475,41 @@ fn placement_words(placement: Placement) -> [i32; 4] {
     [placement.origin[0], placement.origin[1], size[0], size[1]]
 }
 
-fn indicator_words(indicator: IndicatorPlacement) -> [i32; INDICATOR_WORDS] {
-    let mut words = [0; INDICATOR_WORDS];
-    let rectangles = [indicator.plate, indicator.label, indicator.bar].map(placement_words);
+fn word(value: u32) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
 
-    for (slot, word) in words.iter_mut().zip(rectangles.iter().flatten()) {
-        *slot = *word;
+fn indicator_words(indicator: IndicatorPlacement, overlay_radius: u32) -> [i32; INDICATOR_WORDS] {
+    let rectangles =
+        [indicator.plate.area, indicator.label, indicator.bar.area].map(placement_words);
+    let scalars = [
+        indicator.fill,
+        indicator.plate.radius,
+        indicator.bar.radius,
+        overlay_radius,
+    ]
+    .map(word);
+
+    let mut words = [0; INDICATOR_WORDS];
+
+    for (slot, value) in words
+        .iter_mut()
+        .zip(rectangles.iter().flatten().chain(&scalars))
+    {
+        *slot = *value;
     }
-    words[rectangles.len() * 4] = i32::try_from(indicator.fill).unwrap_or(i32::MAX);
     words
 }
 
 fn params_bytes(
-    placements: [Placement; 2],
+    cursor: Placement,
+    overlay: Plate,
     indicator: IndicatorPlacement,
     encoding: &[u32; ENCODING_WORDS],
 ) -> Vec<u8> {
-    let [cursor, overlay] = placements.map(placement_words);
-    let indicator = indicator_words(indicator);
+    let indicator = indicator_words(indicator, overlay.radius);
+    let cursor = placement_words(cursor);
+    let overlay = placement_words(overlay.area);
 
     cursor
         .iter()

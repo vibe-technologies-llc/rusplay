@@ -24,6 +24,9 @@ struct Params {
     indicator_bar_origin: vec2<i32>,
     indicator_bar_size: vec2<i32>,
     indicator_fill: i32,
+    indicator_plate_radius: i32,
+    indicator_bar_radius: i32,
+    overlay_radius: i32,
 }
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -41,8 +44,10 @@ const TRANSFER_PQ: u32 = 4u;
 const TRANSFER_HLG: u32 = 5u;
 const TRANSFER_EXTENDED_LINEAR: u32 = 6u;
 
-const OVERLAY_PLATE: f32 = 0.55;
-const INDICATOR_TRACK: f32 = 0.3;
+const OVERLAY_PLATE: f32 = 0.62;
+const INDICATOR_PLATE: f32 = 0.72;
+const INDICATOR_TRACK: f32 = 0.2;
+const TEXT_CONTRAST: f32 = 1.6;
 
 const DITHER_ORDERED: u32 = 1u;
 const DITHER_BLUE_NOISE: u32 = 2u;
@@ -163,41 +168,71 @@ fn with_cursor(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
     return apply(params.cursor_to_target, max(over.rgb, vec3<f32>(0.0))) + below * (1.0 - coverage);
 }
 
-fn with_overlay(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
-    let local = pixel - params.overlay_origin;
-    let inside = all(local >= vec2<i32>(0)) && all(local < params.overlay_size);
-
-    if !inside {
-        return below;
-    }
-
-    let ink = clamp(textureLoad(overlay, local, 0).r, 0.0, 1.0);
-    return mix(below * (1.0 - OVERLAY_PLATE), vec3<f32>(1.0), ink);
-}
-
 fn within(local: vec2<i32>, size: vec2<i32>) -> bool {
     return all(local >= vec2<i32>(0)) && all(local < size);
 }
 
-fn with_indicator(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
-    if !within(pixel - params.indicator_plate_origin, params.indicator_plate_size) {
+fn rounded(pixel: vec2<i32>, origin: vec2<i32>, size: vec2<i32>, radius: i32) -> f32 {
+    if !within(pixel - origin, size) {
+        return 0.0;
+    }
+
+    let half = vec2<f32>(size) * 0.5;
+    let corner = min(f32(radius), min(half.x, half.y));
+    let offset = abs(vec2<f32>(pixel - origin) + 0.5 - half) - half + corner;
+    let distance = length(max(offset, vec2<f32>(0.0))) + min(max(offset.x, offset.y), 0.0) - corner;
+    return clamp(0.5 - distance, 0.0, 1.0);
+}
+
+fn ink(coverage: f32) -> f32 {
+    return pow(clamp(coverage, 0.0, 1.0), TEXT_CONTRAST);
+}
+
+fn with_overlay(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
+    let plate = rounded(pixel, params.overlay_origin, params.overlay_size, params.overlay_radius);
+
+    if plate <= 0.0 {
         return below;
     }
 
-    let dimmed = below * (1.0 - OVERLAY_PLATE);
+    let dimmed = below * (1.0 - OVERLAY_PLATE * plate);
+    let coverage = textureLoad(overlay, pixel - params.overlay_origin, 0).r;
+    return mix(dimmed, vec3<f32>(1.0), ink(coverage));
+}
+
+fn with_indicator(pixel: vec2<i32>, below: vec3<f32>) -> vec3<f32> {
+    let plate = rounded(
+        pixel,
+        params.indicator_plate_origin,
+        params.indicator_plate_size,
+        params.indicator_plate_radius,
+    );
+
+    if plate <= 0.0 {
+        return below;
+    }
+
+    var light = below * (1.0 - INDICATOR_PLATE * plate);
+
     let label = pixel - params.indicator_label_origin;
     if within(label, params.indicator_label_size) {
-        let ink = clamp(textureLoad(indicator_label, label, 0).r, 0.0, 1.0);
-        return mix(dimmed, vec3<f32>(1.0), ink);
+        light = mix(light, vec3<f32>(1.0), ink(textureLoad(indicator_label, label, 0).r));
     }
 
-    let bar = pixel - params.indicator_bar_origin;
-    if within(bar, params.indicator_bar_size) {
-        let ink = select(INDICATOR_TRACK, 1.0, bar.x < params.indicator_fill);
-        return mix(dimmed, vec3<f32>(1.0), ink);
-    }
-
-    return dimmed;
+    let track = rounded(
+        pixel,
+        params.indicator_bar_origin,
+        params.indicator_bar_size,
+        params.indicator_bar_radius,
+    );
+    let filled = rounded(
+        pixel,
+        params.indicator_bar_origin,
+        vec2<i32>(params.indicator_fill, params.indicator_bar_size.y),
+        params.indicator_bar_radius,
+    );
+    light = mix(light, vec3<f32>(1.0), INDICATOR_TRACK * track);
+    return mix(light, vec3<f32>(1.0), filled);
 }
 
 fn composed(pixel: vec2<i32>) -> vec3<f32> {

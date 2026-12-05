@@ -1105,24 +1105,24 @@ fn fullscreen_hint(input: &InputConfig, displays: usize) -> Vec<String> {
     let mut lines = Vec::new();
 
     if input.escape_hold_ms != 0 {
-        lines.push("HOLD ESC TO EXIT FULLSCREEN".to_owned());
+        lines.push("Hold Esc to exit fullscreen".to_owned());
     }
     if input.hotkeys {
         lines.push(format!(
-            "{}+{:?} TOGGLES FULLSCREEN",
+            "{}+{:?} toggles fullscreen",
             chord_label(input.hotkey_chord),
             input.hotkey_fullscreen
         ));
     }
     if input.hotkeys && displays > 1 {
         lines.push(format!(
-            "{}+{:?} NEXT DISPLAY",
+            "{}+{:?} next display",
             chord_label(input.hotkey_chord),
             input.hotkey_next_display
         ));
     }
     lines.push(format!(
-        "{} RELEASES INPUT",
+        "{} releases input",
         chord_label(input.release_chord)
     ));
 
@@ -1521,21 +1521,21 @@ mod tests {
         assert_eq!(
             fullscreen_hint(&on, 1),
             [
-                "HOLD ESC TO EXIT FULLSCREEN",
-                "Ctrl+Alt+F TOGGLES FULLSCREEN",
-                "Ctrl+Alt+Shift RELEASES INPUT"
+                "Hold Esc to exit fullscreen",
+                "Ctrl+Alt+F toggles fullscreen",
+                "Ctrl+Alt+Shift releases input"
             ]
         );
         assert_eq!(
             fullscreen_hint(&on, 2),
             [
-                "HOLD ESC TO EXIT FULLSCREEN",
-                "Ctrl+Alt+F TOGGLES FULLSCREEN",
-                "Ctrl+Alt+N NEXT DISPLAY",
-                "Ctrl+Alt+Shift RELEASES INPUT"
+                "Hold Esc to exit fullscreen",
+                "Ctrl+Alt+F toggles fullscreen",
+                "Ctrl+Alt+N next display",
+                "Ctrl+Alt+Shift releases input"
             ]
         );
-        assert_eq!(fullscreen_hint(&bare, 2), ["Ctrl+Alt+Shift RELEASES INPUT"]);
+        assert_eq!(fullscreen_hint(&bare, 2), ["Ctrl+Alt+Shift releases input"]);
         assert_eq!(escape_hint(&on), " or hold Esc");
         assert_eq!(escape_hint(&bare), "");
     }

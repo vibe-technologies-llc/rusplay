@@ -539,34 +539,53 @@ paths:
   `round((position - hotspot) * target / space)` (the subtraction saturates), clipped by the
   picture. A shape whose image or scaled size exceeds the device's `max_texture_dimension_2d` is
   not drawn and counts once per shape and size in `StreamWindow::cursors_skipped`.
+- Overlay text (`window/text.rs`): `typeset(lines, TextStyle)` shapes each line with `swash`
+  (kerning only) and rasterizes it anti-aliased, hinted, at subpixel x positions, into an
+  `r8unorm` coverage `Mask` with the style's padding and line height. Two faces are embedded
+  with `include_bytes!` from `crates/rusplay-client/assets/fonts/`: `Face::Mono`, JetBrains Mono
+  Medium, for the statistics so space-padded columns line up, and `Face::Sans`, Inter SemiBold
+  (the variable font instanced at weight 600, optical size 14), for the hold indicator. Both are
+  subsets (Basic Latin, Latin-1, general punctuation, arrows, `−`, `≤`, `≥`) made by
+  `scripts/overlay-fonts.sh` from the Arch `inter-font` and `ttf-jetbrains-mono` files with
+  fontTools, about 35 KB each; a character outside them draws the font's missing glyph box. Their
+  OFL licences sit beside them and the Arch package installs them. Sizes follow the picture
+  height (`text_size_for`, a size at 1080 lines scaled linearly, with a floor), and every other
+  distance is a fixed share of the text size (`share`, rounded up), so the layout is one integer
+  key per layer.
 - Statistics overlay (`window/overlay.rs`): `StreamWindow::set_overlay(Option<OverlayText>)` sets up
   to `MAX_OVERLAY_LINES` lines of at most `MAX_OVERLAY_COLUMNS` characters, drawn in the picture's
   top-left corner. The subsurface sits above gpui's surface, so the overlay is part of
-  `compose.wgsl` and not a separate surface. `OverlayLayer` rasterizes the text on the CPU from a
-  built-in 5x7 bitmap font (`window/overlay/font.rs`: space, digits, letters shown in capitals,
-  and `.,:-/%+()=_`; anything else is `?`) into an `r8unorm` ink mask scaled by
-  `target.height / 540` (at least 1), and re-uploads it only when the text or the scale changes.
-  The shader blends it after the cursor in linear target light: the rectangle darkens the picture
-  by a constant plate alpha and the ink is 1.0, the target's reference white, and the result is
-  encoded and dithered with everything else. `None`, blank text or a mask past
-  `max_texture_dimension_2d` draws nothing. The overlay is stored in `Pending` like the layout,
-  so setting it wakes the window thread and a static picture redraws with the retained frame.
+  `compose.wgsl` and not a separate surface. `OverlayLayer` typesets the text in `Face::Mono` at
+  15 px for 1080 lines (at least 11), line height 7/5 of it, padding 2/3 by 1/2, a margin of
+  4/5 from the picture's corner and a plate radius of 2/5 (`style_for`, `margin_for`,
+  `radius_for`), and re-uploads the mask only when the text or the size changes. The shader
+  blends it after the cursor in linear target light: a rounded plate (`rounded`, a signed
+  distance to the rounded rectangle, anti-aliased over one pixel) darkens the picture by
+  `OVERLAY_PLATE` (0.62), and the ink goes to 1.0, the target's reference white, weighted by
+  `coverage ^ TEXT_CONTRAST` (1.6), because a linear-light blend of light text over a dark plate
+  otherwise reads as bold and blurred; the result is encoded and dithered with everything else.
+  `None`, blank text or a mask past `max_texture_dimension_2d` draws nothing. The overlay is
+  stored in `Pending` like the layout, so setting it wakes the window thread and a static picture
+  redraws with the retained frame.
 - Hold indicator (`window/indicator.rs`): `StreamWindow::set_hold_indicator(Option<HoldIndicator
   { since, hold, label }>)` shows the Esc hold countdown (`input.md`); `HoldLabel` is
-  `ExitFullscreen` or `ReleaseInput`, drawn as `HOLD ESC TO EXIT FULLSCREEN` / `HOLD ESC TO
-  RELEASE INPUT`. It is the last layer of `compose.wgsl` (`with_indicator`, after the overlay): a
-  plate centred horizontally `16 * scale` pixels below the top of the picture (scale twice the
-  overlay's, `2 * max(1, height / 540)`), darkened like the overlay plate, holding the label in
-  the overlay font and a bar under it, the filled part in reference white and the track at 0.3
-  ink. The label is rasterized with the overlay's `rasterize` and uploaded as an `r8unorm` mask
-  (`overlay::upload_mask`) once per label and scale, and kept while the indicator is hidden. The
-  geometry (`placement_for`: plate, label and bar rectangles, a plate wider than the picture stays
-  centred and is clipped) and the fill (`fill_width`, `round(bar * progress)` with progress
-  `(now - since) / hold` clamped to 0..1) are pure and unit tested; the fill is computed on every
-  draw and goes to the shader as a uniform, so the bar animates with no texture upload. A
-  changed indicator wakes the window thread like the overlay; while one is set the thread also
-  wakes `redraw_interval` after each draw (the last presented `refresh`, 1/60 s without one, at
-  least 2 ms) and redraws the retained frame, and setting `None` redraws once and stops the timer.
+  `ExitFullscreen` or `ReleaseInput`, drawn as `Hold Esc to exit fullscreen` / `Hold Esc to
+  release input`. It is the last layer of `compose.wgsl` (`with_indicator`, after the overlay): a
+  rounded plate centred horizontally near the top of the picture, darkened by `INDICATOR_PLATE`
+  (0.72), with the label in `Face::Sans` (18 px for 1080 lines, at least 13) centred in it and a
+  rounded bar under the label, its track a 0.2 white wash and its filled part reference white.
+  The plate's distances are shares of the text size (`Spacing`: top margin 2, side insets 6/5,
+  top inset 4/5, gap 1/2, bar height 1/5 but at least 3 px, bottom inset 1, bar at least 12 text
+  sizes wide, plate radius 3/5, bar radius half its height). The label is typeset and uploaded as
+  an `r8unorm` mask (`overlay::upload_mask`) once per label and size, and kept while the
+  indicator is hidden. The geometry (`placement_for`: plate, label and bar rectangles, a plate
+  wider than the picture stays centred and is clipped) and the fill (`fill_width`,
+  `round(bar * progress)` with progress `(now - since) / hold` clamped to 0..1) are pure and unit
+  tested; the fill is computed on every draw and goes to the shader as a uniform, so the bar
+  animates with no texture upload. A changed indicator wakes the window thread like the overlay;
+  while one is set the thread also wakes `redraw_interval` after each draw (the last presented
+  `refresh`, 1/60 s without one, at least 2 ms) and redraws the retained frame, and setting
+  `None` redraws once and stops the timer.
 - Input: `capture_input(&ClientStream, &InputConfig)` attaches a `WaylandCapture` to the same
   `WaylandTarget` (the window's own surface) with `CaptureOptions::from(input)`, sending into
   `ClientStream::input()`, and sets its region from the current layout; every later `set_layout`
@@ -635,9 +654,9 @@ paths:
   compositor advertises `wp_commit_timing_manager_v1` and `wp_fifo_manager_v1`.
 - GPU tests (no compositor needed) compose into an offscreen texture: 1:1 copy, premultiplied
   blend inside the cursor rectangle only, clipping at the edge, the cursor layer's scaled size
-  and origin, the overlay's pixels inside its rectangle only and nothing drawn without one, the same
-  for the hold indicator's plate, label ink, bar fill and track (and its label uploaded once per
-  label), and the encodings and dithering listed in `color.md`. The subsurface and swapchain paths need a running compositor and are only checked
+  and origin, the overlay's pixels inside its rounded plate only and nothing drawn without one, the same
+  for the hold indicator's plate, label ink, bar fill and track, rounded corners leaving the
+  picture outside the arc (and the label uploaded once per label), and the encodings and dithering listed in `color.md`. The subsurface and swapchain paths need a running compositor and are only checked
   by running the app.
 
 ## Host book

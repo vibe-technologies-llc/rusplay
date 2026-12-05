@@ -1,19 +1,16 @@
-mod font;
-
-use font::{GLYPH_HEIGHT, GLYPH_WIDTH, glyph, lit};
 use rusplay_core::Resolution;
 
-use crate::window::compose::Placement;
+use crate::window::{
+    compose::{Placement, Plate},
+    text::{Face, Mask, TextStyle, typeset},
+};
 
 pub const MAX_OVERLAY_LINES: usize = 16;
 pub const MAX_OVERLAY_COLUMNS: usize = 96;
 
-const CELL_WIDTH: usize = GLYPH_WIDTH + 1;
-const CELL_HEIGHT: usize = GLYPH_HEIGHT + 1;
-pub(crate) const PADDING: usize = 2;
-const MARGIN: usize = 4;
-const REFERENCE_HEIGHT: u32 = 540;
-const INK: u8 = 255;
+const REFERENCE_HEIGHT: f32 = 1080.0;
+const TEXT_SIZE_AT_REFERENCE: f32 = 15.0;
+const MIN_TEXT_SIZE: u32 = 11;
 const OVERLAY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,78 +38,60 @@ impl OverlayText {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.columns() == 0
-    }
-
-    fn columns(&self) -> usize {
-        self.lines
-            .iter()
-            .map(|line| line.chars().count())
-            .max()
-            .unwrap_or(0)
+        self.lines.iter().all(|line| line.trim().is_empty())
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Mask {
-    pub width: u32,
-    pub height: u32,
-    pub coverage: Vec<u8>,
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+pub(crate) fn text_size_for(target: Resolution, at_reference: f32, minimum: u32) -> u32 {
+    let scaled = at_reference * target.height as f32 / REFERENCE_HEIGHT;
+
+    (scaled.round() as u32).max(minimum)
 }
 
-pub(crate) fn scale_for(target: Resolution) -> u32 {
-    (target.height / REFERENCE_HEIGHT).max(1)
+pub(crate) fn size_for(target: Resolution) -> u32 {
+    text_size_for(target, TEXT_SIZE_AT_REFERENCE, MIN_TEXT_SIZE)
 }
 
-pub(crate) fn origin_for(scale: u32) -> [i32; 2] {
-    let margin = i32::try_from(MARGIN).unwrap_or(0) * i32::try_from(scale).unwrap_or(i32::MAX);
-
-    [margin, margin]
+pub(crate) fn share(size: u32, numerator: u32, denominator: u32) -> u32 {
+    (size * numerator).div_ceil(denominator)
 }
 
-pub(crate) fn rasterize(text: &OverlayText, scale: u32) -> Option<Mask> {
+pub(crate) fn style_for(size: u32) -> TextStyle {
+    TextStyle {
+        face: Face::Mono,
+        size,
+        line_height: share(size, 7, 5),
+        padding: [share(size, 2, 3), share(size, 1, 2)],
+    }
+}
+
+pub(crate) fn margin_for(size: u32) -> i32 {
+    i32::try_from(share(size, 4, 5)).unwrap_or(0)
+}
+
+pub(crate) fn radius_for(size: u32) -> u32 {
+    share(size, 2, 5)
+}
+
+pub(crate) fn rasterize(text: &OverlayText, size: u32) -> Option<Mask> {
     if text.is_empty() {
         return None;
     }
 
-    let scale = usize::try_from(scale).ok()?;
-    let columns = PADDING * 2 + text.columns() * CELL_WIDTH;
-    let rows = PADDING * 2 + text.lines.len() * CELL_HEIGHT;
-
-    let (width, height) = (columns * scale, rows * scale);
-
-    let mut coverage = vec![0u8; width * height];
-
-    for (line_index, line) in text.lines.iter().enumerate() {
-        for (column_index, character) in line.chars().enumerate() {
-            let shape = glyph(character);
-            for (row, bits) in shape.iter().enumerate() {
-                for column in (0..GLYPH_WIDTH).filter(|column| lit(*bits, *column)) {
-                    let x = (PADDING + column_index * CELL_WIDTH + column) * scale;
-                    let y = (PADDING + line_index * CELL_HEIGHT + row) * scale;
-                    for dy in 0..scale {
-                        let start = (y + dy) * width + x;
-
-                        coverage[start..start + scale].fill(INK);
-                    }
-                }
-            }
-        }
-    }
-
-    Some(Mask {
-        width: u32::try_from(width).ok()?,
-        height: u32::try_from(height).ok()?,
-        coverage,
-    })
+    typeset(&text.lines, style_for(size))
 }
 
 #[derive(Debug)]
 struct Uploaded {
     text: OverlayText,
-    scale: u32,
+    size: u32,
     view: wgpu::TextureView,
-    size: [u32; 2],
+    extent: [u32; 2],
 }
 
 #[derive(Debug, Default)]
@@ -127,28 +106,33 @@ impl OverlayLayer {
         queue: &wgpu::Queue,
         text: Option<&OverlayText>,
         target: Resolution,
-    ) -> Option<(wgpu::TextureView, Placement)> {
+    ) -> Option<(wgpu::TextureView, Plate)> {
         let Some(text) = text else {
             self.uploaded = None;
             return None;
         };
-        let scale = scale_for(target);
+        let size = size_for(target);
 
         let current = self
             .uploaded
             .as_ref()
-            .is_some_and(|uploaded| uploaded.scale == scale && uploaded.text == *text);
+            .is_some_and(|uploaded| uploaded.size == size && uploaded.text == *text);
 
         if !current {
-            self.uploaded = upload(device, queue, text, scale);
+            self.uploaded = upload(device, queue, text, size);
         }
 
         self.uploaded.as_ref().map(|uploaded| {
+            let margin = margin_for(size);
+
             (
                 uploaded.view.clone(),
-                Placement {
-                    origin: origin_for(scale),
-                    size: uploaded.size,
+                Plate {
+                    area: Placement {
+                        origin: [margin, margin],
+                        size: uploaded.extent,
+                    },
+                    radius: radius_for(size),
                 },
             )
         })
@@ -159,15 +143,15 @@ fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     text: &OverlayText,
-    scale: u32,
+    size: u32,
 ) -> Option<Uploaded> {
-    let mask = rasterize(text, scale)?;
+    let mask = rasterize(text, size)?;
 
     Some(Uploaded {
         text: text.clone(),
-        scale,
+        size,
         view: upload_mask(device, queue, &mask, "rusplay-overlay")?,
-        size: [mask.width, mask.height],
+        extent: [mask.width, mask.height],
     })
 }
 

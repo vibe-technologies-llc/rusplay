@@ -25,8 +25,8 @@ written as words, and numbers that hold still.
 - **No logo tile, avatars or taglines.** The titlebar shows the wordmark. Page tabs are underline
   tabs.
 - **Sentence case everywhere.** Group headings are `group_heading` (muted, semibold, no rule) and
-  never uppercase. The fullscreen overlay is the exception, since its bitmap font only has
-  capitals.
+  never uppercase. The stream overlay follows it too (`Hold Esc to exit fullscreen`, `ms`, `Hz`,
+  `dB`); acronyms such as `FPS`, `E2E` and `VRR` stay capitals.
 - **State is a word, not a pill.** `state_text(label, Tone)` is coloured text; `status_dot` is a
   plain 6px dot used only for a live state (stream header, host status). At most one state word
   per row.

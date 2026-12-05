@@ -4710,6 +4710,7 @@ dependencies = [
  "rusplay-protocol",
  "rusplay-scale",
  "rustix",
+ "swash",
  "tempfile",
  "thiserror 2.0.21",
  "wayland-client",
