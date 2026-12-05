@@ -7,7 +7,8 @@ scaling filters), and treats every tunable as a configuration option.
 
 ## Architecture
 
-A Cargo workspace of `crates/rusplay-*`, Rust edition 2024 on the current stable toolchain.
+A Cargo workspace of `crates/rusplay-*` plus `xtask/` (the repository's task runner, `cargo xtask`,
+`.claude/rules/tooling.md`), Rust edition 2024 on the current stable toolchain.
 
 | Crate | Role |
 |---|---|
@@ -58,35 +59,40 @@ the `decode` bitstream parsers (through its `fuzzing` feature).
 
 | Task | Command |
 |---|---|
+| Everything CI checks, after formatting | `cargo xtask check` |
 | Build | `cargo build --workspace --all-features` |
-| Lint | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
-| Test | `scripts/test.sh --workspace --all-features` |
-| Format | `rust-formatter` (never `cargo fmt`/`rustfmt`) |
-| Format check | `rust-formatter --check` |
-| Comment scan | `scripts/check-comments.sh` |
-| Nested KWin run | `cargo nextest run -p rusplay-hostd --features pipewire,svt-av1 --test nested --run-ignored only` |
-| Hardware test run | `RUSPLAY_REQUIRE_HW=1 scripts/test.sh --workspace --all-features` |
-| Fuzz a decoder | `cargo +nightly fuzz run <target>` in `fuzz/` (`discovery`, `pairing`, `reconnect`, `control`, `clipboard`, `cursor`, `input`, `headers`, `reassembly`, `decode_h264`, `decode_hevc`, `decode_av1`, `decode_software`, `decode_color`); the `decode_*` targets run with `-O` (release arithmetic) |
+| Lint | `cargo xtask lint` (clippy, all targets and features, `-D warnings`) |
+| Test | `cargo xtask test` (`--workspace --all-features`; other nextest arguments after `--`) |
+| Format | `cargo xtask fmt` (`rust-formatter`; never `cargo fmt`/`rustfmt`) |
+| Format check | `cargo xtask fmt --check` |
+| Comment scan | `cargo xtask comments` |
+| Nested KWin run | `cargo xtask nested` |
+| Hardware test run | `cargo xtask test --require-hw` |
+| Fuzz a decoder | `cargo xtask fuzz <target>` (`discovery`, `pairing`, `reconnect`, `control`, `clipboard`, `cursor`, `input`, `headers`, `reassembly`, `decode_h264`, `decode_hevc`, `decode_av1`, `decode_software`, `decode_color`); it runs `cargo +nightly fuzz run` in `fuzz/`, with `-O` (release arithmetic) for the `decode_*` targets |
 | Release / profiling build | `cargo build --release` / `cargo build --profile profiling` |
 | Daemon with encoders and PipeWire | `cargo build --release -p rusplay-hostd --features vaapi,nvenc,software-encoders,pipewire,input,flac` |
 | App with decoders and host encoders | `cargo build --release -p rusplay-app --features vaapi,nvdec,software,ffmpeg,input` |
 | Arch package of the working tree | `makepkg -si` in `dist/arch` |
-| Regenerate the overlay fonts | `scripts/overlay-fonts.sh` (needs fontTools and the Arch `inter-font` and `ttf-jetbrains-mono` packages) |
+| Regenerate the overlay fonts | `cargo xtask overlay-fonts` (needs fontTools and the Arch `inter-font` and `ttf-jetbrains-mono` packages) |
 
-Tests run on cargo-nextest, one process per test. `scripts/test.sh` passes its arguments to
+`cargo xtask` runs from the repository root. CI (`.github/workflows/ci.yml`) runs the format
+check, the comment scan, clippy and the tests on every push to `master` and every pull request.
+
+Tests run on cargo-nextest, one process per test. `cargo xtask test` passes its arguments to
 `cargo nextest run` and prints the tests that skipped at run time after the summary. There is no
 `cargo test --doc` step: doc comments are banned, so no doctests exist.
 
 Tests that need a GPU, a VAAPI render node or an NVIDIA driver skip when it is missing, writing
 `skipped <test>: <reason>` to stderr and, when `RUSPLAY_SKIP_LOG` names a file, appending it there,
-which is how `scripts/test.sh` collects them past nextest's output capture. With
+which is how `cargo xtask test` collects them past nextest's output capture. With
 `RUSPLAY_REQUIRE_HW=1` a missing device fails the test instead; a device that exists but lacks a
 codec, chroma or bit depth still skips visibly. The skip logic is `src/hardware.rs` in each crate
 with such tests, included by path from that crate's integration tests.
 
 Profiles: dev builds at `opt-level = 1`. Release uses thin LTO, one codegen unit, stripped
 symbols and `panic = "abort"`. `profiling` is release with debug info, no stripping and unwinding
-panics. `.cargo/config.toml` builds x86_64 with `target-cpu=native`.
+panics. `.cargo/config.toml` builds x86_64 with `target-cpu=native` (CI overrides it, see
+`.claude/rules/tooling.md`) and defines the `xtask` alias.
 
 Commits are `type: summary` with `feat`, `bugfix`, `chore`, `refactor`, `perf`, `docs` or `test`,
 with no trailers or attribution lines. The full pre-commit procedure is the `check` skill.
@@ -123,6 +129,7 @@ that implements it. The format is in `.claude/rules/roadmap.md`.
 | `.claude/rules/hostd.md` | Headless host binary: arguments and config discovery |
 | `.claude/rules/client.md` | Client session: stages, feedback, frame hand-off and colour |
 | `.claude/rules/host.md` | Host session: accept, stages, keyframes, GPU capture → encode pipeline |
+| `.claude/rules/tooling.md` | `cargo xtask` and CI: commands, the comment scanner, the hook, the workflow |
 | `.claude/rules/quality.md` | PSNR and XPSNR: the FFmpeg-exact XPSNR, its reference sequences, host sampling |
 
 ## Skills

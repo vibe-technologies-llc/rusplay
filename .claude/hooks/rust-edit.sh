@@ -16,7 +16,17 @@ case "$file" in
     *) exit 0 ;;
 esac
 
-if ! report=$(perl "$root/scripts/check-comments.pl" "$file"); then
-    printf 'Comments are banned in this project (see .claude/rules/style.md). Move what they say into names, types or docs:\n%s\n' "$report" >&2
-    exit 2
-fi
+report=$(cd "$root" && cargo xtask comments "$file" 2>/dev/null)
+status=$?
+
+case "$status" in
+    0) ;;
+    1)
+        printf 'Comments are banned in this project (see .claude/rules/style.md). Move what they say into names, types or docs:\n%s\n' "$report" >&2
+        exit 2
+        ;;
+    *)
+        printf 'cargo xtask comments could not scan %s (exit %s); run it by hand to see why\n' "$file" "$status" >&2
+        exit 1
+        ;;
+esac

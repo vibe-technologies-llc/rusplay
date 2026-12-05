@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: -C target-cpu=x86-64-v3
+  SYSTEM_PACKAGES: >-
+    git rustup clang nasm pkgconf ffmpeg libva pipewire svt-av1 x264 x265 wayland
+    libxkbcommon vulkan-icd-loader fontconfig freetype2
+
+jobs:
+  lint:
+    name: Format, comments and clippy
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 120
+    steps:
+      - name: Install system packages
+        run: pacman -Syu --noconfirm --needed $SYSTEM_PACKAGES
+
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup toolchain install nightly --profile minimal --component rustfmt
+          rustup default stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install rust-formatter
+        run: cargo install --locked --git https://github.com/vibe-technologies-llc/rust-formatter
+
+      - name: Format check
+        run: cargo xtask fmt --check
+
+      - name: Comment scan
+        run: cargo xtask comments
+
+      - name: Clippy
+        run: cargo xtask lint
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 120
+    steps:
+      - name: Install system packages
+        run: pacman -Syu --noconfirm --needed $SYSTEM_PACKAGES cargo-nextest
+
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo xtask test
+        env:
+          NEXTEST_PROFILE: ci

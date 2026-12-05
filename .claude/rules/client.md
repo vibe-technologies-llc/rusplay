@@ -546,7 +546,7 @@ paths:
   Medium, for the statistics so space-padded columns line up, and `Face::Sans`, Inter SemiBold
   (the variable font instanced at weight 600, optical size 14), for the hold indicator. Both are
   subsets (Basic Latin, Latin-1, general punctuation, arrows, `−`, `≤`, `≥`) made by
-  `scripts/overlay-fonts.sh` from the Arch `inter-font` and `ttf-jetbrains-mono` files with
+  `cargo xtask overlay-fonts` from the Arch `inter-font` and `ttf-jetbrains-mono` files with
   fontTools, about 35 KB each; a character outside them draws the font's missing glyph box. Their
   OFL licences sit beside them and the Arch package installs them. Sizes follow the picture
   height (`text_size_for`, a size at 1080 lines scaled linearly, with a floor), and every other

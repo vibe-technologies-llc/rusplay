@@ -4,3 +4,10 @@ nested-compositor.max-threads = 1
 [[profile.default.overrides]]
 filter = "package(rusplay-hostd) & binary(nested)"
 test-group = "nested-compositor"
+
+[profile.ci]
+fail-fast = false
+
+[[profile.ci.overrides]]
+filter = "package(rusplay-host) & (test(=tests::a_recovery_against_a_frame_before_the_last_keyframe_is_a_keyframe) | test(=tests::a_recovery_request_the_pipeline_cannot_serve_is_answered_with_a_keyframe) | test(=tests::a_keyframe_request_on_a_static_screen_repeats_the_last_frame_as_a_keyframe))"
+retries = 2

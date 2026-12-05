@@ -1,0 +1,72 @@
+use std::{io, path::PathBuf, process::ExitStatus};
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum XtaskError {
+    #[error(transparent)]
+    Arguments(#[from] lexopt::Error),
+    #[error("no command given, run `cargo xtask help` for the list")]
+    CommandMissing,
+    #[error("unknown command {0:?}")]
+    UnknownCommand(String),
+    #[error("unexpected argument {0:?}")]
+    UnexpectedArgument(String),
+    #[error("fuzz needs a target")]
+    FuzzTargetMissing,
+    #[error("xpsnr-reference needs a fixture directory")]
+    FixtureDirectoryMissing,
+    #[error("could not start {program}")]
+    Spawn {
+        program: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{program} failed with {status}")]
+    CommandFailed { program: String, status: ExitStatus },
+    #[error("could not read {}", path.display())]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not list {}", path.display())]
+    ListDirectory {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not create {}", path.display())]
+    CreateDirectory {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not copy {} to {}", from.display(), to.display())]
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not create a scratch file")]
+    ScratchFile(#[source] io::Error),
+    #[error("{count} comment(s) found, and comments are banned (.claude/rules/style.md)")]
+    CommentsFound { count: usize },
+    #[error("line {line} of {} is not `<name> <size> <format> <fps>`", path.display())]
+    MalformedCase { path: PathBuf, line: usize },
+    #[error("ffmpeg reported no xpsnr scores for case {name}")]
+    ScoresMissing { name: String },
+}
+
+impl XtaskError {
+    pub const COMMENTS_FOUND_EXIT_CODE: u8 = 1;
+    pub const FAILURE_EXIT_CODE: u8 = 2;
+
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::CommentsFound { .. } => Self::COMMENTS_FOUND_EXIT_CODE,
+            _ => Self::FAILURE_EXIT_CODE,
+        }
+    }
+}

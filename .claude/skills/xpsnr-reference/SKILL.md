@@ -11,7 +11,7 @@ are what FFmpeg's `xpsnr` filter reports for the third frame.
 
 1. Add or change the case in `CASES` (name, size, chroma, depth, frame rate) with any expected
    values, for example `[0.0, 0.0, 0.0]`.
-2. Run `scripts/xpsnr-reference.sh <scratch directory>`. It runs the ignored
+2. Run `cargo xtask xpsnr-reference <scratch directory>`. It runs the ignored
    `write_xpsnr_fixtures` test with `RUSPLAY_XPSNR_FIXTURE_DIR` set, which writes
    `<case>.src.yuv`, `<case>.rec.yuv` and `cases.txt`, then runs
    `ffmpeg -lavfi "[0:v][1:v]xpsnr,metadata=print:file=-"` on each pair and prints

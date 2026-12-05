@@ -115,7 +115,7 @@ paths:
     `itut_t35` list) into the struct that nothing released, leaking it for every picture.
   - `rust-toolchain.toml` is deleted, since rustup would install its pinned old nightly from
     inside the directory.
-  `vendor/` is excluded from `scripts/check-comments.sh` and from the `rust-edit.sh` hook, and
+  `vendor/` is excluded from `cargo xtask comments` and from the `rust-edit.sh` hook, and
   `rust-formatter` does not reach it (the manifest is not a workspace member), so the vendored
   source keeps upstream's comments and style. The vendored copy and its `[patch]` entries go
   away once an upstream release carries these fixes; update the `rav1d` version in

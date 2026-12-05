@@ -1,2 +1,5 @@
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "target-cpu=native"]
+
+[alias]
+xtask = "run --quiet --package xtask --target-dir target/xtask --"

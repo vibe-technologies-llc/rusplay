@@ -1,0 +1,63 @@
+---
+paths:
+  - "xtask/**"
+  - ".github/**"
+  - ".cargo/config.toml"
+  - ".config/nextest.toml"
+  - ".claude/hooks/**"
+---
+
+# Tooling: `cargo xtask` and CI
+
+- **Every repeated repository task is a `cargo xtask` command**, not a shell script. `xtask/` is a
+  workspace member (`members = ["crates/*", "xtask"]`), so clippy, the tests and the style rules
+  cover it like any crate. `cargo xtask help` lists the commands; `CLAUDE.md` maps them to tasks.
+  A new procedure that is run the same way twice gets a subcommand in `xtask/src/cli.rs`, a
+  function in `tasks.rs` (or its own module when it has logic worth testing), and a row in the
+  `CLAUDE.md` commands table.
+- **The alias builds xtask into `target/xtask`** (`.cargo/config.toml`:
+  `run --quiet --package xtask --target-dir target/xtask --`). Its own build directory means
+  `cargo xtask` never waits on the lock of a workspace build running at the same time, which the
+  edit hook depends on. The alias resolves `target/xtask` against the working directory, so run
+  it from the repository root; xtask itself always runs its children from the root it was
+  compiled in.
+- **xtask has the dependencies of a small tool only**: `lexopt` for arguments, `thiserror` for
+  `XtaskError`, `tempfile` for the skip log and the font scratch directory. Child processes go
+  through `process::run` (inherits stdio) or `process::capture` (returns the output), both of
+  which turn a failed start or a non-zero exit into `Spawn` or `CommandFailed`.
+- **Exit codes**: 1 means `cargo xtask comments` found comments (`CommentsFound`); every other
+  failure exits 2. The hook relies on the distinction.
+- **The comment scanner (`xtask/src/comments.rs`)** is a line-by-line state machine, one per
+  language: Rust and WGSL share the Rust one (strings, raw strings with their hashes, char and
+  byte literals including `'"'` and `'\u{…}'`, carried across lines), TOML has its own (basic,
+  literal and both multi-line strings). It reports `path:line: text` on stdout. With no files it
+  walks the tree in sorted order, skipping every directory named `target` or `.git` and the
+  root-relative `vendor`, `dist/arch/src`, `dist/arch/pkg` and `.claude/worktrees`.
+- **`.claude/hooks/rust-edit.sh`** runs `rust-formatter` on an edited `.rs` file, then
+  `cargo xtask comments <file>` on any edited `.rs`, `.wgsl` or `.toml` outside `vendor/`. Exit 1
+  blocks the edit with the report; any other failure (xtask not compiling, for one) is a
+  non-blocking warning, so a broken xtask never wedges editing.
+- **`cargo xtask test`** creates a temporary file, passes it as `RUSPLAY_SKIP_LOG`, runs
+  `cargo nextest run` (with `--workspace --all-features` only when no arguments are given) and
+  then prints the sorted skips, even when tests failed. `--require-hw` sets
+  `RUSPLAY_REQUIRE_HW=1`.
+- **CI is `.github/workflows/ci.yml`**: two jobs in parallel on `archlinux:base-devel`
+  containers, because the build generates bindings against the system's libva, SVT-AV1, x264,
+  x265 and FFmpeg headers and Arch carries the versions the code is written against (the same
+  ones `dist/arch/PKGBUILD` builds with). `SYSTEM_PACKAGES` in the workflow is the one list of
+  build dependencies; a backend that needs a new system library adds it there and to the
+  PKGBUILD in the same commit.
+  - `lint` installs nightly `rustfmt` and `rust-formatter` (from its git repository, since it is
+    not on crates.io), then runs `cargo xtask fmt --check`, `cargo xtask comments` and
+    `cargo xtask lint`.
+  - `test` installs `cargo-nextest` from pacman and runs `cargo xtask test` with
+    `NEXTEST_PROFILE=ci` (`.config/nextest.toml`: no fail-fast). The runners have no GPU,
+    render node, NVIDIA driver or compositor, so the hardware tests skip and the skip list ends
+    the log.
+  - CI sets `RUSTFLAGS=-C target-cpu=x86-64-v3`, replacing the `target-cpu=native` of
+    `.cargo/config.toml`: `Swatinem/rust-cache` restores `target/` on whatever CPU the next
+    runner has, and native code from a newer CPU would die there with an illegal instruction.
+    It also sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_INCREMENTAL=0` to keep the build within
+    the runner's disk and the cache small.
+  - `cargo xtask check` locally runs the same steps after formatting, so a tree that passes it
+    passes CI.

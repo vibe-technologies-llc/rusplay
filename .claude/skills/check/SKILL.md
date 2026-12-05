@@ -5,13 +5,16 @@ description: Run Rusplay's full verification (format, comment scan, clippy, test
 
 # Check
 
-Run from the repository root and stop at the first failure:
+Run `cargo xtask check` from the repository root. It stops at the first failure of, in order:
 
-1. `rust-formatter` to format Rust and TOML, then `rust-formatter --check` to confirm it is clean.
-   Never `cargo fmt`.
-2. `scripts/check-comments.sh`. Any output is a comment that must go.
-3. `cargo clippy --workspace --all-targets --all-features -- -D warnings`
-4. `scripts/test.sh --workspace --all-features` (cargo-nextest; it lists run-time hardware skips after the summary)
+1. `cargo xtask fmt`, formatting Rust and TOML through `rust-formatter` (never `cargo fmt`), then
+   `cargo xtask fmt --check` to confirm it is clean.
+2. `cargo xtask comments`. Any finding is a comment that must go.
+3. `cargo xtask lint`: clippy over the workspace, all targets and features, `-D warnings`.
+4. `cargo xtask test`: cargo-nextest with `--workspace --all-features`, listing the run-time
+   hardware skips after the summary.
+
+CI runs the same steps, minus the formatting write, so a tree that passes here passes there.
 
 Fix failures at the source. Do not add `#[allow]` to quiet clippy unless the lint is wrong for that
 exact item, and then on the narrowest item.
