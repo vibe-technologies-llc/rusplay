@@ -6,7 +6,7 @@ paths:
 # Desktop app
 
 - The UI is gpui from the Zed repository (git dependency pinned to a `rev`), running on its
-  Wayland backend only. The root `Cargo.toml` declares `gpui` and `gpui_platform` once at the
+  Wayland backend on Linux and its own backends on Windows and macOS (`platforms.md`). The root `Cargo.toml` declares `gpui` and `gpui_platform` once at the
   same `rev` with `default-features = false`, and `rusplay-app` enables `gpui_platform/wayland`.
   The X11 features stay off, which keeps `x11rb` and `xim` out of the tree. The root also carries
   the `[patch.crates-io]` entries (`async-task`, `calloop`, `khronos-egl`) that Zed's own
@@ -27,13 +27,15 @@ paths:
   the scaled texture is composed straight into the swapchain with no copy and no wait on gpui's
   frame loop. The workspace `wgpu` is the same git rev gpui uses, so the app links one
   wgpu crate (`dependencies.md`); the stream's device and gpui's still share no handle.
-- The app gets the `wl_display` and `wl_surface` pointers from gpui's `Window` through
+- The app gets the raw window and display handles from gpui's `Window` through
   `raw-window-handle` (`HasWindowHandle::window_handle` explicitly, since `Window` has an inherent
-  method of the same name). Their validity is the one `unsafe` contract: the `StreamWindow` lives
+  method of the same name) and passes them as a `WindowTarget`, whatever the OS (`session.rs`,
+  `attach_window`; a window without handles is `SessionError::WindowHandleUnavailable`). Their validity is the one `unsafe` contract: the `StreamWindow` lives
   in the `StreamView` of the same window, and the root ends the stream on `Quit` and in
   `on_window_should_close`, before gpui destroys the surface.
-- Features: `pipewire` and `flac` are on by default (audio playback and FLAC on the client, screen
-  capture and audio capture on the host); the decoders and encoders are opt-in. `vaapi` forwards to
+- Features: `cpal`, `pipewire` and `flac` are on by default (audio playback through cpal on
+  Windows and macOS or PipeWire on Linux, FLAC on the client, screen capture and audio capture on
+  the Linux host); the decoders and encoders are opt-in. `vaapi` forwards to
   `rusplay-client` and `rusplay-host` (decode and encode), `nvdec`, `software` and `software-asm`
   to the client, `ffmpeg` to the client (libavcodec H.264 and HEVC on the software decoder), and
   `nvenc`, `software-encoders` (`x264`, `x265`, `svt-av1`) and `input` (host
@@ -67,8 +69,20 @@ paths:
   app stays open on the Hosts page. `--exit-on-disconnect` quits on any `StreamEvent::Ended` (a
   failed connect included, whose message goes to stderr) and when the stream view cannot be
   opened. A usage error exits with status 2.
-- The window asks for client-side decorations (`WindowDecorations::Client`) and draws its own
-  titlebar: brand on the left, the page tabs in the middle (hidden while a stream exists), window
+- Off Linux the app is a client only: `hosting`, `host_page`, `HostJsonLog`, `Page::Hosting`,
+  the Host role of the settings page (`settings/role.rs` `ROLES`), the encoder probe
+  (`probe_encoder` answers that hosting is unavailable) and the helpers only they use are
+  `cfg(target_os = "linux")`, the clipboard opener goes straight to the focus fallback, and the
+  display defaults of the colour target rows come from `rusplay_client::current_display`, which
+  is `None` there. `cpal` is a default feature beside `flac` and `pipewire` (each inert where its
+  backend does not exist), and `gpui_platform` enables `font-kit` (macOS text) and
+  `runtime_shaders` (Metal shaders compiled at start, so building needs no Metal toolchain). On
+  Windows `main.rs` sets `GPUI_DISABLE_DIRECT_COMPOSITION=1` before gpui starts (unless already
+  set), because gpui's DirectComposition visual is topmost over child windows and would hide the
+  stream window (`platform-win32.md`).
+- On Linux the window asks for client-side decorations (`WindowDecorations::Client`; Windows and
+  macOS use native decorations through `WINDOW_DECORATIONS` in `main.rs`, so `Frame::is_client`
+  is false there and the window controls do not show) and draws its own titlebar: brand on the left, the page tabs in the middle (hidden while a stream exists), window
   controls on the right. Dragging the bar moves the window (`start_window_move` on the first mouse
   move after a press, so clicks still reach the tabs, which `occlude` the bar), a double click
   maximizes and a right click opens the compositor's window menu. `chrome::frame` pads the root by

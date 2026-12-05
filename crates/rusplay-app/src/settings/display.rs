@@ -1,4 +1,4 @@
-use rusplay_client::{query_display, resolve_target};
+use rusplay_client::{current_display, resolve_target};
 use rusplay_config::DisplayTargetConfig;
 use rusplay_core::{ColorPrimaries, TransferFunction};
 
@@ -15,7 +15,7 @@ pub struct DisplayColorDefaults {
 
 impl DisplayColorDefaults {
     pub fn query() -> Option<Self> {
-        let image = query_display(None).ok()?;
+        let image = current_display()?;
         let volume = resolve_target(&image, &DisplayTargetConfig::default()).ok()?;
 
         Some(Self::from_description(

@@ -47,6 +47,8 @@ pub use crate::error::CuvidCall;
 pub use crate::error::FfmpegCall;
 #[cfg(feature = "ffmpeg")]
 pub use crate::ffmpeg::FfmpegDecoder;
+#[cfg(target_os = "linux")]
+pub use crate::frame::{DmaBufFrame, DmaBufImage, DmaBufObject, DmaBufPlane};
 #[cfg(feature = "nvdec")]
 pub use crate::nvdec::NvdecDecoder;
 #[cfg(feature = "software")]
@@ -56,10 +58,7 @@ pub use crate::vaapi::VaapiDecoder;
 pub use crate::{
     capabilities::{Capabilities, capabilities},
     error::{Av1SyntaxError, BitstreamUnit, DecodeError},
-    frame::{
-        CpuFrame, CpuPlane, DecodedBuffer, DecodedFrame, DmaBufFrame, DmaBufImage, DmaBufObject,
-        DmaBufPlane, DrmFourcc,
-    },
+    frame::{CpuFrame, CpuPlane, DecodedBuffer, DecodedFrame, DrmFourcc},
     resolve::resolve,
 };
 
@@ -295,7 +294,7 @@ mod tests {
         let result = open(Codec::Av1, &config);
 
         if cfg!(feature = "vaapi") {
-            assert!(matches!(&result, Err(error) if error.is_device_open()));
+            assert!(matches!(&result, Err(error) if crate::error::is_device_open(error)));
         } else {
             assert!(matches!(
                 result,

@@ -15,14 +15,24 @@ use crate::{ClientError, stats::Counters};
 
 const IDLE_WAKE: Duration = Duration::from_millis(50);
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub fn default_audio_output(
     config: &AudioConfig,
 ) -> Result<Option<Box<dyn AudioOutput>>, ClientError> {
     Ok(Some(Box::new(rusplay_audio::AudioPlayback::start(config)?)))
 }
 
-#[cfg(not(feature = "pipewire"))]
+#[cfg(all(feature = "cpal", not(target_os = "linux")))]
+pub fn default_audio_output(
+    config: &AudioConfig,
+) -> Result<Option<Box<dyn AudioOutput>>, ClientError> {
+    Ok(Some(Box::new(rusplay_audio::AudioPlayback::start(config)?)))
+}
+
+#[cfg(not(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "cpal", not(target_os = "linux"))
+)))]
 pub fn default_audio_output(
     _config: &AudioConfig,
 ) -> Result<Option<Box<dyn AudioOutput>>, ClientError> {

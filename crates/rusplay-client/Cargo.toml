@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+cpal = ["rusplay-audio/cpal"]
 ffmpeg = ["rusplay-decode/ffmpeg"]
 flac = ["rusplay-audio/flac"]
 nvdec = ["rusplay-decode/nvdec"]
@@ -14,10 +15,18 @@ software = ["rusplay-decode/software"]
 software-asm = ["rusplay-decode/software-asm"]
 vaapi = ["rusplay-decode/vaapi"]
 window = [
+    "dep:block2",
+    "dep:dispatch2",
     "dep:half",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-core-graphics",
+    "dep:objc2-foundation",
+    "dep:objc2-quartz-core",
     "dep:pollster",
     "dep:rustix",
     "dep:swash",
+    "dep:windows-sys",
     "rusplay-clipboard/wayland",
     "rusplay-input/wayland",
     "wayland-client/dlopen",
@@ -38,12 +47,75 @@ rusplay-net.workspace = true
 rusplay-priority.workspace = true
 rusplay-protocol.workspace = true
 rusplay-scale.workspace = true
-rustix = { workspace = true, features = ["event", "time"], optional = true }
 swash = { workspace = true, optional = true }
 thiserror.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["event", "time"], optional = true }
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging"] }
-wgpu.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true, optional = true }
+dispatch2 = { workspace = true, optional = true }
+libc.workspace = true
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = {
+    workspace = true,
+    features = [
+        "NSCursor",
+        "NSEvent",
+        "NSResponder",
+        "NSScreen",
+        "NSView",
+        "NSWindow",
+        "block2",
+        "objc2-core-foundation",
+        "objc2-quartz-core"
+    ],
+    optional = true
+}
+objc2-core-graphics = {
+    workspace = true,
+    features = ["CGError", "CGRemoteOperation", "libc"],
+    optional = true
+}
+objc2-foundation = {
+    workspace = true,
+    features = [
+        "NSArray",
+        "NSGeometry",
+        "NSNotification",
+        "NSOperation",
+        "NSString",
+        "block2",
+        "objc2-core-foundation"
+    ],
+    optional = true
+}
+objc2-quartz-core = {
+    workspace = true,
+    features = ["CALayer", "CAMetalLayer", "objc2-core-foundation"],
+    optional = true
+}
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {
+    workspace = true,
+    optional = true,
+    features = [
+        "Win32_Foundation",
+        "Win32_Graphics_Gdi",
+        "Win32_System_LibraryLoader",
+        "Win32_System_Threading",
+        "Win32_UI_HiDpi",
+        "Win32_UI_Input",
+        "Win32_UI_Input_KeyboardAndMouse",
+        "Win32_UI_Shell",
+        "Win32_UI_WindowsAndMessaging"
+    ]
+}
 
 [dev-dependencies]
 half.workspace = true

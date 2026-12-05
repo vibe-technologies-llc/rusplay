@@ -136,3 +136,19 @@ paths:
   and sends on `StreamKind::Microphone`; the host decodes with `ConcealingPlayer` into an
   `AudioPlayback` on `PlaybackTarget::VirtualSource`. Opus decoding needs the frame duration, so
   both ends must use the same `audio.microphone.frame_duration`.
+- The playout core is backend-neutral: `playout.rs` (`Playout::render`, `JitterPolicy`,
+  `ClockRecovery`, `Feed`, the counters), `ring.rs` (ring sizing, `sample_ring`) and `source.rs`
+  (`SampleSource`, the consumer side of capture) carry no PipeWire types, and both backends wrap
+  them. Everything above about the jitter buffer, rate matching, trims and the declick holds for
+  either backend.
+- The Windows and macOS backend is `cpal` (`system.rs`, feature `cpal`, built only off Linux:
+  WASAPI and CoreAudio, no ASIO or JACK). `AudioPlayback::start` and `AudioCapture::start` run the
+  cpal stream on their own thread, which owns the `!Send` stream and drops it on stop, and wait up
+  to 5 s for it to start. Both use the default device with `f32` samples at the configured channel
+  count (`DeviceFormatUnsupported` otherwise), preferring the device's default rate for playback
+  (the rate-matching resampler converts) and the configured rate for capture (`PcmResampler`
+  converts when it differs, as with PipeWire). The output callback renders into a scratch buffer
+  preallocated for 8192 frames. A device change, an xrun or a refused realtime request is not
+  fatal; any other stream error is recorded and returned by the next `submit` or `read_frame`.
+  The virtual microphone source (`PlaybackTarget::VirtualSource`) is PipeWire-only, since hosting
+  is Linux-only.

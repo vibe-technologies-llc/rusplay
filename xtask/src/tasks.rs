@@ -5,10 +5,10 @@ use tempfile::NamedTempFile;
 use crate::{
     comments,
     error::XtaskError,
+    platform::Platform,
     process::{at_root, root, run, step},
 };
 
-const DEFAULT_TEST_ARGS: [&str; 2] = ["--workspace", "--all-features"];
 const RELEASE_ARITHMETIC_FUZZ_PREFIX: &str = "decode_";
 
 pub fn check() -> Result<(), XtaskError> {
@@ -63,20 +63,19 @@ pub fn comments(files: &[PathBuf]) -> Result<(), XtaskError> {
 }
 
 pub fn lint() -> Result<(), XtaskError> {
-    run(at_root("cargo").args([
-        "clippy",
-        "--workspace",
-        "--all-targets",
-        "--all-features",
-        "--",
-        "-D",
-        "warnings",
-    ]))
+    run(at_root("cargo")
+        .arg("clippy")
+        .args(Platform::current().workspace_args())
+        .args(["--all-targets", "--", "-D", "warnings"]))
 }
 
 pub fn test(require_hardware: bool, nextest: &[OsString]) -> Result<(), XtaskError> {
     let args: Vec<OsString> = if nextest.is_empty() {
-        DEFAULT_TEST_ARGS.iter().map(OsString::from).collect()
+        Platform::current()
+            .workspace_args()
+            .into_iter()
+            .map(OsString::from)
+            .collect()
     } else {
         nextest.to_vec()
     };

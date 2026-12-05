@@ -36,8 +36,6 @@ fn create(path: &Path) -> Result<HostId, NetError> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use tempfile::TempDir;
 
     use super::*;
@@ -49,11 +47,18 @@ mod tests {
 
         let first = load_or_create_host_id(&path).unwrap();
         let second = load_or_create_host_id(&path).unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
 
         assert_eq!(first, second);
         assert!(!first.is_none());
-        assert_eq!(mode, 0o600);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+
+            assert_eq!(mode, 0o600);
+        }
     }
 
     #[test]

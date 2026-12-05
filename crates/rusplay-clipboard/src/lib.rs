@@ -1,22 +1,22 @@
 mod backend;
-#[cfg(feature = "wayland")]
+#[cfg(all(feature = "wayland", target_os = "linux"))]
 mod data_control;
 mod error;
 mod focus;
 mod link;
 mod memory;
-#[cfg(feature = "portal")]
+#[cfg(all(feature = "portal", target_os = "linux"))]
 mod portal;
 mod sync;
-#[cfg(any(feature = "wayland", feature = "portal"))]
+#[cfg(all(any(feature = "wayland", feature = "portal"), target_os = "linux"))]
 mod transfer;
 
-#[cfg(feature = "portal")]
+#[cfg(all(feature = "portal", target_os = "linux"))]
 pub use ashpd::desktop::clipboard::Clipboard;
 
-#[cfg(feature = "wayland")]
+#[cfg(all(feature = "wayland", target_os = "linux"))]
 pub use crate::data_control::{DataControl, DataControlOptions, probe as probe_data_control};
-#[cfg(feature = "portal")]
+#[cfg(all(feature = "portal", target_os = "linux"))]
 pub use crate::portal::{PortalClipboard, PortalStep, request_clipboard};
 pub use crate::{
     backend::{BackendKind, ClipboardBackend, ClipboardState},

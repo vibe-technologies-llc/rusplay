@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-gamepad = ["dep:evdev", "dep:rustix"]
+gamepad = ["dep:evdev", "dep:gilrs", "dep:rustix"]
 libei = ["dep:ashpd", "dep:parking_lot", "dep:reis", "dep:rustix"]
 wayland = [
     "dep:parking_lot",
@@ -17,17 +17,19 @@ wayland = [
 ]
 
 [dependencies]
-evdev = { workspace = true, optional = true }
+rusplay-config.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 ashpd = {
     workspace = true,
     features = ["async-io", "remote_desktop", "screencast"],
     optional = true
 }
+evdev = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
 reis = { workspace = true, optional = true }
-rusplay-config.workspace = true
 rustix = { workspace = true, features = ["event", "fs", "time"], optional = true }
-thiserror.workspace = true
 wayland-backend = { workspace = true, features = ["client_system", "dlopen"], optional = true }
 wayland-client = { workspace = true, features = ["dlopen", "system"], optional = true }
 wayland-protocols = {
@@ -35,6 +37,9 @@ wayland-protocols = {
     features = ["client", "staging", "unstable"],
     optional = true
 }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gilrs = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

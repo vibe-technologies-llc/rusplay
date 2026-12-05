@@ -309,8 +309,8 @@ paths:
   `ColorRoute::unpack` says); the separate passes are left for dynamic peak detection. Its design is in
   `color.md`.
 - Audio (`audio.rs`): `connect` opens an `AudioOutput` before it spawns the stages. The default
-  (`default_audio_output`) is `AudioPlayback` when the `pipewire` feature is on and none
-  otherwise; `connect_with_audio` takes any `Option<Box<dyn AudioOutput>>` (tests pass a capturing
+  (`default_audio_output`) is `AudioPlayback`: the PipeWire one with the `pipewire` feature on
+  Linux, the cpal one with the `cpal` feature on Windows and macOS, and none otherwise; `connect_with_audio` takes any `Option<Box<dyn AudioOutput>>` (tests pass a capturing
   output, `None` skips audio). With no output, `StreamKind::Audio` datagrams are ignored and never
   reassembled. A failure to start the output fails `connect`; a later `submit` failure ends the
   audio stage and with it the stream.
@@ -336,7 +336,8 @@ paths:
 - Microphone (`microphone.rs`): when `audio.microphone.enabled`, `connect` opens an `AudioInput`
   once the host answered the hello, so the capture ring holds no stale audio when sending
   starts. The default (`default_microphone`) is `AudioCapture` on `CaptureTarget::Source` behind
-  the `pipewire` feature and `MicrophoneNotCompiled` without it; `connect_with_devices` takes
+  the `pipewire` feature on Linux, the cpal `AudioCapture` of the default input device behind
+  `cpal` on Windows and macOS, and `MicrophoneNotCompiled` without either; `connect_with_devices` takes
   any `Option<Box<dyn AudioInput>>` (`connect_with_audio` passes none). The stage opens an Opus
   encoder for `AudioConfig::microphone_stream` on a `CODEC_THREAD_STACK_BYTES` stack, and
   `connect` waits for it. It reads one frame at a time with a 20 ms timeout so it sees the stop
@@ -475,9 +476,13 @@ paths:
 
 ## Window (`window` feature)
 
-- `StreamWindow::attach(WaylandTarget, &Config)` (`unsafe`, same pointer contract as
-  `WaylandCapture`) presents the stream in an app window. It wraps the window's `wl_display` with
-  `Backend::from_foreign_display` and its own event queue (`window/surface.rs`), and makes a child
+- `StreamWindow::attach(WindowTarget, &Config)` (`unsafe`: the raw handles must stay valid while
+  the window lives) presents the stream in an app window through the per-OS platform module
+  (`window/platform.rs`, `platforms.md`); a handle of another kind is `WindowHandleUnsupported`.
+  What follows is the Wayland one; Windows and macOS are `platform-win32.md` and
+  `platform-appkit.md`, and the presenter, composition, overlay and pacing are shared. It wraps
+  the window's `wl_display` with `Backend::from_foreign_display` and its own event queue
+  (`window/platform/wayland/surface.rs`), and makes a child
   `wl_surface` as a desynchronised `wl_subsurface` above the window's surface, with an empty input
   region (pointer and keyboard events keep going to the window's own surface, which is what input
   capture attaches to) and a `wp_viewport`. `wl_compositor`, `wl_subcompositor` and
@@ -586,8 +591,9 @@ paths:
   while one is set the thread also wakes `redraw_interval` after each draw (the last presented
   `refresh`, 1/60 s without one, at least 2 ms) and redraws the retained frame, and setting
   `None` redraws once and stops the timer.
-- Input: `capture_input(&ClientStream, &InputConfig)` attaches a `WaylandCapture` to the same
-  `WaylandTarget` (the window's own surface) with `CaptureOptions::from(input)`, sending into
+- Input: `capture_input(&ClientStream, &InputConfig)` attaches the platform's capture
+  (`attach_capture`; on Linux a `WaylandCapture`) to the same `WindowTarget` (the window's own
+  surface) with `CaptureOptions::from(input)`, sending into
   `ClientStream::input()`, and sets its region from the current layout; every later `set_layout`
   updates it (`WindowLayout::region`, `None` while there is no layout, which drops absolute
   positions). `is_engaged` and `release` pass through. `is_finished` also reports a capture
@@ -598,7 +604,7 @@ paths:
   `Lost` and `Validation` end the thread with `SurfaceLost`/`SurfaceValidation`; the app polls
   `is_finished`. `stop` (or drop) joins the thread, which drops the wgpu surface before the
   Wayland objects are destroyed.
-- Presentation feedback (`window/surface.rs`, `window/presentation.rs`): `ChildSurface` binds
+- Presentation feedback (`window/platform/wayland/surface.rs`, `window/presentation.rs`): `ChildSurface` binds
   `wp_presentation` (versions 1 and 2) on its queue when the compositor offers it; it is optional
   (`PresentationStats::feedback` says whether it exists). Right after `Queue::submit` and before
   `Queue::present`, the window thread sends `wp_presentation.feedback` for the child surface
@@ -646,9 +652,9 @@ paths:
   `wp_fifo_v1`) creates its own on the swapchain's surface when the compositor offers them, for
   its FIFO and present-timing paths, which wgpu does not drive with target times. Target
   presentation times are therefore scheduled with the CPU timer.
-- `window/follow.rs` has an `#[ignore]`d test that follows a bound output against the running
+- `window/platform/wayland/follow.rs` has an `#[ignore]`d test that follows a bound output against the running
   compositor and waits for its description; the follow policy and the stage/switch decisions
-  are unit tested in `window/choice.rs` without one. `window/surface.rs` has an `#[ignore]`d test
+  are unit tested in `window/choice.rs` without one. `window/platform/wayland/surface.rs` has an `#[ignore]`d test
   that requests feedback for a commit of a role-less surface, destroys it and expects exactly one
   outcome through `SurfaceEvents` with a readable presentation clock; it also prints whether the
   compositor advertises `wp_commit_timing_manager_v1` and `wp_fifo_manager_v1`.

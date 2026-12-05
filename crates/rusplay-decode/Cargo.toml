@@ -8,7 +8,7 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
-ffmpeg = ["dep:bindgen", "dep:pkg-config"]
+ffmpeg = ["dep:bindgen", "dep:pkg-config", "dep:thiserror"]
 fuzzing = ["nvdec", "vaapi", "rusplay-va/detached"]
 nvdec = ["dep:cros-codecs", "dep:rusplay-cuda"]
 software = ["dep:rav1d"]
@@ -32,7 +32,7 @@ wgpu.workspace = true
 [build-dependencies]
 bindgen = { workspace = true, optional = true }
 pkg-config = { workspace = true, optional = true }
-thiserror.workspace = true
+thiserror = { workspace = true, optional = true }
 
 [lints]
 workspace = true

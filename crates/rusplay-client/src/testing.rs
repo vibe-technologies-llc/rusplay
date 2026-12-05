@@ -18,7 +18,8 @@ pub(crate) fn gpu() -> Option<Gpu> {
                     power_preference: wgpu::PowerPreference::HighPerformance,
                     ..wgpu::RequestAdapterOptions::default()
                 }))
-                .ok()?;
+                .ok()
+                .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)?;
             let (device, queue) = pollster::block_on(
                 adapter.request_device(&rusplay_scale::device_descriptor(&adapter)),
             )
@@ -162,6 +163,7 @@ pub(crate) fn read_rgba16f(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> 
         .collect()
 }
 
+#[cfg(feature = "window")]
 pub(crate) fn read_rgb10a2(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[u32; 3]> {
     read_bytes(gpu, texture)
         .as_chunks::<4>()

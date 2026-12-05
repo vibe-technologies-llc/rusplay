@@ -26,7 +26,7 @@ use wayland_protocols::wp::color_management::v1::client::{
 use crate::{
     ClientError, DisplayImage, Stage,
     display::{MANAGER_VERSIONS, apply_information},
-    window::{choice::follow_choice, surface::ChildSurface},
+    window::{choice::follow_choice, platform::wayland::surface::ChildSurface},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);

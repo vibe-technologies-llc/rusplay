@@ -38,11 +38,20 @@ paths:
   blocks the edit with the report; any other failure (xtask not compiling, for one) is a
   non-blocking warning, so a broken xtask never wedges editing.
 - **`cargo xtask test`** creates a temporary file, passes it as `RUSPLAY_SKIP_LOG`, runs
-  `cargo nextest run` (with `--workspace --all-features` only when no arguments are given) and
-  then prints the sorted skips, even when tests failed. `--require-hw` sets
+  `cargo nextest run` (with the platform's workspace arguments only when no arguments are given)
+  and then prints the sorted skips, even when tests failed. `--require-hw` sets
   `RUSPLAY_REQUIRE_HW=1`.
-- **CI is `.github/workflows/ci.yml`**: two jobs in parallel on `archlinux:base-devel`
-  containers, because the build generates bindings against the system's libva, SVT-AV1, x264,
+- **Platform sets (`xtask/src/platform.rs`)**: `cargo xtask lint` and the default
+  `cargo xtask test` take their workspace arguments from `Platform::current()`. On Linux that is
+  `--workspace --all-features`. On Windows and macOS it is `--workspace`, an `--exclude` for each
+  of `LINUX_ONLY_PACKAGES` (`rusplay-capture`, `rusplay-encode`, `rusplay-host`,
+  `rusplay-hostd`, `rusplay-va`) and `--features` with `PORTABLE_FEATURES`. `--all-features`
+  would turn on `ffmpeg` (libavcodec headers), `nvdec`, `vaapi` and `fuzzing`, which do not build
+  there. Unit tests keep the list free of Linux-only crates and backends. A crate that becomes
+  portable leaves `LINUX_ONLY_PACKAGES`, and a portable feature joins `PORTABLE_FEATURES`, in the
+  same commit (`platforms.md`).
+- **CI is `.github/workflows/ci.yml`**: two Linux jobs in parallel on `archlinux:base-devel`
+  containers, plus a `client` matrix job on `windows-latest` and `macos-latest`, because the build generates bindings against the system's libva, SVT-AV1, x264,
   x265 and FFmpeg headers and Arch carries the versions the code is written against (the same
   ones `dist/arch/PKGBUILD` builds with). `SYSTEM_PACKAGES` in the workflow is the one list of
   build dependencies; a backend that needs a new system library adds it there and to the
@@ -62,7 +71,14 @@ paths:
     tests then fail on the local compositor having no EGL, which the runner, without
     `XDG_RUNTIME_DIR`, skips. A test that panics there instead of skipping is a bug in its
     hardware check.
-  - CI sets `RUSTFLAGS=-C target-cpu=x86-64-v3`, replacing the `target-cpu=native` of
+  - `client` installs stable Rust with clippy, `cargo-nextest` through `taiki-e/install-action`,
+    and runs `cargo xtask lint` and `cargo xtask test` (`NEXTEST_PROFILE=ci`) with the portable
+    sets above. It needs no system packages. The format check and the comment scan do not depend
+    on the platform and stay in the Linux `lint` job. The Windows runner's only adapter is WARP
+    (`DeviceType::Cpu`), which the GPU tests count as no adapter. Whatever the macOS runner
+    offers is what its GPU tests see.
+  - The Linux jobs set `RUSTFLAGS=-C target-cpu=x86-64-v3` (job `env`, not workflow `env`,
+    because the flag is invalid on the arm64 macOS runner), replacing the `target-cpu=native` of
     `.cargo/config.toml`: `Swatinem/rust-cache` restores `target/` on whatever CPU the next
     runner has, and native code from a newer CPU would die there with an illegal instruction.
     It also sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_INCREMENTAL=0` to keep the build within

@@ -10,7 +10,8 @@ name = "rusplay"
 path = "src/main.rs"
 
 [features]
-default = ["flac", "pipewire"]
+cpal = ["rusplay-client/cpal"]
+default = ["cpal", "flac", "pipewire"]
 ffmpeg = ["rusplay-client/ffmpeg"]
 flac = ["rusplay-client/flac", "rusplay-host/flac"]
 input = ["rusplay-host/input"]
@@ -27,17 +28,19 @@ x265 = ["rusplay-host/x265"]
 
 [dependencies]
 gpui.workspace = true
-gpui_platform = { workspace = true, features = ["wayland"] }
+gpui_platform = { workspace = true, features = ["font-kit", "runtime_shaders", "wayland"] }
 lexopt.workspace = true
 parking_lot.workspace = true
 raw-window-handle.workspace = true
 rusplay-client = { workspace = true, features = ["window"] }
 rusplay-config.workspace = true
 rusplay-core.workspace = true
-rusplay-host.workspace = true
 thiserror.workspace = true
 toml = { workspace = true, features = ["std", "parse", "serde"] }
 unicode-segmentation.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rusplay-host.workspace = true
 
 [dev-dependencies]
 rusplay-net.workspace = true

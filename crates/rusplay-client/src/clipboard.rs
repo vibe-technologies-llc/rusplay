@@ -7,7 +7,7 @@ use rusplay_clipboard::{
 pub type ClipboardOpener =
     Arc<dyn Fn(ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> + Send + Sync>;
 
-#[cfg(feature = "window")]
+#[cfg(all(feature = "window", target_os = "linux"))]
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     use rusplay_clipboard::{DataControl, DataControlOptions};
@@ -22,7 +22,7 @@ pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     }))
 }
 
-#[cfg(not(feature = "window"))]
+#[cfg(not(all(feature = "window", target_os = "linux")))]
 pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     None
 }

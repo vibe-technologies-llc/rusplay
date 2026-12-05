@@ -29,30 +29,60 @@ pub enum AudioError {
     ResampleBuffer(#[source] rubato::audioadapter_buffers::SizeError),
     #[error("{samples} samples do not divide into {channels} channels")]
     UnalignedSamples { channels: usize, samples: usize },
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire call failed")]
     PipeWire(#[from] pipewire::Error),
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire audio format could not be encoded")]
     PipeWireFormatEncode,
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire did not negotiate a format within {waited:?}")]
     PipeWireStartupTimeout { waited: std::time::Duration },
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire stream entered the error state: {reason}")]
     PipeWireStream { reason: String },
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire negotiated {found} channels, expected {expected}")]
     PipeWireChannelMismatch { expected: usize, found: usize },
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire thread has stopped")]
     PipeWireStopped,
-    #[cfg(feature = "pipewire")]
-    #[error("pipewire thread could not be spawned")]
+    #[cfg(any(
+        all(feature = "pipewire", target_os = "linux"),
+        all(feature = "cpal", not(target_os = "linux"))
+    ))]
+    #[error("audio thread could not be spawned")]
     ThreadSpawn(#[source] std::io::Error),
-    #[cfg(feature = "pipewire")]
+    #[cfg(any(
+        all(feature = "pipewire", target_os = "linux"),
+        all(feature = "cpal", not(target_os = "linux"))
+    ))]
     #[error("sample ring lost data between a length check and the read")]
     RingUnderflow,
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("the system has no default audio output device")]
+    OutputDeviceMissing,
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("the system has no default audio input device")]
+    InputDeviceMissing,
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("audio device configurations could not be queried")]
+    DeviceQuery(#[source] cpal::Error),
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("the audio device has no 32-bit float format with {channels} channels")]
+    DeviceFormatUnsupported { channels: u16 },
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("audio stream could not be opened")]
+    StreamOpen(#[source] cpal::Error),
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("audio stream failed")]
+    StreamFailed(#[source] cpal::Error),
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("audio stream did not start within {waited:?}")]
+    StreamStartupTimeout { waited: std::time::Duration },
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("audio stream thread has stopped")]
+    StreamStopped,
     #[cfg(feature = "flac")]
     #[error("flac encoder settings rejected")]
     FlacSettings(#[source] flacenc::error::VerifyError),

@@ -185,7 +185,7 @@ mod tests {
         let result = capabilities(&config);
 
         if cfg!(feature = "vaapi") {
-            assert!(matches!(&result, Err(error) if error.is_device_open()));
+            assert!(matches!(&result, Err(error) if crate::error::is_device_open(error)));
         } else {
             assert!(matches!(
                 result,

@@ -1,4 +1,6 @@
-use rusplay_config::{VideoDecoderConfig, VideoEncoderConfig};
+use rusplay_config::VideoDecoderConfig;
+#[cfg(target_os = "linux")]
+use rusplay_config::VideoEncoderConfig;
 use rusplay_core::{
     AutoDepth, BitDepth, ChromaSubsampling, Codec, CodecFormat, DepthPreference, FormatPreference,
     FormatSet,
@@ -10,6 +12,7 @@ pub struct OutlookLine {
     pub attention: bool,
 }
 
+#[cfg(target_os = "linux")]
 pub fn encoder_backend(config: &VideoEncoderConfig) -> String {
     match config {
         VideoEncoderConfig::Auto(_) => "automatic".to_owned(),

@@ -278,10 +278,7 @@ mod tests {
         fs::write(root.join("rusplay/client.toml"), "[network]\nport = 4242\n").unwrap();
         fs::write(root.join("rusplay/host.toml"), "[network]\nport = 5151\n").unwrap();
 
-        let environment = ConfigEnvironment {
-            xdg_config_home: Some(root.clone()),
-            home: None,
-        };
+        let environment = ConfigEnvironment::rooted_at(root.clone());
 
         let config = load_host_config(&environment).unwrap();
 

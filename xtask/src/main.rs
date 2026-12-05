@@ -2,6 +2,7 @@ mod cli;
 mod comments;
 mod error;
 mod fonts;
+mod platform;
 mod process;
 mod tasks;
 mod xpsnr;

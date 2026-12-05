@@ -30,9 +30,12 @@ rusplay-va.path = "crates/rusplay-va"
 ash = { version = "0.38.0", default-features = false }
 ashpd = { version = "0.14.3", default-features = false }
 bindgen = { version = "0.73.2", default-features = false, features = ["runtime"] }
+block2 = { version = "0.6.2", default-features = false, features = ["std"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false }
 claxon = "0.4.3"
+cpal = { version = "0.18.2", default-features = false }
 cros-codecs = { version = "0.0.6", default-features = false }
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 evdev = { version = "0.13.2", default-features = false }
 flacenc = { version = "0.5.1", default-features = false }
 gpui = {
@@ -45,12 +48,19 @@ gpui_platform = {
     rev = "a5c4ca8bf6c4717a328a4a61b42d6d1d38949bcc",
     default-features = false
 }
+getrandom = { version = "0.4.3", default-features = false }
+gilrs = { version = "0.11.2", default-features = false, features = ["wgi"] }
 futures-util = { version = "0.3.34", default-features = false }
 half = { version = "2.7.1", default-features = false }
 hkdf = { version = "0.13.0", default-features = false }
 lexopt = "0.3.2"
 libc = { version = "0.2.191", default-features = false }
 libloading = "0.9.1"
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std"] }
 opus-rs = { version = "0.1.42", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
 pipewire = { version = "0.10.1", default-features = false }
@@ -66,6 +76,7 @@ if-addrs = { version = "0.15.0", default-features = false }
 rustix = { version = "1.1.6", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
+socket2 = { version = "0.6.5", default-features = false }
 spake2 = { version = "0.4.0", default-features = false }
 subtle = { version = "2.6.1", default-features = false }
 swash = "0.2.10"
@@ -79,6 +90,7 @@ wayland-client = { version = "0.31.15", default-features = false }
 wayland-protocols = { version = "0.32.13", default-features = false }
 wayland-protocols-plasma = { version = "0.3.12", default-features = false }
 wayland-protocols-wlr = { version = "0.3.12", default-features = false }
+windows-sys = { version = "0.101.0", default-features = false }
 wgpu = {
     git = "https://github.com/gfx-rs/wgpu",
     rev = "3b3506ea31154edc04de64debda0e780cba2639c",

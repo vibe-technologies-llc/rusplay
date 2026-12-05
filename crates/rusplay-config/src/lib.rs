@@ -39,7 +39,7 @@ pub use crate::{
         PointerMode, ReleaseChord,
     },
     network::{LossRecovery, NetworkConfig},
-    paths::{ConfigEnvironment, ConfigRole},
+    paths::{ConfigEnvironment, ConfigRole, DirectoryConvention},
     peers::PeersConfig,
     profile::HostProfile,
     scaling::{DebandConfig, DownscaleConfig, ScalingConfig, UpscaleConfig},

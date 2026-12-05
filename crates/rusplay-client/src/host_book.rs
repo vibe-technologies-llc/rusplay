@@ -267,6 +267,7 @@ fn finish_profile(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use rusplay_config::{PresentMode, SoftwareDecoderConfig, VideoDecoderConfig};
@@ -378,6 +379,7 @@ mod tests {
         assert_eq!(reloaded.hosts()[0].peer, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_book_is_written_owner_only() {
         let directory = tempfile::tempdir().unwrap();

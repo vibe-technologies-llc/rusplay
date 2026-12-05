@@ -440,7 +440,7 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
   CPU transfer functions, scRGB keeping negative and above-1 values, both dither patterns
   matching `floor(v + t)` per pixel with the mean on the level, and an identity chain, PQ
   through the lineariser and sRGB, reproducing its source codes).
-- Following the output (`window/follow.rs`, `window/choice.rs`): `ChildSurface` records the
+- Following the output (`window/platform/wayland/follow.rs`, `window/choice.rs`): `ChildSurface` records the
   `wl_output`s from `wl_surface.enter`/`leave` on the child surface (the proxies are the
   toolkit's own bindings, so their names are not readable and no `query_outputs` match is
   needed). The `rusplay-client-output` thread, which exists only when `query_display` is on and

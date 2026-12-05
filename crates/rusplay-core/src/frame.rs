@@ -1,7 +1,8 @@
+#[cfg(unix)]
+use std::os::fd::OwnedFd;
 use std::{
     fmt, mem,
     ops::{Deref, DerefMut},
-    os::fd::OwnedFd,
 };
 
 use crate::{ColorSpace, Resolution, Timestamp};
@@ -23,6 +24,7 @@ pub struct Plane {
 
 #[derive(Debug)]
 pub enum FrameBuffer {
+    #[cfg(unix)]
     DmaBuf {
         fd: OwnedFd,
         modifier: u64,
@@ -33,6 +35,7 @@ pub enum FrameBuffer {
         data: ShmBytes,
         stride: u32,
     },
+    #[cfg(unix)]
     OpaqueFd {
         fd: OwnedFd,
         allocation: u64,

@@ -337,8 +337,8 @@ impl DiscoveryBrowser {
 
         for group in groups {
             for link in &self.links {
-                let sent = rustix::net::sockopt::set_ip_multicast_if(&self.socket, &link.address)
-                    .map_err(std::io::Error::from)
+                let sent = socket2::SockRef::from(&self.socket)
+                    .set_multicast_if_v4(&link.address)
                     .and_then(|()| self.socket.send_to(query, group));
                 match sent {
                     Ok(_) => delivered = true,
@@ -347,7 +347,9 @@ impl DiscoveryBrowser {
             }
         }
         if !self.links.is_empty() {
-            rustix::net::sockopt::set_ip_multicast_if(&self.socket, &Ipv4Addr::UNSPECIFIED).ok();
+            socket2::SockRef::from(&self.socket)
+                .set_multicast_if_v4(&Ipv4Addr::UNSPECIFIED)
+                .ok();
         }
 
         match last_error {

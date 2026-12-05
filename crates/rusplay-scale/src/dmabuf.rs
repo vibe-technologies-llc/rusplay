@@ -14,23 +14,7 @@ pub use self::{
     fence::{WriteFence, wait_for_writes},
     gpu_fence::{GpuFenceWait, GpuFenceWaiter, request_fence_wait_device},
 };
-use crate::{ChannelOrder, ScaleError, SourceChannels};
-
-pub const DMABUF_FEATURES: wgpu::Features = wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
-
-pub const IMPORT_CACHE_ENTRIES: usize = 16;
-
-pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
-    wgpu::DeviceDescriptor {
-        label: Some("rusplay"),
-        required_features: adapter.features() & DMABUF_FEATURES,
-        ..wgpu::DeviceDescriptor::default()
-    }
-}
-
-pub fn release_after_submission(queue: &wgpu::Queue, lease: impl Send + 'static) {
-    queue.on_submitted_work_done(move || drop(lease));
-}
+use crate::{ChannelOrder, IMPORT_CACHE_ENTRIES, ScaleError, SourceChannels};
 
 pub(crate) fn fourcc_name(fourcc: u32) -> String {
     fourcc.to_le_bytes().escape_ascii().to_string()

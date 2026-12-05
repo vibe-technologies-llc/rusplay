@@ -448,10 +448,7 @@ mod tests {
     #[test]
     fn a_failed_feedback_counts_as_a_failure_and_not_as_applied() {
         let counters = Counters::default();
-        let failed = Err(InputError::PhysicalGamepadTrigger {
-            slot: 0,
-            source: std::io::ErrorKind::PermissionDenied.into(),
-        });
+        let failed = Err(InputError::SinkClosed);
 
         count_feedback(&counters, &TRIGGER, &failed);
 
@@ -462,10 +459,7 @@ mod tests {
     fn rumble_keeps_its_own_counters() {
         let counters = Counters::default();
         let rumble = PadFeedback::Rumble(rusplay_input::RumbleCommand::stop(0));
-        let failed = Err(InputError::PhysicalGamepadRumble {
-            slot: 0,
-            source: std::io::ErrorKind::Other.into(),
-        });
+        let failed = Err(InputError::SinkClosed);
 
         count_feedback(&counters, &rumble, &Ok(FeedbackOutcome::Applied));
         count_feedback(&counters, &rumble, &failed);

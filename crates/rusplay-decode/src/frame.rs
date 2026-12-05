@@ -1,5 +1,6 @@
+use std::fmt;
+#[cfg(target_os = "linux")]
 use std::{
-    fmt,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     sync::Arc,
 };
@@ -17,6 +18,7 @@ pub struct DecodedFrame {
 
 #[derive(Debug)]
 pub enum DecodedBuffer {
+    #[cfg(target_os = "linux")]
     DmaBuf(DmaBufFrame),
     Cpu(CpuFrame),
 }
@@ -68,12 +70,14 @@ impl fmt::Debug for DrmFourcc {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub struct DmaBufObject {
     pub fd: OwnedFd,
     pub size: u64,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DmaBufPlane {
     pub object: usize,
@@ -81,6 +85,7 @@ pub struct DmaBufPlane {
     pub pitch: u64,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub struct DmaBufImage {
     pub fourcc: DrmFourcc,
@@ -91,6 +96,7 @@ pub struct DmaBufImage {
     pub planes: Vec<DmaBufPlane>,
 }
 
+#[cfg(target_os = "linux")]
 impl DmaBufImage {
     pub fn plane_fd(&self, plane: usize) -> Option<BorrowedFd<'_>> {
         let object = self.planes.get(plane)?.object;
@@ -98,12 +104,14 @@ impl DmaBufImage {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub struct DmaBufFrame {
     image: Arc<DmaBufImage>,
     _lease: Box<dyn fmt::Debug + Send + Sync>,
 }
 
+#[cfg(target_os = "linux")]
 impl DmaBufFrame {
     pub fn new(image: Arc<DmaBufImage>, lease: impl fmt::Debug + Send + Sync + 'static) -> Self {
         Self {

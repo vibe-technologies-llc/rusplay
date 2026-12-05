@@ -9,7 +9,6 @@ use evdev::{
     AbsoluteAxisCode, Device, EventSummary, FFEffect, FFEffectCode, FFEffectData, FFEffectKind,
     FFReplay, FFTrigger, KeyCode, PropType, SynchronizationCode,
 };
-use rusplay_config::InputConfig;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
@@ -23,7 +22,7 @@ use crate::{
         NodeRole, PadCaps, PadSlots, PadTranslator, RawAxis, RawEvent, SiblingTranslator,
         TouchpadRange, TouchpadTranslator, non_empty, pair_siblings,
     },
-    gamepad::hidraw,
+    gamepad::{PhysicalOptions, hidraw},
 };
 
 const INPUT_DIRECTORY: &str = "/dev/input";
@@ -38,23 +37,6 @@ const LED_MAX_BRIGHTNESS: &str = "255";
 const EVENT_PREFIX: &str = "event";
 const SCAN_INTERVAL: Duration = Duration::from_secs(1);
 const VENDOR_SONY: u16 = 0x054c;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PhysicalOptions {
-    pub max_gamepads: u8,
-    pub deadzone: f32,
-    pub rumble_max_ms: u16,
-}
-
-impl From<&InputConfig> for PhysicalOptions {
-    fn from(config: &InputConfig) -> Self {
-        Self {
-            max_gamepads: config.max_gamepads,
-            deadzone: config.gamepad_deadzone,
-            rumble_max_ms: config.rumble_max_ms,
-        }
-    }
-}
 
 fn drain(device: &mut Device, mut each: impl FnMut(RawEvent)) -> io::Result<()> {
     loop {

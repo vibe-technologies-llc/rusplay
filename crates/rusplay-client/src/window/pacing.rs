@@ -92,11 +92,13 @@ impl Presented {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum Feedback {
     Presented(Presented),
     Discarded(Submission),
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn instant_of(stamp: Duration, clock_now: Duration, now: Instant) -> Instant {
     match clock_now.checked_sub(stamp) {
         Some(ago) => now.checked_sub(ago).unwrap_or(now),

@@ -1,14 +1,47 @@
-use std::fs;
-
 use rusplay_config::PeersConfig;
 use rusplay_protocol::ClientName;
 
+#[cfg(target_os = "linux")]
 const HOSTNAME_FILE: &str = "/proc/sys/kernel/hostname";
+#[cfg(windows)]
+const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
+#[cfg(target_os = "macos")]
+const HOSTNAME_BYTES: usize = 256;
 
 pub(crate) fn announced_name(peers: &PeersConfig) -> ClientName {
-    let hostname = fs::read_to_string(HOSTNAME_FILE).ok();
+    let hostname = hostname();
 
     choose(peers.client_name.as_deref(), hostname.as_deref())
+}
+
+#[cfg(target_os = "linux")]
+fn hostname() -> Option<String> {
+    std::fs::read_to_string(HOSTNAME_FILE).ok()
+}
+
+#[cfg(windows)]
+fn hostname() -> Option<String> {
+    std::env::var(COMPUTER_NAME_VARIABLE).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn hostname() -> Option<String> {
+    let mut buffer = [0_u8; HOSTNAME_BYTES];
+
+    let status = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+
+    if status != 0 {
+        return None;
+    }
+
+    let name = std::ffi::CStr::from_bytes_until_nul(&buffer).ok()?;
+
+    Some(name.to_string_lossy().into_owned())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn hostname() -> Option<String> {
+    None
 }
 
 fn choose(configured: Option<&str>, hostname: Option<&str>) -> ClientName {

@@ -82,6 +82,7 @@ fn carries(color: FrameColor, output: &SurfaceOutput) -> bool {
     color.mapped_to(&output.encoding.target) == color
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn follow_choice<T: Clone + PartialEq>(entered: &[T], current: Option<&T>) -> Option<T> {
     match current {
         Some(held) if entered.is_empty() || entered.contains(held) => Some(held.clone()),
@@ -300,30 +301,35 @@ mod tests {
         assert_eq!(color.mapped_to(&target), color);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_only_entered_output_is_followed() {
         assert_eq!(follow_choice(&[7], None), Some(7));
         assert_eq!(follow_choice(&[7], Some(&7)), Some(7));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_followed_output_is_kept_while_the_surface_is_still_on_it() {
         assert_eq!(follow_choice(&[1, 2], Some(&1)), Some(1));
         assert_eq!(follow_choice(&[1, 2], Some(&2)), Some(2));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn leaving_the_followed_output_moves_to_the_latest_entered() {
         assert_eq!(follow_choice(&[1, 2, 3], Some(&9)), Some(3));
         assert_eq!(follow_choice(&[2], Some(&1)), Some(2));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn with_no_output_entered_the_last_one_is_kept() {
         assert_eq!(follow_choice::<u32>(&[], Some(&4)), Some(4));
         assert_eq!(follow_choice::<u32>(&[], None), None);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn with_nothing_followed_yet_the_latest_entered_is_chosen() {
         assert_eq!(follow_choice(&[5, 6], None), Some(6));

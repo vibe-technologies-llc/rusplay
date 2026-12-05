@@ -1,6 +1,9 @@
 use rusplay_config::{Config, ConfigEnvironment, ConfigError, ConfigRole};
 
+#[cfg(target_os = "linux")]
 pub const ROLES: [ConfigRole; 2] = [ConfigRole::Client, ConfigRole::Host];
+#[cfg(not(target_os = "linux"))]
+pub const ROLES: [ConfigRole; 1] = [ConfigRole::Client];
 
 pub const fn role_label(role: ConfigRole) -> &'static str {
     match role {
@@ -31,10 +34,7 @@ mod tests {
         fs::remove_dir_all(&root).ok();
         fs::create_dir_all(root.join("rusplay")).unwrap();
 
-        let environment = ConfigEnvironment {
-            xdg_config_home: Some(root.clone()),
-            home: None,
-        };
+        let environment = ConfigEnvironment::rooted_at(root.clone());
 
         (environment, root)
     }

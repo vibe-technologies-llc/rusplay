@@ -350,6 +350,7 @@ impl LinearisePipelines {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnpackSource {
     Buffer,
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
     Planes,
     Debanded,
 }
@@ -364,6 +365,7 @@ pub(crate) enum UnpackOutput {
 #[derive(Clone, Debug)]
 pub(crate) struct UnpackPasses {
     pub input_layout: wgpu::BindGroupLayout,
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
     pub planes_layout: wgpu::BindGroupLayout,
     pub debanded_layout: wgpu::BindGroupLayout,
     pub table_layout: wgpu::BindGroupLayout,

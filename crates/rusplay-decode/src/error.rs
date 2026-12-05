@@ -271,15 +271,14 @@ impl fmt::Display for CuvidCall {
 }
 
 #[cfg(test)]
-impl DecodeError {
-    pub(crate) fn is_device_open(&self) -> bool {
-        #[cfg(feature = "vaapi")]
-        {
-            matches!(self, Self::Va(VaError::DeviceOpen { .. }))
-        }
-        #[cfg(not(feature = "vaapi"))]
-        {
-            false
-        }
+pub(crate) fn is_device_open(error: &DecodeError) -> bool {
+    #[cfg(feature = "vaapi")]
+    {
+        matches!(error, DecodeError::Va(VaError::DeviceOpen { .. }))
+    }
+    #[cfg(not(feature = "vaapi"))]
+    {
+        let _ = error;
+        false
     }
 }

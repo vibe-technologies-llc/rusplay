@@ -73,7 +73,9 @@ pub enum NetError {
     PeerNameTooLong { len: usize, max: usize },
     #[error("peer name contains a control character")]
     PeerNameControlCharacter,
-    #[error("neither XDG_STATE_HOME nor HOME gives an absolute state directory")]
+    #[error(
+        "no absolute state directory: XDG_STATE_HOME, HOME and LOCALAPPDATA are unset or relative"
+    )]
     NoStateDirectory,
     #[error("failed to read the peer store {path}")]
     PeerStoreRead { path: PathBuf, source: io::Error },

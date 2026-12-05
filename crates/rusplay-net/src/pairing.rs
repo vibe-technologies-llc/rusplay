@@ -7,7 +7,6 @@ use std::{
 use hkdf::Hkdf;
 use rusplay_config::NetworkConfig;
 use rusplay_protocol::{ClientName, PairingMessage, PairingRejection};
-use rustix::rand::{GetRandomFlags, getrandom};
 use sha2::Sha256;
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use subtle::ConstantTimeEq;
@@ -119,14 +118,7 @@ impl From<&NetworkConfig> for PairingTiming {
 }
 
 pub(crate) fn fill_random(buf: &mut [u8]) -> Result<(), NetError> {
-    let mut filled = 0;
-
-    while filled < buf.len() {
-        filled += getrandom(&mut buf[filled..], GetRandomFlags::empty())
-            .map_err(|errno| NetError::RandomUnavailable(io::Error::from(errno)))?;
-    }
-
-    Ok(())
+    getrandom::fill(buf).map_err(|error| NetError::RandomUnavailable(io::Error::from(error)))
 }
 
 struct KeySchedule {

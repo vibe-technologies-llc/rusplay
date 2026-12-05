@@ -1,9 +1,13 @@
-#[cfg(any(feature = "libei", feature = "gamepad", feature = "wayland"))]
+#[cfg(any(
+    all(feature = "libei", target_os = "linux"),
+    all(feature = "gamepad", target_os = "linux"),
+    all(feature = "wayland", target_os = "linux")
+))]
 use std::io;
 
 use thiserror::Error;
 
-#[cfg(feature = "libei")]
+#[cfg(all(feature = "libei", target_os = "linux"))]
 use crate::libei::{AbsoluteTarget, Capability, PortalStep};
 
 #[derive(Debug, Error)]
@@ -38,106 +42,106 @@ pub enum InputError {
     WireInvalidBool(u8),
     #[error("an encoded lock state has the unknown bits {0:#04x}")]
     WireInvalidLockBits(u8),
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("the {step:?} portal call failed")]
     Portal {
         step: PortalStep,
         #[source]
         source: Box<ashpd::Error>,
     },
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("reading or writing the libei socket failed")]
     EiIo(#[source] io::Error),
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("the libei connection broke the protocol")]
     EiProtocol(#[source] Box<reis::Error>),
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("no resumed device offers the {capability:?} capability")]
     DeviceUnavailable { capability: Capability },
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("the compositor did not resume any input device in time")]
     DevicesNotResumed,
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("no device region matches the absolute pointer target {target:?}")]
     NoRegion { target: AbsoluteTarget },
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("gamepad events are not handled by the libei sink")]
     GamepadUnsupported,
-    #[cfg(feature = "libei")]
+    #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("a lock state is applied by the injector, not translated to a request")]
     LocksNotARequest,
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("the {object} handle does not name a live wayland object")]
     WaylandObjectInvalid { object: &'static str },
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("listing the wayland globals failed")]
     WaylandGlobals(#[source] Box<wayland_client::globals::GlobalError>),
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("the compositor does not offer {interface}")]
     WaylandGlobalMissing {
         interface: &'static str,
         #[source]
         source: Box<wayland_client::globals::BindError>,
     },
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("dispatching wayland events failed")]
     WaylandDispatch(#[source] Box<wayland_client::DispatchError>),
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("reading from or flushing to the wayland socket failed")]
     WaylandRead(#[source] Box<wayland_client::backend::WaylandError>),
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("waiting on the wayland socket failed")]
     WaylandPoll(#[source] io::Error),
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("starting the wayland input thread failed")]
     WaylandSpawn(#[source] io::Error),
-    #[cfg(feature = "wayland")]
+    #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("the wayland input thread panicked")]
     WaylandThreadPanicked,
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("gamepad slot {0} has no connected device")]
     GamepadNotConnected(u8),
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("gamepad button {0} is not part of the virtual layout")]
     GamepadButtonUnknown(u16),
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("gamepad axis {0} is not part of the virtual layout")]
     GamepadAxisUnknown(u8),
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("the gamepad sink only handles gamepad events")]
     NonGamepadEvent,
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("creating the uinput device for gamepad slot {slot} failed")]
     UinputCreate {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("reading force feedback requests from the uinput device of gamepad slot {slot} failed")]
     UinputFeedback {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("waiting for physical gamepad events failed")]
     PhysicalGamepadPoll(#[source] io::Error),
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("playing rumble on the physical gamepad in slot {slot} failed")]
     PhysicalGamepadRumble {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("setting an led of the physical gamepad in slot {slot} failed")]
     PhysicalGamepadLed {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error(
         "writing a trigger effect to the hidraw node of the physical gamepad in slot {slot} failed"
     )]
@@ -146,14 +150,14 @@ pub enum InputError {
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("writing to the uinput device of gamepad slot {slot} failed")]
     UinputEmit {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error(
         "opening /dev/uhid for gamepad slot {slot} was denied, grant the desktop user write access to it with a udev rule"
     )]
@@ -162,38 +166,54 @@ pub enum InputError {
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("opening /dev/uhid for gamepad slot {slot} failed")]
     UhidOpen {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("writing to the uhid device of gamepad slot {slot} failed")]
     UhidWrite {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("reading from the uhid device of gamepad slot {slot} failed")]
     UhidRead {
         slot: u8,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "gamepad")]
+    #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("the uhid device of gamepad slot {slot} returned an event of only {len} bytes")]
     UhidEventTruncated { slot: u8, len: usize },
+    #[cfg(all(feature = "gamepad", not(target_os = "linux")))]
+    #[error("the gamepad backend failed to start")]
+    GamepadBackend(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[cfg(all(feature = "gamepad", not(target_os = "linux")))]
+    #[error("the gamepad backend rejected its settings")]
+    GamepadBackendSettings,
+    #[cfg(all(feature = "gamepad", not(target_os = "linux")))]
+    #[error("the gamepad backend is unavailable")]
+    GamepadBackendUnavailable,
+    #[cfg(all(feature = "gamepad", not(target_os = "linux")))]
+    #[error("playing a force feedback effect on the gamepad in slot {slot} failed")]
+    GamepadEffect {
+        slot: u8,
+        #[source]
+        source: gilrs::ff::Error,
+    },
 }
 
 impl InputError {
     pub fn is_device_access_denied(&self) -> bool {
         match self {
-            #[cfg(feature = "gamepad")]
+            #[cfg(all(feature = "gamepad", target_os = "linux"))]
             Self::UhidPermissionDenied { .. } => true,
-            #[cfg(feature = "gamepad")]
+            #[cfg(all(feature = "gamepad", target_os = "linux"))]
             Self::UinputCreate { source, .. } => source.kind() == io::ErrorKind::PermissionDenied,
             _ => false,
         }
@@ -201,14 +221,14 @@ impl InputError {
 
     pub fn denies_input_permission(&self) -> bool {
         match self {
-            #[cfg(feature = "libei")]
+            #[cfg(all(feature = "libei", target_os = "linux"))]
             Self::Portal { source, .. } => portal_denies_input(source),
             _ => false,
         }
     }
 }
 
-#[cfg(feature = "libei")]
+#[cfg(all(feature = "libei", target_os = "linux"))]
 fn portal_denies_input(error: &ashpd::Error) -> bool {
     match error {
         ashpd::Error::Portal(ashpd::PortalError::NotAllowed(_)) => true,
@@ -217,12 +237,12 @@ fn portal_denies_input(error: &ashpd::Error) -> bool {
     }
 }
 
-#[cfg(feature = "libei")]
+#[cfg(all(feature = "libei", target_os = "linux"))]
 fn mentions_permission(message: &str) -> bool {
     message.to_ascii_lowercase().contains("permission")
 }
 
-#[cfg(all(test, feature = "gamepad"))]
+#[cfg(all(test, all(feature = "gamepad", target_os = "linux")))]
 mod tests {
     use super::*;
 
@@ -258,7 +278,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "libei"))]
+#[cfg(all(test, all(feature = "libei", target_os = "linux")))]
 mod portal_permission {
     use ashpd::{Error, PortalError};
 

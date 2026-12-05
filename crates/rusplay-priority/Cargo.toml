@@ -7,9 +7,17 @@ publish.workspace = true
 
 [dependencies]
 rusplay-config.workspace = true
-rustix = { workspace = true, features = ["process", "thread"] }
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["process", "thread"] }
 zbus = { workspace = true, features = ["default-rt", "proxy"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Media", "Win32_System_Threading"] }
 
 [lints]
 workspace = true

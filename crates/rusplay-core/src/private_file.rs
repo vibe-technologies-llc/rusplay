@@ -1,19 +1,24 @@
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::{
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
 };
+
+#[cfg(unix)]
+const OWNER_ONLY_DIRECTORY: u32 = 0o700;
+#[cfg(unix)]
+const OWNER_ONLY_FILE: u32 = 0o600;
 
 pub fn write_owner_only(path: &Path, text: &str) -> io::Result<()> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(parent)?;
+        owner_only_directory_builder().create(parent)?;
     }
 
     let staging = path.with_added_extension("new");
@@ -23,22 +28,38 @@ pub fn write_owner_only(path: &Path, text: &str) -> io::Result<()> {
         _ => {}
     }
 
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&staging)?;
+    let mut options = OpenOptions::new();
+
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(OWNER_ONLY_FILE);
+
+    let mut file = options.open(&staging)?;
 
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     fs::rename(&staging, path)
 }
 
+fn owner_only_directory_builder() -> fs::DirBuilder {
+    let mut builder = fs::DirBuilder::new();
+
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(OWNER_ONLY_DIRECTORY);
+    builder
+}
+
 pub fn read_regular(path: &Path) -> io::Result<String> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    let mut options = OpenOptions::new();
+
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(windows)]
+    options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+
+    let mut file = options.open(path)?;
 
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
@@ -55,12 +76,13 @@ pub fn read_regular(path: &Path) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{PermissionsExt, symlink};
-
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn planted_staging_files_and_symlinks_cannot_change_the_mode_or_target() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("token.txt");
         let staging = path.with_added_extension("new");
@@ -71,7 +93,7 @@ mod tests {
 
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
+            OWNER_ONLY_FILE
         );
 
         symlink(&path, &staging).unwrap();
@@ -80,16 +102,35 @@ mod tests {
         assert_eq!(read_regular(&path).unwrap(), "replacement");
     }
 
+    #[cfg(unix)]
     #[test]
-    fn reading_a_symlink_or_directory_is_rejected() {
+    fn reading_a_symlink_is_rejected() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("secret");
         let link = directory.path().join("link");
 
         write_owner_only(&path, "secret").unwrap();
-        symlink(&path, &link).unwrap();
+        std::os::unix::fs::symlink(&path, &link).unwrap();
 
         assert!(read_regular(&link).is_err());
+    }
+
+    #[test]
+    fn a_planted_staging_file_is_replaced() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("nested").join("token.txt");
+
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path.with_added_extension("new"), "public").unwrap();
+        write_owner_only(&path, "secret").unwrap();
+
+        assert_eq!(read_regular(&path).unwrap(), "secret");
+    }
+
+    #[test]
+    fn reading_a_directory_is_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+
         assert!(read_regular(directory.path()).is_err());
     }
 }

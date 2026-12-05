@@ -9,6 +9,7 @@ use rusplay_net::NetError;
 use rusplay_protocol::ProtocolError;
 use rusplay_scale::{GpuFault, ScaleError};
 use thiserror::Error;
+#[cfg(target_os = "linux")]
 use wayland_client::{
     ConnectError, DispatchError,
     backend::WaylandError,
@@ -121,10 +122,13 @@ pub enum ClientError {
     HostBookCorrupt { path: PathBuf, line: usize },
     #[error("failed to render a host profile for the host book")]
     HostProfileRender(#[source] ConfigError),
+    #[cfg(target_os = "linux")]
     #[error("failed to connect to the wayland compositor")]
     WaylandConnect(#[source] ConnectError),
+    #[cfg(target_os = "linux")]
     #[error("failed to list the wayland globals")]
     WaylandRegistry(#[source] GlobalError),
+    #[cfg(target_os = "linux")]
     #[error("the wayland connection failed while querying the display")]
     WaylandDispatch(#[source] DispatchError),
     #[error("the compositor does not implement wp_color_manager_v1")]
@@ -159,18 +163,56 @@ pub enum ClientError {
         found: usize,
         needed: usize,
     },
-    #[error("the window handle does not name a live wayland surface")]
+    #[error("the window handle does not name a live native surface")]
     WindowHandleInvalid,
+    #[error("the window handle is not one this platform's stream window can present into")]
+    WindowHandleUnsupported,
+    #[cfg(target_os = "macos")]
+    #[error("{call} must run on the main thread, where appkit views live")]
+    NotOnMainThread { call: &'static str },
+    #[cfg(target_os = "macos")]
+    #[error("the window handle's view is not in a window")]
+    ParentViewWithoutWindow,
+    #[cfg(target_os = "macos")]
+    #[error("appkit refused the local event monitor that input capture needs")]
+    EventMonitorRefused,
+    #[cfg(target_os = "macos")]
+    #[error("failed to spawn the input capture thread")]
+    InputCaptureSpawn(#[source] io::Error),
+    #[cfg(target_os = "macos")]
+    #[error("the input capture thread panicked")]
+    InputCapturePanicked,
+    #[cfg(windows)]
+    #[error("the win32 call {call} failed")]
+    Win32Call {
+        call: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(windows)]
+    #[error("failed to register the {class} window class")]
+    WindowClassRegistration {
+        class: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(windows)]
+    #[error("failed to subclass the app window to hide its cursor while input is captured")]
+    WindowSubclass,
+    #[cfg(target_os = "linux")]
     #[error("the compositor does not offer {interface}, which the stream surface needs")]
     WindowGlobalMissing {
         interface: &'static str,
         #[source]
         source: BindError,
     },
+    #[cfg(target_os = "linux")]
     #[error("the wayland connection failed while managing the stream surface")]
     WindowDispatch(#[source] DispatchError),
+    #[cfg(target_os = "linux")]
     #[error("the wayland connection failed while following the stream surface's output")]
     OutputFollowRead(#[source] WaylandError),
+    #[cfg(target_os = "linux")]
     #[error("waiting on the wayland connection failed while following the stream surface's output")]
     OutputFollowPoll(#[source] io::Error),
     #[error("failed to create a gpu surface for the stream")]

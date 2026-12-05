@@ -1,9 +1,15 @@
+#[cfg(target_os = "linux")]
 use ash::vk;
-use rusplay_core::{PixelFormat, Resolution, TransferFunction};
+#[cfg(target_os = "linux")]
+use rusplay_core::PixelFormat;
+use rusplay_core::{Resolution, TransferFunction};
+#[cfg(target_os = "linux")]
 use rustix::io::Errno;
 use thiserror::Error;
 
-use crate::{MemoryHandle, PlaneLayout, TexelPacking, dmabuf::fourcc_name};
+use crate::TexelPacking;
+#[cfg(target_os = "linux")]
+use crate::{MemoryHandle, PlaneLayout, dmabuf::fourcc_name};
 
 #[derive(Clone, Debug, PartialEq, Error)]
 pub enum ScaleError {
@@ -84,16 +90,21 @@ pub enum ScaleError {
     SingularColorMatrix,
     #[error("the yuv frame was created for a different layout than the converter's")]
     FrameLayoutMismatch,
+    #[cfg(target_os = "linux")]
     #[error(
         "the device was created without dma-buf import (VK_EXT_external_memory_dma_buf and VK_EXT_image_drm_format_modifier)"
     )]
     DmaBufImportUnavailable,
+    #[cfg(target_os = "linux")]
     #[error("dma-buf import needs the vulkan backend")]
     DmaBufNeedsVulkan,
+    #[cfg(target_os = "linux")]
     #[error("dma-buf format {} cannot be imported", fourcc_name(*.0))]
     DmaBufFormatUnsupported(u32),
+    #[cfg(target_os = "linux")]
     #[error("dma-buf format {} with modifier {modifier:#018x} cannot be imported", fourcc_name(*fourcc))]
     DmaBufModifierUnsupported { fourcc: u32, modifier: u64 },
+    #[cfg(target_os = "linux")]
     #[error(
         "dma-buf format {} with modifier {modifier:#018x} needs {expected} planes, the buffer has {found}",
         fourcc_name(*fourcc)
@@ -104,40 +115,56 @@ pub enum ScaleError {
         expected: usize,
         found: usize,
     },
+    #[cfg(target_os = "linux")]
     #[error("dma-buf plane {plane} lives in another buffer than plane 0")]
     DmaBufPlanesSplit { plane: usize },
+    #[cfg(target_os = "linux")]
     #[error("dma-buf plane {plane} starts at {offset}, past the buffer's {size} bytes")]
     DmaBufPlaneOutOfBounds {
         plane: usize,
         offset: u64,
         size: u64,
     },
+    #[cfg(target_os = "linux")]
     #[error("a {width}x{height} dma-buf plane exceeds what the device can import")]
     DmaBufExtentUnsupported { width: u32, height: u32 },
+    #[cfg(target_os = "linux")]
     #[error("failed to duplicate a dma-buf file descriptor")]
     DmaBufFdDup(#[source] Errno),
+    #[cfg(target_os = "linux")]
     #[error("failed to stat a dma-buf file descriptor")]
     DmaBufFdStat(#[source] Errno),
+    #[cfg(target_os = "linux")]
     #[error("waiting for a dma-buf's write fences failed")]
     DmaBufFencePoll(#[source] Errno),
+    #[cfg(target_os = "linux")]
     #[error("exporting a dma-buf's write fences as a sync file failed")]
     DmaBufFenceExport(#[source] Errno),
+    #[cfg(target_os = "linux")]
     #[error("the device was created without VK_KHR_external_semaphore_fd sync file import")]
     GpuFenceWaitUnavailable,
+    #[cfg(target_os = "linux")]
     #[error("vkCreateSemaphore failed for a dma-buf fence")]
     GpuFenceSemaphoreCreate(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("vkImportSemaphoreFdKHR failed for a dma-buf fence")]
     GpuFenceSemaphoreImport(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("vkCreateImage failed for a dma-buf import")]
     DmaBufImageCreate(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("vkGetMemoryFdPropertiesKHR failed for a dma-buf")]
     DmaBufMemoryProperties(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("no memory type can hold both the image and the dma-buf")]
     DmaBufNoMemoryType,
+    #[cfg(target_os = "linux")]
     #[error("vkAllocateMemory failed to import a dma-buf")]
     DmaBufMemoryImport(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("vkBindImageMemory failed for an imported dma-buf")]
     DmaBufMemoryBind(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error(
         "dma-buf format {} does not hold {format:?} frames in a {layout:?} layout",
         fourcc_name(*fourcc)
@@ -147,23 +174,31 @@ pub enum ScaleError {
         format: PixelFormat,
         layout: PlaneLayout,
     },
+    #[cfg(target_os = "linux")]
     #[error("a {found} dma-buf is smaller than the {needed} frame")]
     DmaBufTooSmall {
         found: Resolution,
         needed: Resolution,
     },
+    #[cfg(target_os = "linux")]
     #[error("the device cannot export {0:?} memory")]
     MemoryExportUnavailable(MemoryHandle),
+    #[cfg(target_os = "linux")]
     #[error("memory export needs the vulkan backend")]
     MemoryExportNeedsVulkan,
+    #[cfg(target_os = "linux")]
     #[error("vkCreateBuffer failed for an exportable frame")]
     MemoryExportBufferCreate(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("no memory type can hold an exportable frame")]
     MemoryExportNoMemoryType,
+    #[cfg(target_os = "linux")]
     #[error("vkAllocateMemory failed for an exportable frame")]
     MemoryExportAllocate(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("vkBindBufferMemory failed for an exportable frame")]
     MemoryExportBind(#[source] vk::Result),
+    #[cfg(target_os = "linux")]
     #[error("vkGetMemoryFdKHR failed to export a frame")]
     MemoryExportFd(#[source] vk::Result),
 }

@@ -36,6 +36,7 @@ mod tests {
         ConfigEnvironment {
             xdg_config_home: xdg.map(PathBuf::from),
             home: home.map(PathBuf::from),
+            app_data: None,
         }
     }
 

@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use rusplay_config::SoftwareDecoderConfig;
 use rusplay_core::{BitDepth, ChromaSubsampling, Codec, PixelFormat, Resolution};
-use rusplay_decode::{DecodeError, DecodedBuffer, Rav1dDecoder, VideoDecoder};
+use rusplay_decode::{CpuFrame, DecodeError, DecodedBuffer, Rav1dDecoder, VideoDecoder};
 
 const FIXTURE_RESOLUTION: Resolution = Resolution::new(256, 144);
 const FIXTURE_FRAMES: usize = 8;
@@ -27,9 +27,7 @@ fn decode_every_packet(fixture: &str, expected: PixelFormat) {
         assert_eq!(output.format, expected);
         assert_eq!(output.timestamp, frame.timestamp);
 
-        let DecodedBuffer::Cpu(picture) = &output.buffer else {
-            panic!("rav1d produced a non-CPU buffer: {:?}", output.buffer);
-        };
+        let picture = cpu_picture(&output.buffer);
         let planes: Vec<_> = picture.planes().collect();
         let bytes_per_sample = if expected.depth == BitDepth::Eight {
             1
@@ -211,4 +209,20 @@ fn tile_data_cut_short_is_an_error_and_the_decoder_decodes_on() {
             }
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn cpu_picture(buffer: &DecodedBuffer) -> &CpuFrame {
+    let DecodedBuffer::Cpu(picture) = buffer else {
+        panic!("rav1d produced a non-CPU buffer: {buffer:?}");
+    };
+
+    picture
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cpu_picture(buffer: &DecodedBuffer) -> &CpuFrame {
+    let DecodedBuffer::Cpu(picture) = buffer;
+
+    picture
 }

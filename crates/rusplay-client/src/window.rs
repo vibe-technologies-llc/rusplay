@@ -3,14 +3,13 @@ mod choice;
 mod compose;
 mod cursor;
 mod dither;
-mod follow;
 mod indicator;
 mod layout;
 mod output;
 mod overlay;
 mod pacing;
+mod platform;
 mod presentation;
-mod surface;
 mod text;
 
 use std::{
@@ -25,11 +24,7 @@ use rusplay_config::{
     PresentPacing, VideoDecoderConfig,
 };
 use rusplay_core::Resolution;
-pub use rusplay_input::wayland::WaylandTarget;
-use rusplay_input::{
-    capture::{ActivePointer, CaptureOptions, ClientAction, EscapeHold},
-    wayland::{HostCursorObserver, WaylandCapture},
-};
+use rusplay_input::capture::{ActivePointer, CaptureOptions, ClientAction, EscapeHold};
 use rusplay_priority::{ThreadRole, ThreadTuning};
 use rusplay_scale::ColorVolume;
 
@@ -38,24 +33,27 @@ pub use crate::window::{
     layout::{LogicalArea, WindowLayout},
     overlay::OverlayText,
     pacing::PresentationFlags,
+    platform::WindowTarget,
     presentation::PresentationStats,
 };
 use crate::{
     ClientError, ClientStream, DisplayImage, FrameSink, Gpu, LatestCursor, PresentedFrame, Stage,
     cursor::CursorWatcher,
-    display::{query_display, resolve_target},
+    display::resolve_target,
     stats::Counter,
     window::{
         choice::{Admission, OutputChoice},
         compose::{Composer, Layers},
         cursor::CursorLayer,
-        follow::DisplayFollower,
         indicator::{IndicatorLayer, redraw_interval},
         output::{Display, SurfaceOutput},
         overlay::OverlayLayer,
         pacing::{Feedback, PACED_FRAMES, PacedQueue, Pacer, PacingOptions, Submission},
+        platform::{
+            Capture, CursorObserver, Follower, Surface, attach_capture, display_image,
+            start_follower, stop_capture,
+        },
         presentation::PresentationCounters,
-        surface::ChildSurface,
     },
 };
 
@@ -158,7 +156,7 @@ impl CursorWatcher for Shared {
 #[derive(Debug)]
 struct PointerFollower {
     cursor: LatestCursor,
-    observer: HostCursorObserver,
+    observer: CursorObserver,
     last_visible: Mutex<Option<bool>>,
 }
 
@@ -226,37 +224,25 @@ fn spawn_presenter(
 }
 
 pub struct StreamWindow {
-    target: WaylandTarget,
-    capture: Option<WaylandCapture>,
+    target: WindowTarget,
+    capture: Option<Capture>,
     gpu: Gpu,
     shared: Arc<Shared>,
-    surface: Arc<ChildSurface>,
+    surface: Arc<Surface>,
     presenter: Option<JoinHandle<Result<(), ClientError>>>,
     layout: Option<WindowLayout>,
-    follower: Option<DisplayFollower>,
+    follower: Option<Follower>,
     decoder: VideoDecoderConfig,
 }
 
 impl StreamWindow {
     #[allow(clippy::missing_safety_doc)]
-    pub unsafe fn attach(target: WaylandTarget, config: &Config) -> Result<Self, ClientError> {
-        let child = Arc::new(unsafe { ChildSurface::attach(target) }?);
-        let (Some(display), Some(window)) = (child.display(), child.surface()) else {
-            return Err(ClientError::WindowHandleInvalid);
-        };
+    pub unsafe fn attach(target: WindowTarget, config: &Config) -> Result<Self, ClientError> {
+        let child = Arc::new(unsafe { Surface::attach(&target) }?);
 
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = unsafe {
-            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Wayland(
-                    wgpu::rwh::WaylandDisplayHandle::new(display),
-                )),
-                raw_window_handle: wgpu::rwh::RawWindowHandle::Wayland(
-                    wgpu::rwh::WaylandWindowHandle::new(window),
-                ),
-            })
-        }
-        .map_err(ClientError::WindowSurface)?;
+        let surface = unsafe { instance.create_surface_unsafe(child.surface_target()?) }
+            .map_err(ClientError::WindowSurface)?;
 
         let adapter::Chosen { adapter, decoder } =
             adapter::choose(&instance, &surface, &config.video.decoder)?;
@@ -323,10 +309,9 @@ impl StreamWindow {
             .query_display
             .then(|| {
                 let notify = Arc::clone(&shared);
-                DisplayFollower::start(Arc::clone(&child), move |image| {
+                start_follower(&child, move |image| {
                     notify.update(|pending| pending.display = Some(image));
                 })
-                .ok()
             })
             .flatten();
 
@@ -390,8 +375,8 @@ impl StreamWindow {
 
         let handle = stream.input();
         let capture = unsafe {
-            WaylandCapture::attach_with_thread_start(
-                self.target,
+            attach_capture(
+                &self.target,
                 CaptureOptions::from(input),
                 stream.thread_start(INPUT_CAPTURE_ROLE),
                 move |event| {
@@ -419,13 +404,11 @@ impl StreamWindow {
     }
 
     pub fn is_engaged(&self) -> bool {
-        self.capture
-            .as_ref()
-            .is_some_and(WaylandCapture::is_engaged)
+        self.capture.as_ref().is_some_and(Capture::is_engaged)
     }
 
     pub fn pointer_mode(&self) -> Option<PointerMode> {
-        self.capture.as_ref().map(WaylandCapture::pointer_mode)
+        self.capture.as_ref().map(Capture::pointer_mode)
     }
 
     pub fn cycle_pointer_mode(&self) {
@@ -435,7 +418,7 @@ impl StreamWindow {
     }
 
     pub fn active_pointer(&self) -> Option<ActivePointer> {
-        self.capture.as_ref().map(WaylandCapture::active_pointer)
+        self.capture.as_ref().map(Capture::active_pointer)
     }
 
     pub fn set_pointer_mode(&self, mode: PointerMode) {
@@ -447,11 +430,11 @@ impl StreamWindow {
     pub fn take_actions(&self) -> Vec<ClientAction> {
         self.capture
             .as_ref()
-            .map_or_else(Vec::new, WaylandCapture::take_actions)
+            .map_or_else(Vec::new, Capture::take_actions)
     }
 
     pub fn escape_hold(&self) -> Option<EscapeHold> {
-        self.capture.as_ref().and_then(WaylandCapture::escape_hold)
+        self.capture.as_ref().and_then(Capture::escape_hold)
     }
 
     pub fn release(&self) {
@@ -491,14 +474,11 @@ impl StreamWindow {
 
     pub fn is_finished(&self) -> bool {
         self.presenter.as_ref().is_none_or(JoinHandle::is_finished)
-            || self
-                .capture
-                .as_ref()
-                .is_some_and(WaylandCapture::is_finished)
+            || self.capture.as_ref().is_some_and(Capture::is_finished)
     }
 
     pub fn stop_input(&mut self) -> Result<(), ClientError> {
-        Ok(self.capture.take().map_or(Ok(()), WaylandCapture::stop)?)
+        self.capture.take().map_or(Ok(()), stop_capture)
     }
 
     pub fn stop(mut self) -> Result<(), ClientError> {
@@ -507,7 +487,7 @@ impl StreamWindow {
 
     fn shut_down(&mut self) -> Result<(), ClientError> {
         let captured = self.stop_input();
-        let followed = self.follower.take().map_or(Ok(()), DisplayFollower::stop);
+        let followed = self.follower.take().map_or(Ok(()), Follower::stop);
 
         self.shared.update(|pending| {
             pending.stop = true;
@@ -539,7 +519,7 @@ fn display_for(config: &Config) -> Result<Display, ClientError> {
         .color
         .output
         .query_display
-        .then(|| query_display(None).ok())
+        .then(display_image)
         .flatten();
 
     match queried {
@@ -636,7 +616,7 @@ struct Presenter {
     gpu: Gpu,
     surface: wgpu::Surface<'static>,
     adapter: wgpu::Adapter,
-    child: Arc<ChildSurface>,
+    child: Arc<Surface>,
     choice: OutputChoice,
     overrides: DisplayTargetConfig,
     output_config: DisplayOutputConfig,

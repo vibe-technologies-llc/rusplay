@@ -12,7 +12,7 @@ use std::{
 use parking_lot::{Mutex, RwLock};
 use rusplay_config::NetworkConfig;
 use rusplay_protocol::PacketHeader;
-use rustix::net::sockopt;
+use socket2::SockRef;
 
 use crate::{
     NetError,
@@ -92,18 +92,14 @@ impl Transport {
         if options.socket_buffer_bytes > 0 {
             let requested = options.socket_buffer_bytes as usize;
 
-            sockopt::set_socket_send_buffer_size(&socket, requested).map_err(|errno| {
-                NetError::SendBufferSize {
-                    requested,
-                    source: errno.into(),
-                }
-            })?;
-            sockopt::set_socket_recv_buffer_size(&socket, requested).map_err(|errno| {
-                NetError::ReceiveBufferSize {
-                    requested,
-                    source: errno.into(),
-                }
-            })?;
+            let options = SockRef::from(&socket);
+
+            options
+                .set_send_buffer_size(requested)
+                .map_err(|source| NetError::SendBufferSize { requested, source })?;
+            options
+                .set_recv_buffer_size(requested)
+                .map_err(|source| NetError::ReceiveBufferSize { requested, source })?;
         }
 
         Ok(Self {
@@ -116,11 +112,15 @@ impl Transport {
     }
 
     pub fn socket_buffers(&self) -> Result<SocketBuffers, NetError> {
-        let query = |errno: rustix::io::Errno| NetError::BufferSizeQuery(errno.into());
+        let options = SockRef::from(&self.socket);
 
         Ok(SocketBuffers {
-            send_bytes: sockopt::socket_send_buffer_size(&self.socket).map_err(query)?,
-            receive_bytes: sockopt::socket_recv_buffer_size(&self.socket).map_err(query)?,
+            send_bytes: options
+                .send_buffer_size()
+                .map_err(NetError::BufferSizeQuery)?,
+            receive_bytes: options
+                .recv_buffer_size()
+                .map_err(NetError::BufferSizeQuery)?,
         })
     }
 
@@ -344,7 +344,7 @@ mod tests {
 
         assert_eq!(
             untouched.socket_buffers().unwrap().receive_bytes,
-            sockopt::socket_recv_buffer_size(&plain).unwrap()
+            SockRef::from(&plain).recv_buffer_size().unwrap()
         );
         assert!(default.socket_buffers().unwrap().receive_bytes > 0);
     }

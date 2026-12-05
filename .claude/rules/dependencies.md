@@ -31,6 +31,7 @@ paths:
   | Clipboard data-control on its own connection | `wayland-client` (`system` and `dlopen`), `wayland-protocols` (`ext-data-control-v1`, staging) and `wayland-protocols-wlr` (`wlr-data-control`), the same run-time libwayland loading | `rusplay-clipboard/wayland`, enabled by `rusplay-host/input` and `rusplay-client/window` |
   | Wayland input capture on gpui's connection | `wayland-client` and `wayland-backend` (`system` and `dlopen`: libwayland-client is loaded at run time, as gpui does) | `rusplay-input/wayland` |
   | Stream subsurface on gpui's connection | the same `wayland-client` `system` and `dlopen` features | `rusplay-client/window` |
+  | Audio on Windows and macOS | `cpal` (WASAPI and CoreAudio through the OS APIs; no ASIO, JACK or other C backend feature) | `rusplay-audio/cpal`, forwarded by `rusplay-client/cpal` and `rusplay-app/cpal` |
   | rav1d SIMD | rav1d's hand-written x86/ARM assembly (`nasm` at build time on x86_64, the C compiler's assembler on aarch64) | `rusplay-decode/software-asm`, `rusplay-client/software-asm` |
   | H.264 and HEVC software decode | system `libavcodec` + `libavutil` through own bindgen bindings in `crates/rusplay-decode/build.rs` | `rusplay-decode/ffmpeg`, forwarded by `rusplay-client/ffmpeg` and `rusplay-app/ffmpeg` |
 
@@ -157,3 +158,10 @@ paths:
   - `raw-window-handle` (0.6, the version gpui implements) reads the `wl_display` and
     `wl_surface` pointers off gpui's `Window`.
   - `unicode-segmentation` (pure Rust) gives the text field grapheme boundaries.
+- **OS bindings off Linux** are the pure-Rust binding crates, each in a target table of the
+  crate that needs it: `windows-sys` (Win32, with only the API features used) on Windows, `libc`
+  for the few unix calls macOS needs (`gethostname`, `pthread_set_qos_class_self_np`), and the
+  `objc2` family (`objc2`, `objc2-foundation`, `objc2-app-kit`, `objc2-quartz-core`,
+  `objc2-core-graphics`, with `block2` and `dispatch2`) for AppKit on macOS. `gilrs` (gamepads), `socket2` (socket options) and
+  `getrandom` (randomness) are the portable crates that replace Linux-only code. None of them
+  builds C.

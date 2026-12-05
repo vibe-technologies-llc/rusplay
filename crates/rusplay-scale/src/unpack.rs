@@ -3,9 +3,11 @@ use rusplay_core::{
     TransferFunction,
 };
 
+#[cfg(target_os = "linux")]
+use crate::DmaBufTexture;
 use crate::{
-    ChromaSiting, ColorChain, ColorLut, DebandSettings, DmaBufTexture, FrameLayout, Geometry,
-    Kernel, PlaneContent, PlaneLayout, Quantization, Reconfigured, ScaleError, TapTable, YuvFrame,
+    ChromaSiting, ColorChain, ColorLut, DebandSettings, FrameLayout, Geometry, Kernel,
+    PlaneContent, PlaneLayout, Quantization, Reconfigured, ScaleError, TapTable, YuvFrame,
     convert::chroma_size,
     deband,
     gpu::{
@@ -184,6 +186,7 @@ pub struct RgbConverter {
 }
 
 #[derive(Debug)]
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 struct PlaneCopy {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -295,6 +298,7 @@ impl RgbConverter {
         self.encode_frame(device, encoder, frame, Fused::Chain(chain), target)
     }
 
+    #[cfg(target_os = "linux")]
     pub fn encode_planes(
         &mut self,
         device: &wgpu::Device,
@@ -305,6 +309,7 @@ impl RgbConverter {
         self.encode_dmabuf(device, encoder, source, Fused::None, target)
     }
 
+    #[cfg(target_os = "linux")]
     pub fn encode_planes_with_lut(
         &mut self,
         device: &wgpu::Device,
@@ -316,6 +321,7 @@ impl RgbConverter {
         self.encode_dmabuf(device, encoder, source, Fused::Lut(lut), target)
     }
 
+    #[cfg(target_os = "linux")]
     pub fn encode_planes_with_chain(
         &mut self,
         device: &wgpu::Device,
@@ -360,6 +366,7 @@ impl RgbConverter {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     fn encode_dmabuf(
         &mut self,
         device: &wgpu::Device,
@@ -542,6 +549,7 @@ fn lut_target_group(
     })
 }
 
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 fn stage_plane(
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
@@ -587,6 +595,7 @@ fn stage_plane(
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 fn planes_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,

@@ -1,11 +1,11 @@
 use std::{net::SocketAddr, path::PathBuf, sync::atomic::AtomicBool, time::Duration};
 
 use gpui::Window;
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use rusplay_client::{
     ClientDisplay, ClientError, ClientSession, ClientStream, ClipboardOpener, Credentials,
     DiscoveredHost, DiscoveryBrowser, DiscoveryOptions, FrameSink, Gpu, LinkTest, LinkTestProgress,
-    LinkTestResult, StreamWindow, WaylandTarget,
+    LinkTestResult, StreamWindow, WindowTarget,
 };
 use rusplay_config::{Config, ConfigEnvironment, ConfigError, ConfigRole, HostProfile};
 use thiserror::Error;
@@ -18,8 +18,8 @@ pub enum SessionError {
     HostProfile(#[source] ConfigError),
     #[error(transparent)]
     Client(#[from] ClientError),
-    #[error("the window is not a wayland surface")]
-    NotWayland,
+    #[error("the window offers no native window handle")]
+    WindowHandleUnavailable,
 }
 
 pub fn load_client_config(environment: &ConfigEnvironment) -> Result<Config, ConfigError> {
@@ -68,7 +68,7 @@ pub fn save_client_bitrate(
 }
 
 pub fn attach_window(window: &Window, config: &Config) -> Result<StreamWindow, SessionError> {
-    let target = wayland_target(window).ok_or(SessionError::NotWayland)?;
+    let target = window_target(window).ok_or(SessionError::WindowHandleUnavailable)?;
 
     Ok(unsafe { StreamWindow::attach(target, config) }?)
 }
@@ -91,21 +91,11 @@ pub fn connect(
     Ok(session.connect(host, credentials, gpu, sink)?)
 }
 
-fn wayland_target(window: &Window) -> Option<WaylandTarget> {
-    let RawDisplayHandle::Wayland(display) =
-        HasDisplayHandle::display_handle(window).ok()?.as_raw()
-    else {
-        return None;
-    };
-    let RawWindowHandle::Wayland(surface) = HasWindowHandle::window_handle(window).ok()?.as_raw()
-    else {
-        return None;
-    };
+fn window_target(window: &Window) -> Option<WindowTarget> {
+    let display = HasDisplayHandle::display_handle(window).ok()?.as_raw();
+    let window = HasWindowHandle::window_handle(window).ok()?.as_raw();
 
-    Some(WaylandTarget {
-        display: display.display,
-        surface: surface.surface,
-    })
+    Some(WindowTarget { window, display })
 }
 
 #[cfg(test)]
@@ -117,10 +107,7 @@ mod tests {
     use super::*;
 
     fn environment(directory: &TempDir) -> ConfigEnvironment {
-        ConfigEnvironment {
-            xdg_config_home: Some(directory.path().to_owned()),
-            home: None,
-        }
+        ConfigEnvironment::rooted_at(directory.path().to_owned())
     }
 
     #[test]

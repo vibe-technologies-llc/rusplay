@@ -579,3 +579,16 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   buttons are `KeySet` bitsets over evdev codes below 768, pads are `PadState`, touches a
   `TouchSet`), so that when the session ends for any reason `HeldInput::release_all` lifts every
   key, button and touch and disconnects every pad the client left held.
+
+### Physical gamepads off Linux (`gamepad` feature, `gamepad/system.rs`)
+
+- On Windows and macOS `PhysicalGamepads` has the same public surface (`new`, `connected`,
+  `poll`, `rumble`, `apply`, `disconnect_all`) over gilrs (Windows.Gaming.Input and XInput on
+  Windows, IOKit on macOS), with its default filters off so the raw values reach `PadTranslator`'s
+  deadzones. `poll` blocks for the first event up to the timeout, then drains. Connected pads take
+  `PadSlots` like the evdev pads; gilrs buttons and axes map to `GamepadButton`/`GamepadAxis`, with
+  the analog triggers as axes. A backend gilrs has not implemented is a dummy that sees no pads;
+  a failure to start it is `GamepadBackend` or `GamepadBackendSettings`.
+- Rumble is a gilrs force-feedback effect with a strong and a weak component on pads that report
+  force feedback, played for the command's duration and replaced by the next command. Lightbar,
+  player LEDs and trigger effects have no gilrs equivalent and answer `FeedbackOutcome::Dropped`.

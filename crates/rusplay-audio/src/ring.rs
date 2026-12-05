@@ -1,7 +1,6 @@
-use std::mem::size_of;
-
 use rtrb::{Consumer, Producer, RingBuffer};
 
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 const BYTES_PER_SAMPLE: usize = size_of::<f32>();
 pub(crate) const MIN_RING_MILLISECONDS: u32 = 250;
 const JITTER_RING_MULTIPLE: u32 = 3;
@@ -34,6 +33,7 @@ impl RingWriter {
         }
     }
 
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     pub(crate) fn write_le_bytes(&mut self, bytes: &[u8]) -> usize {
         let (chunks, _) = bytes.as_chunks::<BYTES_PER_SAMPLE>();
         let writable = self.producer.slots().min(chunks.len()) / self.channels * self.channels;
@@ -75,6 +75,7 @@ pub(crate) fn sample_ring(
 mod tests {
     use super::*;
 
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     fn le_bytes(samples: &[f32]) -> Vec<u8> {
         samples
             .iter()
@@ -82,6 +83,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[test]
     fn bytes_are_converted_straight_into_the_ring() {
         let (mut writer, mut consumer) = sample_ring(48_000, 2, 250);
@@ -96,6 +98,7 @@ mod tests {
         assert_eq!(read, samples);
     }
 
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[test]
     fn a_trailing_partial_frame_or_sample_is_dropped() {
         let (mut writer, consumer) = sample_ring(48_000, 2, 250);
@@ -109,6 +112,7 @@ mod tests {
         assert_eq!(consumer.slots(), 2);
     }
 
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[test]
     fn a_full_ring_drops_the_surplus_in_whole_frames() {
         let (mut writer, _consumer) = sample_ring(1000, 2, 1000);

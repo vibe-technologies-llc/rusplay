@@ -30,7 +30,8 @@ async fn request_gpu() -> Option<Gpu> {
             ..wgpu::RequestAdapterOptions::default()
         })
         .await
-        .ok()?;
+        .ok()
+        .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)?;
     let (device, queue) = adapter
         .request_device(&crate::device_descriptor(&adapter))
         .await

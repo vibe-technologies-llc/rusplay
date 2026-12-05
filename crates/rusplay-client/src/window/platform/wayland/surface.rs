@@ -11,7 +11,6 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rusplay_input::wayland::WaylandTarget;
 use rustix::time::{ClockId, clock_gettime};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
@@ -37,7 +36,11 @@ use wayland_protocols::wp::{
 
 use crate::{
     ClientError,
-    window::pacing::{Feedback, PresentationFlags, Presented, Submission, instant_of},
+    window::{
+        WindowTarget,
+        pacing::{Feedback, PresentationFlags, Presented, Submission, instant_of},
+        platform::wayland::wayland_target,
+    },
 };
 
 const COMPOSITOR_VERSIONS: RangeInclusive<u32> = 1..=4;
@@ -99,7 +102,8 @@ pub(crate) struct ChildSurface {
 }
 
 impl ChildSurface {
-    pub(crate) unsafe fn attach(target: WaylandTarget) -> Result<Self, ClientError> {
+    pub(crate) unsafe fn attach(target: &WindowTarget) -> Result<Self, ClientError> {
+        let target = wayland_target(target)?;
         let backend = unsafe { Backend::from_foreign_display(target.display.as_ptr().cast()) };
         let connection = Connection::from_backend(backend);
         let parent_id =
@@ -154,12 +158,22 @@ impl ChildSurface {
         })
     }
 
-    pub(crate) fn display(&self) -> Option<NonNull<c_void>> {
-        NonNull::new(self.connection.backend().display_ptr().cast())
-    }
+    pub(crate) fn surface_target(&self) -> Result<wgpu::SurfaceTargetUnsafe, ClientError> {
+        let display = NonNull::new(self.connection.backend().display_ptr().cast::<c_void>());
+        let surface = NonNull::new(self.surface.id().as_ptr().cast::<c_void>());
 
-    pub(crate) fn surface(&self) -> Option<NonNull<c_void>> {
-        NonNull::new(self.surface.id().as_ptr().cast())
+        let (Some(display), Some(surface)) = (display, surface) else {
+            return Err(ClientError::WindowHandleInvalid);
+        };
+
+        Ok(wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Wayland(
+                wgpu::rwh::WaylandDisplayHandle::new(display),
+            )),
+            raw_window_handle: wgpu::rwh::RawWindowHandle::Wayland(
+                wgpu::rwh::WaylandWindowHandle::new(surface),
+            ),
+        })
     }
 
     pub(crate) fn set_position(&self, x: i32, y: i32) -> Result<(), ClientError> {

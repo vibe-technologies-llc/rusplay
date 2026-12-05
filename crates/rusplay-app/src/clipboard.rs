@@ -3,8 +3,10 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use rusplay_client::{
     BackendKind, ClipboardBackend, ClipboardError, ClipboardOpener, ClipboardPolicy,
-    ClipboardState, DataControl, DataControlOptions, FocusClipboard, FocusClipboardHandle,
+    ClipboardState, FocusClipboard, FocusClipboardHandle,
 };
+#[cfg(target_os = "linux")]
+use rusplay_client::{DataControl, DataControlOptions};
 
 use crate::notice::error_chain;
 
@@ -41,6 +43,7 @@ pub fn notice_text(state: &ClipboardState) -> Option<String> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn data_control(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
     let options = DataControlOptions {
         max_bytes: policy.max_bytes,
@@ -48,6 +51,13 @@ fn data_control(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, Cl
     };
 
     Ok(Box::new(DataControl::open(options)?))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn data_control(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
+    let _ = policy;
+
+    Err(ClipboardError::NotCompiled)
 }
 
 #[cfg(test)]

@@ -40,7 +40,7 @@ pub use rusplay_clipboard::{
     BackendKind, ClipboardBackend, ClipboardError, ClipboardPolicy, ClipboardState, FocusClipboard,
     FocusClipboardHandle, MemoryClipboard,
 };
-#[cfg(feature = "window")]
+#[cfg(all(feature = "window", target_os = "linux"))]
 pub use rusplay_clipboard::{DataControl, DataControlOptions};
 pub use rusplay_core::{StatsPhase, StatsSchedule, unix_millis_now};
 #[cfg(feature = "window")]
@@ -55,10 +55,12 @@ pub use rusplay_protocol::{
 };
 pub use rusplay_scale::{ColorVolume, OutputLight};
 
+#[cfg(target_os = "linux")]
+pub use crate::display::{OutputDisplay, query_display, query_outputs, query_target};
 #[cfg(feature = "window")]
 pub use crate::window::{
     HoldIndicator, HoldLabel, LogicalArea, OverlayText, PresentationFlags, PresentationStats,
-    StreamWindow, WaylandTarget, WindowLayout, WindowSink,
+    StreamWindow, WindowLayout, WindowSink, WindowTarget,
 };
 pub use crate::{
     announce::announced_display,
@@ -66,10 +68,7 @@ pub use crate::{
     clipboard::ClipboardOpener,
     color::FrameColor,
     cursor::{CursorState, LatestCursor},
-    display::{
-        DisplayImage, LuminanceRange, Luminances, OutputDisplay, query_display, query_outputs,
-        query_target, resolve_target,
-    },
+    display::{DisplayImage, LuminanceRange, Luminances, current_display, resolve_target},
     error::{ClientError, Stage},
     formats::{decoder_formats, resolve_decoder},
     host_book::{HostBook, SavedHost},

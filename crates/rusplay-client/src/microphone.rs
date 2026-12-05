@@ -20,7 +20,7 @@ const FEC_BLOCK_DATA_SHARDS: u8 = 32;
 const BYTES_PER_SAMPLE: usize = size_of::<f32>();
 const PACKET_HEADROOM_BYTES: usize = 1024;
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub fn default_microphone(
     config: &AudioConfig,
 ) -> Result<Option<Box<dyn AudioInput>>, ClientError> {
@@ -36,7 +36,23 @@ pub fn default_microphone(
     Ok(Some(Box::new(capture)))
 }
 
-#[cfg(not(feature = "pipewire"))]
+#[cfg(all(feature = "cpal", not(target_os = "linux")))]
+pub fn default_microphone(
+    config: &AudioConfig,
+) -> Result<Option<Box<dyn AudioInput>>, ClientError> {
+    if !config.microphone.enabled {
+        return Ok(None);
+    }
+
+    let capture = rusplay_audio::AudioCapture::start(&config.microphone_stream())?;
+
+    Ok(Some(Box::new(capture)))
+}
+
+#[cfg(not(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "cpal", not(target_os = "linux"))
+)))]
 pub fn default_microphone(
     config: &AudioConfig,
 ) -> Result<Option<Box<dyn AudioInput>>, ClientError> {

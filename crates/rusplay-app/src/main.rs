@@ -4,7 +4,9 @@ mod app;
 mod chrome;
 mod cli;
 mod clipboard;
+#[cfg(target_os = "linux")]
 mod host_page;
+#[cfg(target_os = "linux")]
 mod hosting;
 mod hosts;
 mod notice;
@@ -33,6 +35,14 @@ const WINDOW_TITLE: &str = "Rusplay";
 
 const USAGE_EXIT_CODE: u8 = 2;
 
+#[cfg(target_os = "linux")]
+const WINDOW_DECORATIONS: WindowDecorations = WindowDecorations::Client;
+#[cfg(not(target_os = "linux"))]
+const WINDOW_DECORATIONS: WindowDecorations = WindowDecorations::Server;
+
+#[cfg(windows)]
+const GPUI_DIRECT_COMPOSITION_SWITCH: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
+
 fn main() -> ExitCode {
     match cli::parse(env::args_os().skip(1)) {
         Ok(Command::Run(launch)) => {
@@ -59,7 +69,17 @@ fn report(error: &CliError) {
     eprintln!("try rusplay --help");
 }
 
+#[cfg(windows)]
+fn let_child_windows_draw_above_gpui() {
+    if env::var_os(GPUI_DIRECT_COMPOSITION_SWITCH).is_none() {
+        unsafe { env::set_var(GPUI_DIRECT_COMPOSITION_SWITCH, "1") };
+    }
+}
+
 fn run(launch: Launch) {
+    #[cfg(windows)]
+    let_child_windows_draw_above_gpui();
+
     application().run(move |cx: &mut App| {
         app::bind_keys(cx);
         widgets::text_field::bind_keys(cx);
@@ -72,7 +92,7 @@ fn run(launch: Launch) {
                 ..gpui::TitlebarOptions::default()
             }),
             app_id: Some("rusplay".to_owned()),
-            window_decorations: Some(WindowDecorations::Client),
+            window_decorations: Some(WINDOW_DECORATIONS),
             ..WindowOptions::default()
         };
 

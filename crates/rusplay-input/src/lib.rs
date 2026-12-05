@@ -4,16 +4,16 @@ mod event;
 mod feedback;
 #[cfg(feature = "gamepad")]
 pub mod gamepad;
-#[cfg(all(test, feature = "gamepad"))]
+#[cfg(all(test, all(feature = "gamepad", target_os = "linux")))]
 mod hardware;
 mod held;
-#[cfg(feature = "libei")]
+#[cfg(all(feature = "libei", target_os = "linux"))]
 pub mod libei;
 mod locks;
 mod record;
 mod rumble;
 mod sink;
-#[cfg(feature = "wayland")]
+#[cfg(all(feature = "wayland", target_os = "linux"))]
 pub mod wayland;
 mod wire;
 

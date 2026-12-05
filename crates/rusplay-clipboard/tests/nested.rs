@@ -1,4 +1,4 @@
-#![cfg(feature = "wayland")]
+#![cfg(all(feature = "wayland", target_os = "linux"))]
 
 #[path = "../src/hardware.rs"]
 mod hardware;

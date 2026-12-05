@@ -161,6 +161,6 @@ mod tests {
             ..VaapiDecoderConfig::default()
         };
 
-        assert!(matches!(probe(&config), Err(error) if error.is_device_open()));
+        assert!(matches!(probe(&config), Err(error) if crate::error::is_device_open(&error)));
     }
 }

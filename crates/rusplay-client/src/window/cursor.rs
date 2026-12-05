@@ -303,7 +303,8 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .ok()?;
+                .ok()
+                .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&rusplay_scale::device_descriptor(&adapter)))
                 .ok()?;

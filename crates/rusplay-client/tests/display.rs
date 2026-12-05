@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use rusplay_client::{ClientError, query_outputs};
 use rusplay_config::DisplayTargetConfig;
 

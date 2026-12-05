@@ -14,7 +14,6 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
-  RUSTFLAGS: -C target-cpu=x86-64-v3
   SYSTEM_PACKAGES: >-
     git rustup clang nasm pkgconf ffmpeg libva pipewire svt-av1 x264 x265 wayland
     libxkbcommon vulkan-icd-loader fontconfig freetype2
@@ -25,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     timeout-minutes: 120
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
     steps:
       - name: Install system packages
         run: pacman -Syu --noconfirm --needed $SYSTEM_PACKAGES
@@ -57,6 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     timeout-minutes: 120
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
     steps:
       - name: Install system packages
         run: pacman -Syu --noconfirm --needed $SYSTEM_PACKAGES cargo-nextest
@@ -76,3 +79,37 @@ jobs:
           NEXTEST_PROFILE: ci
           __EGL_VENDOR_LIBRARY_FILENAMES: /dev/null
           VK_DRIVER_FILES: /dev/null
+
+  client:
+    name: Client on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo xtask lint
+
+      - name: Tests
+        run: cargo xtask test
+        env:
+          NEXTEST_PROFILE: ci

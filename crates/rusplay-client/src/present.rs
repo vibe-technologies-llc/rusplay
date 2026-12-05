@@ -11,14 +11,17 @@ use std::{
 use parking_lot::Mutex;
 use rusplay_config::{DebandConfig, ScalingConfig};
 use rusplay_core::{ChromaSiting, Resolution, Timestamp};
-use rusplay_decode::{CpuFrame, DecodedBuffer, DmaBufImage};
+#[cfg(target_os = "linux")]
+use rusplay_decode::DmaBufImage;
+use rusplay_decode::{CpuFrame, DecodedBuffer};
 use rusplay_scale::{
-    ColorVolume, DebandSettings, DmaBuf, DmaBufImporter, DmaBufPlane, DmaBufTexture, FrameLayout,
-    IMPORT_CACHE_ENTRIES, OutputLight, PlaneLayout, RgbConvertSettings, RgbConverter,
-    ScalePipelines, ScaleSettings, Scaler, Sigmoid, YuvFrame,
+    ColorVolume, DebandSettings, FrameLayout, IMPORT_CACHE_ENTRIES, OutputLight, PlaneLayout,
+    RgbConvertSettings, RgbConverter, ScalePipelines, ScaleSettings, Scaler, Sigmoid, YuvFrame,
 };
+#[cfg(target_os = "linux")]
+use rusplay_scale::{DmaBuf, DmaBufImporter, DmaBufPlane, DmaBufTexture};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "window"))]
 pub(crate) use crate::present::mapping::Processing;
 pub(crate) use crate::present::mapping::{ColorStage, MappingOptions, whole_nits};
 use crate::{
@@ -84,21 +87,28 @@ struct Unpacker {
 
 enum UnpackInput {
     Upload,
+    #[cfg(target_os = "linux")]
     Planes(DmaBufTexture),
 }
 
 impl UnpackInput {
-    fn submit(&self, gpu: &Gpu, mut encoder: wgpu::CommandEncoder) -> Result<(), ClientError> {
-        let (acquire, release) = match self {
-            Self::Upload => (None, None),
-            Self::Planes(planes) => (
-                planes.acquire(&gpu.device)?,
-                planes.release(&gpu.device, &mut encoder)?,
-            ),
-        };
+    #[cfg_attr(not(target_os = "linux"), expect(clippy::unnecessary_wraps))]
+    fn submit(&self, gpu: &Gpu, encoder: wgpu::CommandEncoder) -> Result<(), ClientError> {
+        match self {
+            Self::Upload => {
+                gpu.queue.submit([encoder.finish()]);
+            }
+            #[cfg(target_os = "linux")]
+            Self::Planes(planes) => {
+                let mut encoder = encoder;
+                let acquire = planes.acquire(&gpu.device)?;
+                let release = planes.release(&gpu.device, &mut encoder)?;
 
-        gpu.queue
-            .submit(acquire.into_iter().chain([encoder.finish()]).chain(release));
+                gpu.queue
+                    .submit(acquire.into_iter().chain([encoder.finish()]).chain(release));
+            }
+        }
+
         Ok(())
     }
 }
@@ -168,7 +178,7 @@ struct PresentStage {
     options: PresentOptions,
     pipelines: ScalePipelines,
     unpacker: Option<Unpacker>,
-    importer: Option<DmaBufImporter>,
+    importer: Importer,
     scratch: Scratch,
     color: ColorStage,
     scaler: Option<Scaler>,
@@ -186,7 +196,7 @@ impl PresentStage {
             options,
             pipelines,
             unpacker: None,
-            importer: None,
+            importer: Importer::default(),
             scratch: Scratch::default(),
             color,
             scaler: None,
@@ -267,7 +277,7 @@ impl PresentStage {
 
         let route = self.color.route(device, decoded, display)?;
 
-        let (layout, input) = unpack_input(&mut self.importer, device, &video.decoded.buffer)?;
+        let (layout, input) = self.importer.unpack_input(device, &video.decoded.buffer)?;
         let settings = convert_settings(
             &self.options,
             source,
@@ -278,12 +288,13 @@ impl PresentStage {
         );
         let unpacker = ensure_unpacker(&self.pipelines, device, &mut self.unpacker, settings)?;
 
-        let lease = match &video.decoded.buffer {
+        let lease: Option<rusplay_decode::DecodedFrame> = match &video.decoded.buffer {
             DecodedBuffer::Cpu(cpu) => {
                 upload_planes(device, &self.gpu.queue, cpu, unpacker)?;
                 drop(video.decoded);
                 None
             }
+            #[cfg(target_os = "linux")]
             DecodedBuffer::DmaBuf(_) => Some(video.decoded),
         };
 
@@ -371,21 +382,40 @@ impl PresentStage {
     }
 }
 
-fn unpack_input(
-    importer: &mut Option<DmaBufImporter>,
-    device: &wgpu::Device,
-    buffer: &DecodedBuffer,
-) -> Result<(PlaneLayout, UnpackInput), ClientError> {
-    match buffer {
-        DecodedBuffer::Cpu(_) => Ok((PlaneLayout::Planar, UnpackInput::Upload)),
-        DecodedBuffer::DmaBuf(frame) => {
-            let importer = match importer {
-                Some(importer) => importer,
-                None => importer.insert(DmaBufImporter::new(device)?),
-            };
-            let planes = importer.import_external(&describe(frame.image())?)?;
-            Ok((PlaneLayout::SemiPlanar, UnpackInput::Planes(planes)))
+#[derive(Default)]
+struct Importer {
+    #[cfg(target_os = "linux")]
+    dmabuf: Option<DmaBufImporter>,
+}
+
+impl Importer {
+    #[cfg(target_os = "linux")]
+    fn unpack_input(
+        &mut self,
+        device: &wgpu::Device,
+        buffer: &DecodedBuffer,
+    ) -> Result<(PlaneLayout, UnpackInput), ClientError> {
+        match buffer {
+            DecodedBuffer::Cpu(_) => Ok((PlaneLayout::Planar, UnpackInput::Upload)),
+            DecodedBuffer::DmaBuf(frame) => {
+                let importer = match &mut self.dmabuf {
+                    Some(importer) => importer,
+                    empty => empty.insert(DmaBufImporter::new(device)?),
+                };
+                let planes = importer.import_external(&describe(frame.image())?)?;
+                Ok((PlaneLayout::SemiPlanar, UnpackInput::Planes(planes)))
+            }
         }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[expect(clippy::unnecessary_wraps, clippy::unused_self)]
+    fn unpack_input(
+        &mut self,
+        _device: &wgpu::Device,
+        _buffer: &DecodedBuffer,
+    ) -> Result<(PlaneLayout, UnpackInput), ClientError> {
+        Ok((PlaneLayout::Planar, UnpackInput::Upload))
     }
 }
 
@@ -476,12 +506,15 @@ fn unpack(
         (UnpackInput::Upload, Some(upload), Some(FusedColor::Lut(lut))) => {
             converter.encode_with_lut(device, encoder, upload, lut, target)
         }
+        #[cfg(target_os = "linux")]
         (UnpackInput::Planes(planes), _, None) => {
             converter.encode_planes(device, encoder, planes, target)
         }
+        #[cfg(target_os = "linux")]
         (UnpackInput::Planes(planes), _, Some(FusedColor::Chain(chain))) => {
             converter.encode_planes_with_chain(device, encoder, planes, chain, target)
         }
+        #[cfg(target_os = "linux")]
         (UnpackInput::Planes(planes), _, Some(FusedColor::Lut(lut))) => {
             converter.encode_planes_with_lut(device, encoder, planes, lut, target)
         }
@@ -489,6 +522,7 @@ fn unpack(
     .map_err(ClientError::from)
 }
 
+#[cfg(target_os = "linux")]
 fn describe(image: &DmaBufImage) -> Result<DmaBuf<'_>, ClientError> {
     let planes = image
         .planes
@@ -816,7 +850,7 @@ mod siting_tests {
     }
 }
 
-#[cfg(all(test, feature = "software", feature = "vaapi"))]
+#[cfg(all(test, feature = "software", feature = "vaapi", target_os = "linux"))]
 mod tests {
     use std::{env, fs, path::PathBuf, thread};
 
@@ -844,7 +878,8 @@ mod tests {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..wgpu::RequestAdapterOptions::default()
         }))
-        .ok()?;
+        .ok()
+        .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&rusplay_scale::device_descriptor(&adapter)))
                 .ok()?;

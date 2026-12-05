@@ -3,7 +3,6 @@ use std::{
     ffi::OsString,
     fmt, fs,
     io::{self},
-    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -25,10 +24,13 @@ const HOST_FILE: &str = "paired-clients";
 const CLIENT_FILE: &str = "paired-hosts";
 #[cfg(test)]
 const STAGING_SUFFIX: &str = "new";
-#[cfg(test)]
+#[cfg(all(test, unix))]
 const OWNER_ONLY_FILE: u32 = 0o600;
+#[cfg(unix)]
 const OWNER_ONLY_DIRECTORY: u32 = 0o700;
+#[cfg(unix)]
 const GROUP_AND_OTHER_BITS: u32 = 0o077;
+#[cfg(unix)]
 const PERMISSION_BITS: u32 = 0o777;
 const ID_DOMAIN: &[u8] = b"rusplay peer id";
 
@@ -142,7 +144,7 @@ enum FileStamp {
     Present {
         modified: SystemTime,
         len: u64,
-        inode: u64,
+        identity: u64,
     },
 }
 
@@ -152,12 +154,30 @@ impl FileStamp {
             Ok(metadata) => Ok(Self::Present {
                 modified: metadata.modified()?,
                 len: metadata.len(),
-                inode: metadata.ino(),
+                identity: file_identity(&metadata),
             }),
             Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(Self::Missing),
             Err(source) => Err(source),
         }
     }
+}
+
+#[cfg(unix)]
+fn file_identity(metadata: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+
+    metadata.ino()
+}
+
+#[cfg(not(unix))]
+fn file_identity(metadata: &fs::Metadata) -> u64 {
+    metadata
+        .created()
+        .ok()
+        .and_then(|created| created.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |since| {
+            u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,7 +200,15 @@ impl fmt::Display for StoreExposure {
 }
 
 impl StoreExposure {
+    #[cfg(not(unix))]
+    fn of(_metadata: &fs::Metadata) -> Option<Self> {
+        None
+    }
+
+    #[cfg(unix)]
     fn of(metadata: &fs::Metadata) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+
         let uid = metadata.uid();
 
         if uid != rustix::process::geteuid().as_raw() {
@@ -250,17 +278,14 @@ impl PeerStore {
     fn open_for(role: PeerRole, configured: Option<&PathBuf>) -> Result<Self, NetError> {
         match configured {
             Some(path) => Self::open(path.clone()),
-            None => Self::open_in_state(role, env::var_os("XDG_STATE_HOME"), env::var_os("HOME")),
+            None => Self::open_in_state(role, &StateEnvironment::from_process()),
         }
     }
 
-    fn open_in_state(
-        role: PeerRole,
-        xdg_state_home: Option<OsString>,
-        home: Option<OsString>,
-    ) -> Result<Self, NetError> {
-        let path = default_path(role, xdg_state_home, home)?;
+    fn open_in_state(role: PeerRole, environment: &StateEnvironment) -> Result<Self, NetError> {
+        let path = default_path(role, environment, StateConvention::NATIVE)?;
 
+        #[cfg(unix)]
         if let Some(directory) = path.parent() {
             tighten_owned_directory(directory).map_err(|source| NetError::PeerStoreDirectory {
                 path: directory.to_owned(),
@@ -374,7 +399,10 @@ fn load(path: &Path) -> Result<Loaded, NetError> {
     })
 }
 
+#[cfg(unix)]
 fn tighten_owned_directory(directory: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
     let metadata = match fs::metadata(directory) {
         Ok(metadata) => metadata,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -392,19 +420,59 @@ fn tighten_owned_directory(directory: &Path) -> io::Result<()> {
 
 pub use rusplay_core::write_owner_only;
 
-fn default_path(
-    role: PeerRole,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StateConvention {
+    Xdg,
+    Apple,
+    Windows,
+}
+
+impl StateConvention {
+    const NATIVE: Self = if cfg!(target_os = "macos") {
+        Self::Apple
+    } else if cfg!(windows) {
+        Self::Windows
+    } else {
+        Self::Xdg
+    };
+}
+
+#[derive(Clone, Debug, Default)]
+struct StateEnvironment {
     xdg_state_home: Option<OsString>,
     home: Option<OsString>,
+    local_app_data: Option<OsString>,
+}
+
+impl StateEnvironment {
+    fn from_process() -> Self {
+        Self {
+            xdg_state_home: env::var_os("XDG_STATE_HOME"),
+            home: env::var_os("HOME"),
+            local_app_data: env::var_os("LOCALAPPDATA"),
+        }
+    }
+}
+
+fn absolute(path: Option<&OsString>) -> Option<PathBuf> {
+    path.map(PathBuf::from).filter(|path| path.is_absolute())
+}
+
+fn default_path(
+    role: PeerRole,
+    environment: &StateEnvironment,
+    convention: StateConvention,
 ) -> Result<PathBuf, NetError> {
-    let state_home = xdg_state_home
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            home.map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .map(|home| home.join(".local").join("state"))
-        })
+    let native = match convention {
+        StateConvention::Xdg => {
+            absolute(environment.home.as_ref()).map(|home| home.join(".local").join("state"))
+        }
+        StateConvention::Apple => absolute(environment.home.as_ref())
+            .map(|home| home.join("Library").join("Application Support")),
+        StateConvention::Windows => absolute(environment.local_app_data.as_ref()),
+    };
+    let state_home = absolute(environment.xdg_state_home.as_ref())
+        .or(native)
         .ok_or(NetError::NoStateDirectory)?;
 
     Ok(state_home.join(APP_DIR).join(role.file_name()))
@@ -496,6 +564,9 @@ fn parse(text: &str, path: &Path) -> Result<Vec<PeerRecord>, NetError> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     fn secret(byte: u8) -> PeerSecret {
@@ -714,6 +785,7 @@ mod tests {
         assert!(reloaded.get(&secret(2).id()).is_some());
     }
 
+    #[cfg(unix)]
     #[test]
     fn files_are_owner_only_and_leave_no_staging_file() {
         let directory = tempfile::tempdir().unwrap();
@@ -735,6 +807,7 @@ mod tests {
         assert!(!path.with_extension(STAGING_SUFFIX).exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_stale_permissive_staging_file_does_not_leak_into_the_store() {
         let directory = tempfile::tempdir().unwrap();
@@ -804,34 +877,90 @@ mod tests {
         ));
     }
 
+    fn root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" })
+    }
+
+    fn state(xdg: Option<&str>, home: Option<&str>, local: Option<&str>) -> StateEnvironment {
+        let rooted = |path: &str| root().join(path).into_os_string();
+
+        StateEnvironment {
+            xdg_state_home: xdg.map(rooted),
+            home: home.map(rooted),
+            local_app_data: local.map(rooted),
+        }
+    }
+
+    fn under_state(directory: &Path) -> StateEnvironment {
+        StateEnvironment {
+            xdg_state_home: Some(directory.as_os_str().to_owned()),
+            ..StateEnvironment::default()
+        }
+    }
+
     #[test]
     fn xdg_state_home_wins_and_home_is_the_fallback() {
         let xdg = default_path(
             PeerRole::Host,
-            Some("/state".into()),
-            Some("/home/user".into()),
+            &state(Some("state"), Some("home/user"), None),
+            StateConvention::Xdg,
         )
         .unwrap();
-        let home = default_path(PeerRole::Client, None, Some("/home/user".into())).unwrap();
+        let home = default_path(
+            PeerRole::Client,
+            &state(None, Some("home/user"), None),
+            StateConvention::Xdg,
+        )
+        .unwrap();
         let relative = default_path(
             PeerRole::Client,
-            Some("state".into()),
-            Some("/home/user".into()),
+            &StateEnvironment {
+                xdg_state_home: Some("state".into()),
+                ..state(None, Some("home/user"), None)
+            },
+            StateConvention::Xdg,
         )
         .unwrap();
 
-        assert_eq!(xdg, PathBuf::from("/state/rusplay/paired-clients"));
+        assert_eq!(xdg, root().join("state/rusplay/paired-clients"));
         assert_eq!(
             home,
-            PathBuf::from("/home/user/.local/state/rusplay/paired-hosts")
+            root().join("home/user/.local/state/rusplay/paired-hosts")
         );
         assert_eq!(relative, home);
         assert!(matches!(
-            default_path(PeerRole::Host, None, None),
+            default_path(
+                PeerRole::Host,
+                &StateEnvironment::default(),
+                StateConvention::Xdg
+            ),
             Err(NetError::NoStateDirectory)
         ));
     }
 
+    #[test]
+    fn apple_and_windows_use_their_own_state_directories() {
+        let apple = default_path(
+            PeerRole::Client,
+            &state(None, Some("Users/user"), None),
+            StateConvention::Apple,
+        )
+        .unwrap();
+        let windows = default_path(
+            PeerRole::Client,
+            &state(None, Some("Users/user"), Some("AppData/Local")),
+            StateConvention::Windows,
+        )
+        .unwrap();
+
+        assert_eq!(
+            apple,
+            root().join("Users/user/Library/Application Support/rusplay/paired-hosts")
+        );
+        assert_eq!(windows, root().join("AppData/Local/rusplay/paired-hosts"));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn an_existing_permissive_state_directory_is_tightened_on_open() {
         let directory = tempfile::tempdir().unwrap();
@@ -840,12 +969,7 @@ mod tests {
         fs::create_dir(&state).unwrap();
         fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).unwrap();
 
-        PeerStore::open_in_state(
-            PeerRole::Host,
-            Some(directory.path().as_os_str().to_owned()),
-            None,
-        )
-        .unwrap();
+        PeerStore::open_in_state(PeerRole::Host, &under_state(directory.path())).unwrap();
 
         let mode = fs::metadata(&state).unwrap().permissions().mode() & 0o777;
 
@@ -856,17 +980,14 @@ mod tests {
     fn a_missing_state_directory_is_left_for_the_first_write() {
         let directory = tempfile::tempdir().unwrap();
 
-        let store = PeerStore::open_in_state(
-            PeerRole::Client,
-            Some(directory.path().as_os_str().to_owned()),
-            None,
-        )
-        .unwrap();
+        let store =
+            PeerStore::open_in_state(PeerRole::Client, &under_state(directory.path())).unwrap();
 
         assert!(store.is_empty());
         assert!(!directory.path().join("rusplay").exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_group_or_world_readable_store_reports_its_exposure() {
         let directory = tempfile::tempdir().unwrap();

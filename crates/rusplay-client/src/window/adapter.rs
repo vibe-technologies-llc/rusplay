@@ -120,6 +120,7 @@ fn adapter_for(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -165,6 +166,7 @@ mod tests {
         assert_eq!(pick("0000:03:00.0", "", &candidates), Pick::Preferred);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_pci_address_comes_from_the_class_directory() {
         let root = std::env::temp_dir().join(format!("rusplay-adapter-{}", std::process::id()));

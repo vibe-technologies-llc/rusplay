@@ -227,8 +227,8 @@ pub enum ConfigError {
     DisplayDebounceOutOfRange(u32),
     #[error("quality sample interval {0} ms is above 60000")]
     QualityIntervalOutOfRange(u32),
-    #[error("neither XDG_CONFIG_HOME nor HOME names an absolute directory for the config file")]
-    NoConfigHome,
+    #[error("neither {variables} names an absolute directory for the config file")]
+    NoConfigHome { variables: &'static str },
     #[error("failed to serialize the configuration")]
     Serialize { source: toml::ser::Error },
     #[error("failed to create config directory {path}")]
@@ -353,7 +353,7 @@ impl ConfigError {
             | Self::Parse { .. }
             | Self::VersionUnsupported { .. }
             | Self::VersionNotInteger { .. }
-            | Self::NoConfigHome
+            | Self::NoConfigHome { .. }
             | Self::Serialize { .. }
             | Self::CreateDirectory { .. }
             | Self::Write { .. }

@@ -1,5 +1,8 @@
 use std::time::{Duration, Instant};
-#[cfg(any(feature = "wayland", feature = "libei"))]
+#[cfg(any(
+    all(feature = "wayland", target_os = "linux"),
+    all(feature = "libei", target_os = "linux")
+))]
 use std::{
     fs::File,
     os::{fd::OwnedFd, unix::fs::FileExt},
@@ -30,7 +33,10 @@ const REAL_MODIFIERS: [(&str, u32); 8] = [
     ("Mod5", 1 << 7),
 ];
 
-#[cfg(any(feature = "wayland", feature = "libei"))]
+#[cfg(any(
+    all(feature = "wayland", target_os = "linux"),
+    all(feature = "libei", target_os = "linux")
+))]
 const MAX_KEYMAP_LEN: u32 = 4 * 1024 * 1024;
 
 pub const LOCK_SETTLE: Duration = Duration::from_millis(120);
@@ -145,7 +151,10 @@ fn has_token(text: &str, token: &str) -> bool {
         .any(|candidate| candidate == token)
 }
 
-#[cfg(any(feature = "wayland", feature = "libei"))]
+#[cfg(any(
+    all(feature = "wayland", target_os = "linux"),
+    all(feature = "libei", target_os = "linux")
+))]
 pub(crate) fn read_keymap(fd: &OwnedFd, size: u32) -> Option<String> {
     if size == 0 || size > MAX_KEYMAP_LEN {
         return None;
@@ -401,7 +410,10 @@ xkb_symbols \"pc+us\" {
         assert!(!sync.due(start).is_empty());
     }
 
-    #[cfg(any(feature = "wayland", feature = "libei"))]
+    #[cfg(any(
+        all(feature = "wayland", target_os = "linux"),
+        all(feature = "libei", target_os = "linux")
+    ))]
     #[test]
     fn a_keymap_is_read_from_a_descriptor_without_moving_its_offset() {
         use std::io::Write;

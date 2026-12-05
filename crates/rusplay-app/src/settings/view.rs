@@ -33,6 +33,8 @@ use crate::{
     },
 };
 
+#[cfg(not(target_os = "linux"))]
+const HOSTING_UNAVAILABLE: &str = "hosting is not available on this platform yet";
 const LABEL_WIDTH: f32 = 200.0;
 const INPUT_WIDTH: f32 = 280.0;
 const PRIMARIES_INPUT_WIDTH: f32 = 320.0;
@@ -1220,6 +1222,7 @@ impl SettingsView {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub fn note_host_launch(&mut self, enabled: bool) {
         let Some(index) = FIELDS
             .iter()
@@ -1278,20 +1281,7 @@ impl SettingsView {
 
         let pending = cx.background_spawn(async move {
             match key {
-                DeviceKey::Encoder(encoder) => {
-                    let automatic = matches!(encoder, VideoEncoderConfig::Auto(_));
-                    let resolved = rusplay_host::resolve_encoder(&encoder);
-                    rusplay_host::encoder_formats(&resolved)
-                        .map(|formats| Detected {
-                            backend: outlook::detected(
-                                outlook::encoder_backend(&resolved),
-                                automatic,
-                            ),
-                            hardware: resolved.is_hardware(),
-                            formats,
-                        })
-                        .map_err(|error| error.to_string())
-                }
+                DeviceKey::Encoder(encoder) => probe_encoder(&encoder),
                 DeviceKey::Decoder(decoder) => {
                     let automatic = matches!(decoder, VideoDecoderConfig::Auto(_));
                     let resolved = rusplay_client::resolve_decoder(&decoder);
@@ -1610,4 +1600,25 @@ fn empty_results(searching: bool) -> impl IntoElement {
         .text_sm()
         .text_color(theme::text_muted())
         .child(text)
+}
+
+#[cfg(target_os = "linux")]
+fn probe_encoder(encoder: &VideoEncoderConfig) -> Result<Detected, String> {
+    let automatic = matches!(encoder, VideoEncoderConfig::Auto(_));
+    let resolved = rusplay_host::resolve_encoder(encoder);
+
+    rusplay_host::encoder_formats(&resolved)
+        .map(|formats| Detected {
+            backend: outlook::detected(outlook::encoder_backend(&resolved), automatic),
+            hardware: resolved.is_hardware(),
+            formats,
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_encoder(encoder: &VideoEncoderConfig) -> Result<Detected, String> {
+    let _ = encoder;
+
+    Err(HOSTING_UNAVAILABLE.to_owned())
 }

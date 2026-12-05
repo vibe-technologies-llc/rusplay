@@ -1,24 +1,41 @@
 use std::time::Duration;
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod capture;
 mod error;
 #[cfg(feature = "flac")]
 mod flac;
 mod multistream;
 mod opus;
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod playback;
 mod player;
-#[cfg(feature = "pipewire")]
+#[cfg(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "cpal", not(target_os = "linux"))
+))]
+mod playout;
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod pw_common;
 mod resample;
-#[cfg(feature = "pipewire")]
+#[cfg(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "cpal", not(target_os = "linux"))
+))]
 mod ring;
+#[cfg(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "cpal", not(target_os = "linux"))
+))]
+mod source;
+#[cfg(all(feature = "cpal", not(target_os = "linux")))]
+mod system;
 
 #[cfg(feature = "flac")]
 pub use crate::flac::{FlacAudioDecoder, FlacAudioEncoder};
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "cpal", not(target_os = "linux")))]
+pub use crate::system::{AudioCapture, AudioPlayback};
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub use crate::{
     capture::{AudioCapture, CaptureTarget},
     playback::{AudioPlayback, PlaybackTarget},

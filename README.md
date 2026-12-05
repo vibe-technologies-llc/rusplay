@@ -1,8 +1,9 @@
 # rusplay
 
-Low-latency LAN remote play for Linux, written in Rust. Wayland only, PipeWire capture,
-VAAPI/NVENC or fully configurable x264/x265/SVT-AV1 encoding with 4:2:2 and 4:4:4 chroma, GPU
-scaling with proper filters, Opus or FLAC audio, and a custom UDP transport.
+Low-latency LAN remote play, written in Rust: PipeWire capture, VAAPI/NVENC or fully
+configurable x264/x265/SVT-AV1 encoding with 4:2:2 and 4:4:4 chroma, GPU scaling with proper
+filters, Opus or FLAC audio, and a custom UDP transport. Hosting runs on Linux (Wayland only);
+the client runs on Linux, Windows and macOS.
 
 One machine hosts (captures, encodes and streams its screen and audio) and another connects
 (receives, decodes, presents and forwards input). See [docs/ROADMAP.md](docs/ROADMAP.md) for
@@ -41,6 +42,19 @@ System packages needed at build time, by feature:
 `nvenc` and `nvdec` link nothing at build time and load the NVIDIA driver libraries at run time.
 Release builds target the host CPU (`target-cpu=native`). Build with
 `--config 'target.x86_64-unknown-linux-gnu.rustflags=[]'` for a portable binary.
+
+### Windows and macOS
+
+The app builds as a client only (hosting is Linux-only for now), with the rav1d AV1 decoder and
+cpal audio:
+
+```sh
+cargo build --release -p rusplay-app --features software
+```
+
+It needs no system packages beyond the platform's Rust toolchain. Nothing but AV1 decodes there
+yet, so the host must stream AV1. The Windows and macOS clients are built and tested in CI but
+have not been run on real machines yet.
 
 ### Arch Linux
 

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 flac = ["dep:claxon", "dep:flacenc"]
+cpal = ["dep:cpal", "dep:parking_lot", "dep:rtrb"]
 pipewire = ["dep:parking_lot", "dep:pipewire", "dep:rtrb"]
 
 [dependencies]
@@ -14,12 +15,17 @@ claxon = { workspace = true, optional = true }
 flacenc = { workspace = true, optional = true }
 opus-rs = { workspace = true, features = ["std"] }
 parking_lot = { workspace = true, optional = true }
-pipewire = { workspace = true, optional = true, features = ["v0_3_49"] }
 rtrb = { workspace = true, optional = true }
 rubato.workspace = true
 rusplay-config.workspace = true
 rusplay-core.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pipewire = { workspace = true, optional = true, features = ["v0_3_49"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = { workspace = true, optional = true }
 
 [lints]
 workspace = true

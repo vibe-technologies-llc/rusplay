@@ -6,8 +6,11 @@ mod bessel;
 mod color;
 mod convert;
 mod deband;
+mod device;
+#[cfg(target_os = "linux")]
 mod dmabuf;
 mod error;
+#[cfg(target_os = "linux")]
 mod export;
 mod fault;
 mod gpu;
@@ -25,10 +28,12 @@ mod table;
 mod taps;
 #[cfg(test)]
 mod testing;
-#[cfg(any(test, feature = "udmabuf"))]
+#[cfg(all(target_os = "linux", any(test, feature = "udmabuf")))]
 pub mod udmabuf;
 mod unpack;
 
+#[cfg(not(target_os = "linux"))]
+pub use crate::device::request_fence_wait_device;
 pub use crate::{
     color::{
         ColorChain, ColorChainSettings, ColorLut, ColorLutSettings, ColorMapSettings, ColorMapper,
@@ -40,13 +45,8 @@ pub use crate::{
         InputLight, Plane, PlaneContent, PlaneLayout, Quantization, SampleAlignment, YuvFrame,
     },
     deband::{DEBAND_ITERATIONS, DEBAND_LIMIT, DEBAND_RADIUS, DEBAND_THRESHOLD, DebandSettings},
-    dmabuf::{
-        DMABUF_FEATURES, DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane, DmaBufTexture,
-        GpuFenceWait, GpuFenceWaiter, IMPORT_CACHE_ENTRIES, WriteFence, device_descriptor,
-        release_after_submission, request_fence_wait_device, wait_for_writes,
-    },
+    device::{IMPORT_CACHE_ENTRIES, device_descriptor, release_after_submission},
     error::ScaleError,
-    export::{ExportedFrame, MemoryHandle, can_export},
     fault::{GpuFault, GpuFaults, check_extent},
     gpu::ScalePipelines,
     kernel::{Geometry, Kernel},
@@ -56,4 +56,13 @@ pub use crate::{
     table::TapTable,
     taps::Taps,
     unpack::{OutputLight, RgbConvertSettings, RgbConverter},
+};
+#[cfg(target_os = "linux")]
+pub use crate::{
+    device::DMABUF_FEATURES,
+    dmabuf::{
+        DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane, DmaBufTexture, GpuFenceWait,
+        GpuFenceWaiter, WriteFence, request_fence_wait_device, wait_for_writes,
+    },
+    export::{ExportedFrame, MemoryHandle, can_export},
 };

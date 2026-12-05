@@ -10,7 +10,11 @@ use crate::{
     },
 };
 
-pub const CUDA_LIBRARY: &str = "libcuda.so.1";
+pub const CUDA_LIBRARY: &str = if cfg!(windows) {
+    "nvcuda.dll"
+} else {
+    "libcuda.so.1"
+};
 const PCI_BUS_ID_CAPACITY: usize = 32;
 
 pub fn check(call: CudaCall, result: CuResult) -> Result<(), CudaError> {
