@@ -41,7 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Install rust-formatter
-        run: cargo install --locked --git https://github.com/vibe-technologies-llc/rust-formatter
+        run: cargo install --locked --git https://github.com/vibe-technologies-llc/rust-formatter rust-formatter
 
       - name: Format check
         run: cargo xtask fmt --check
