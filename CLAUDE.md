@@ -70,6 +70,7 @@ the `decode` bitstream parsers (through its `fuzzing` feature).
 | Release / profiling build | `cargo build --release` / `cargo build --profile profiling` |
 | Daemon with encoders and PipeWire | `cargo build --release -p rusplay-hostd --features vaapi,nvenc,software-encoders,pipewire,input,flac` |
 | App with decoders and host encoders | `cargo build --release -p rusplay-app --features vaapi,nvdec,software,ffmpeg,input` |
+| Arch package of the working tree | `makepkg -si` in `dist/arch` |
 | Regenerate the overlay fonts | `scripts/overlay-fonts.sh` (needs fontTools and the Arch `inter-font` and `ttf-jetbrains-mono` packages) |
 
 Tests run on cargo-nextest, one process per test. `scripts/test.sh` passes its arguments to

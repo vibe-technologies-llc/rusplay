@@ -42,6 +42,22 @@ System packages needed at build time, by feature:
 Release builds target the host CPU (`target-cpu=native`). Build with
 `--config 'target.x86_64-unknown-linux-gnu.rustflags=[]'` for a portable binary.
 
+### Arch Linux
+
+`dist/arch/PKGBUILD` packages the checkout it sits in, uncommitted changes included: both
+binaries with every backend above, a desktop entry, the `rusplay-hostd` systemd user unit and the
+licences.
+
+```sh
+cd dist/arch
+makepkg -si
+```
+
+The version is the workspace version plus the commit count and hash. Cargo builds into
+`dist/arch/src/target` (or `$CARGO_TARGET_DIR`), which makepkg keeps between runs, so a rebuild
+after a change is incremental; `makepkg -C` starts clean. Enable the headless host for your user
+with `systemctl --user enable --now rusplay-hostd`.
+
 ## Running
 
 Start the host first, then connect from the client app.

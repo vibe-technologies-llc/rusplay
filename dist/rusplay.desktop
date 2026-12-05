@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rusplay
+GenericName=Remote play
+Comment=Stream games and desktops over the LAN
+Exec=rusplay
+Icon=video-display
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=stream;remote;play;host;
+StartupWMClass=rusplay

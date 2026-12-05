@@ -1,0 +1,75 @@
+pkgname=rusplay
+pkgver=0.1.0.r451.gc8c621a
+pkgrel=1
+pkgdesc='Low-latency LAN remote play for Wayland: desktop app and headless host'
+arch=('x86_64')
+license=('AGPL-3.0-only' 'OFL-1.1')
+depends=(
+  'ffmpeg'
+  'gcc-libs'
+  'glibc'
+  'libva'
+  'libxkbcommon'
+  'pipewire'
+  'svt-av1'
+  'vulkan-icd-loader'
+  'wayland'
+  'x264'
+  'x265'
+  'xdg-desktop-portal'
+)
+makedepends=('cargo' 'clang' 'git' 'nasm' 'pkgconf')
+optdepends=(
+  'nvidia-utils: NVENC encoding and NVDEC decoding'
+  'intel-media-driver: VAAPI on Intel GPUs'
+)
+options=('!lto' '!debug')
+
+_root=$(realpath "$startdir/../..")
+_app_features=vaapi,nvdec,software,software-asm,ffmpeg,nvenc,software-encoders,input,pipewire,flac
+_hostd_features=vaapi,nvenc,software-encoders,pipewire,input,flac
+
+_target_dir() {
+  printf '%s' "${CARGO_TARGET_DIR:-$srcdir/target}"
+}
+
+_qualified() {
+  local package=$1 features=$2
+  printf '%s/%s' "$package" "${features//,/,$package/}"
+}
+
+pkgver() {
+  cd "$_root"
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$_root"
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$_root"
+  CARGO_TARGET_DIR=$(_target_dir) cargo build --frozen --release \
+    -p rusplay-app -p rusplay-hostd \
+    --features "$(_qualified rusplay-app "$_app_features"),$(_qualified rusplay-hostd "$_hostd_features")"
+}
+
+package() {
+  cd "$_root"
+  local target
+  target=$(_target_dir)
+
+  install -Dm755 "$target/release/rusplay" "$pkgdir/usr/bin/rusplay"
+  install -Dm755 "$target/release/rusplay-hostd" "$pkgdir/usr/bin/rusplay-hostd"
+  install -Dm644 dist/rusplay.desktop "$pkgdir/usr/share/applications/rusplay.desktop"
+  install -Dm644 dist/systemd/rusplay-hostd.service \
+    "$pkgdir/usr/lib/systemd/user/rusplay-hostd.service"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/" \
+    crates/rusplay-client/assets/fonts/Inter-OFL.txt \
+    crates/rusplay-client/assets/fonts/JetBrainsMono-OFL.txt
+}
