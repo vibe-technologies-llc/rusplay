@@ -53,7 +53,15 @@ paths:
   - `test` installs `cargo-nextest` from pacman and runs `cargo xtask test` with
     `NEXTEST_PROFILE=ci` (`.config/nextest.toml`: no fail-fast). The runners have no GPU,
     render node, NVIDIA driver or compositor, so the hardware tests skip and the skip list ends
-    the log.
+    the log. Mesa still arrives as a dependency of the system packages, and wgpu would take its
+    llvmpipe through EGL as an adapter; the GPU tests are not written for a software rasterizer
+    (it lacks `rg32float` storage writes, among others), so the step sets
+    `__EGL_VENDOR_LIBRARY_FILENAMES=/dev/null` and `VK_DRIVER_FILES=/dev/null` and no adapter is
+    found. To reproduce the runner locally, run the tests under
+    `bwrap --dev-bind / / --tmpfs /dev/dri` with those two variables; the clipboard `nested`
+    tests then fail on the local compositor having no EGL, which the runner, without
+    `XDG_RUNTIME_DIR`, skips. A test that panics there instead of skipping is a bug in its
+    hardware check.
   - CI sets `RUSTFLAGS=-C target-cpu=x86-64-v3`, replacing the `target-cpu=native` of
     `.cargo/config.toml`: `Swatinem/rust-cache` restores `target/` on whatever CPU the next
     runner has, and native code from a newer CPU would die there with an illegal instruction.

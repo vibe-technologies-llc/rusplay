@@ -285,6 +285,10 @@ fn read_back(display: &Rc<Display>, output: &DecodedFrame) -> Picture {
 }
 
 pub(crate) fn decode_vaapi(codec: Codec, frames: &[EncodedFrame]) -> Option<Vec<Picture>> {
+    if !device_present() {
+        return None;
+    }
+
     let mut decoder = match VaapiDecoder::new(codec, &VaapiDecoderConfig::default()) {
         Ok(decoder) => decoder,
         Err(error @ rusplay_decode::DecodeError::CodecUnsupported { .. }) => {

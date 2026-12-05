@@ -996,15 +996,19 @@ mod tests {
         let mut encoder = crate::open(&video).unwrap();
 
         let run = encode_with_loss(encoder.as_mut(), format, resolution, loss, Handling::Ignore);
-        let broken = catch_unwind(AssertUnwindSafe(|| {
-            let Some(pictures) = decode_vaapi(Codec::H264, &run.kept()) else {
-                return;
-            };
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            let pictures = decode_vaapi(Codec::H264, &run.kept())?;
 
             run.check_decoded(&pictures, format, resolution);
+            Some(())
         }));
+        let decoder_missing = matches!(outcome, Ok(None));
 
-        assert!(broken.is_err());
+        if decoder_missing {
+            return;
+        }
+
+        assert!(outcome.is_err());
     }
 
     #[test]
