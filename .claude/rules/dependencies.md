@@ -95,7 +95,7 @@ paths:
   latest stable release; 0.5 is still a pre-release), `hkdf`, `sha2`, `chacha20poly1305`,
   `subtle` and `zeroize`. `libc` is allowed as bare syscall declarations only for what rustix
   lacks (`recvmmsg`); it links nothing std does not already.
-- **`vendor/rav1d` is rav1d 1.1.0 with three local fixes**, pointed at by `[patch.crates-io]` in
+- **`vendor/rav1d` is rav1d 1.1.0 with three local fixes and warning fixes**, pointed at by `[patch.crates-io]` in
   the root manifest and in `fuzz/Cargo.toml`, and listed in the root `[workspace] exclude` so it
   is not a member. It exists because rav1d 1.1.0 (the latest release, with no upstream fix) aborts
   or leaks on hostile or ordinary input that the software decoder meets, and the fixes are small
@@ -115,6 +115,11 @@ paths:
     `itut_t35` list) into the struct that nothing released, leaking it for every picture.
   - `rust-toolchain.toml` is deleted, since rustup would install its pinned old nightly from
     inside the directory.
+  - Warnings of the current compiler, so a workspace build prints none: `src/wrap_fn_ptr.rs`
+    compares the wrapped function pointers with `std::ptr::fn_addr_eq` in a hand-written
+    `PartialEq` instead of deriving it; `include/dav1d/picture.rs` (`with_offset`,
+    `lf_offsets`) and `src/cdf.rs` (`cdf_write`) spell the elided lifetime `'_`; and
+    `src/internal.rs` drops `Rav1dFrameContextTaskThreadPendingTasks`, which nothing built.
   `vendor/` is excluded from `cargo xtask comments` and from the `rust-edit.sh` hook, and
   `rust-formatter` does not reach it (the manifest is not a workspace member), so the vendored
   source keeps upstream's comments and style. The vendored copy and its `[patch]` entries go
@@ -129,8 +134,10 @@ paths:
   1440p at 32-pixel CTUs, 67 for 2160p. The change, in `src/codec/h265/parser.rs`:
   `entry_point_offset_minus1` is a `Vec<u32>` filled with one push per offset, and
   `Slice::replace_header` (dependent slice segments) takes it with `mem::take` and also keeps the
-  segment's own `num_entry_point_offsets` instead of the independent segment's. The copy and its
-  `[patch]` entries go away once an upstream release fixes the array.
+  segment's own `num_entry_point_offsets` instead of the independent segment's. Besides the fix,
+  `src/codec/h264/dpb.rs` spells the elided lifetime of the four `DpbPicRefList<'_, T>` return
+  types, which the current compiler warns about. The copy and its `[patch]` entries go away once
+  an upstream release fixes the array.
 - gpui comes from git (the Zed repository), pinned to a `rev`, in `rusplay-app` only.
   - Its Linux backend links C libraries through `xkbcommon` (system libxkbcommon) and
     `zed-font-kit` (`freetype-sys`, `yeslogic-fontconfig-sys`). That is accepted for gpui and
