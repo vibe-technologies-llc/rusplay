@@ -196,8 +196,10 @@ paths:
   says so. The next display hotkey (`ClientAction::NextDisplay`) cycles `DisplaySelection::next`
   through each display then `All`. The
   client hotkeys are not repeated in the header; the details panel lists them under Shortcuts. Losing window activation
-  (`observe_window_activation`) releases. `Quit`, `F11`, `Tab` and `Shift+Tab` (focus movement)
-  are ignored while input is engaged, because the keyboard also reaches gpui and those keys
+  (`observe_window_activation`) releases. `Quit` (`Ctrl+Q`), `F11`, `Tab` and `Shift+Tab` (focus movement)
+  are ignored while input is engaged (`RusplayApp::input_engaged`, which asks
+  `StreamWindow::is_engaged` directly rather than the state the 50 ms poll last copied, so a key
+  pressed right after a click on the picture is already held back), because the keyboard also reaches gpui and those keys
   belong to the game then, and engaging moves gpui focus to the stream view, so a text field of
   the details panel focused before never receives the game's keys; the
   client hotkeys (`input.md`) are the way to act on the client from there.

@@ -447,6 +447,12 @@ impl StreamView {
 
     pub fn is_engaged(&self) -> bool {
         self.engaged
+            || self
+                .live
+                .borrow()
+                .window
+                .as_ref()
+                .is_some_and(StreamWindow::is_engaged)
     }
 
     pub const fn host_id(&self) -> HostId {
