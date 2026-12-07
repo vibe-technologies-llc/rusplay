@@ -283,7 +283,6 @@ pub(crate) struct GpuPipelineFactory {
     gpu: Gpu,
     config: Config,
     fallback: Option<ShmFallback>,
-    pipelines: Option<ScalePipelines>,
 }
 
 impl GpuPipelineFactory {
@@ -292,18 +291,13 @@ impl GpuPipelineFactory {
             gpu,
             config,
             fallback,
-            pipelines: None,
         }
     }
 }
 
 impl PipelineFactory for GpuPipelineFactory {
     fn encodable(&mut self) -> Result<FormatSet, HostError> {
-        let capabilities = rusplay_encode::capabilities(&self.config.video.encoder)?;
-
-        self.pipelines = Some(ScalePipelines::new(&self.gpu.device));
-
-        Ok(capabilities.format_set())
+        Ok(rusplay_encode::capabilities(&self.config.video.encoder)?.format_set())
     }
 
     fn use_frame_rate(&mut self, rate: FrameRate) {
@@ -320,13 +314,12 @@ impl PipelineFactory for GpuPipelineFactory {
             gpu,
             mut config,
             fallback,
-            pipelines,
         } = *self;
 
         config.video.codec = rusplay_config::CodecChoice::pinned(format.codec);
         config.video.pixel_format = rusplay_config::PixelFormatChoice::pinned(format.format);
 
-        let pipelines = pipelines.unwrap_or_else(|| ScalePipelines::new(&gpu.device));
+        let pipelines = ScalePipelines::new(&gpu.device);
 
         Ok(Box::new(GpuPipeline::with_pipelines(
             gpu, config, fallback, pipelines,

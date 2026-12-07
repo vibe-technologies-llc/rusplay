@@ -1,4 +1,10 @@
-use std::borrow::Cow;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    borrow::Cow,
+    sync::{Arc, OnceLock},
+};
 
 use wgpu::util::DeviceExt;
 
@@ -333,8 +339,51 @@ pub(crate) const BOUNDARY_TABLE_FORMAT: wgpu::TextureFormat = wgpu::TextureForma
 
 #[derive(Clone, Debug)]
 pub(crate) struct ShaderPass {
-    pub pipeline: wgpu::ComputePipeline,
+    pipeline: Arc<ShaderPipeline>,
     pub workgroup: (u32, u32),
+}
+
+#[derive(Debug)]
+struct ShaderPipeline {
+    device: wgpu::Device,
+    label: String,
+    layouts: Vec<wgpu::BindGroupLayout>,
+    shader: &'static str,
+    entry_point: &'static str,
+    constants: Vec<(&'static str, f64)>,
+    compiled: OnceLock<wgpu::ComputePipeline>,
+}
+
+impl ShaderPass {
+    fn pipeline(&self) -> &wgpu::ComputePipeline {
+        let pipeline = &self.pipeline;
+
+        pipeline.compiled.get_or_init(|| {
+            let device = &pipeline.device;
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(&pipeline.label),
+                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(pipeline.shader)),
+            });
+            let bind_group_layouts: Vec<_> = pipeline.layouts.iter().map(Some).collect();
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(&pipeline.label),
+                bind_group_layouts: &bind_group_layouts,
+                immediate_size: 0,
+            });
+
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(&pipeline.label),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(pipeline.entry_point),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &pipeline.constants,
+                    ..wgpu::PipelineCompilationOptions::default()
+                },
+                cache: None,
+            })
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -480,7 +529,7 @@ impl DebandPasses {
             &[uniform_entry(0), uniform_entry(1)],
         );
 
-        let planes = |label: &str, input: &wgpu::BindGroupLayout, shader: &str| {
+        let planes = |label: &str, input: &wgpu::BindGroupLayout, shader: &'static str| {
             let layouts = [input, &target_layout, &params_layout];
             let [luma, chroma] = ["deband_luma", "deband_chroma"].map(|entry_point| {
                 compute_pipeline(
@@ -538,8 +587,8 @@ pub(crate) struct FusedUnpack {
 struct FusedUnpackDescriptor<'a> {
     label: &'a str,
     target_entries: &'a [wgpu::BindGroupLayoutEntry],
-    shaders: [&'a str; 4],
-    constants: &'a [(&'a str, f64)],
+    shaders: [&'static str; 4],
+    constants: &'a [(&'static str, f64)],
 }
 
 impl FusedUnpack {
@@ -591,7 +640,7 @@ pub(crate) struct BoundaryPipelines {
 }
 
 impl BoundaryPipelines {
-    fn new(device: &wgpu::Device, gamut_constants: &[(&str, f64)]) -> Self {
+    fn new(device: &wgpu::Device, gamut_constants: &[(&'static str, f64)]) -> Self {
         let store_layout = layout(
             device,
             "rusplay-color-boundary-store",
@@ -1094,7 +1143,7 @@ fn unpack_pair(
     label: &str,
     input_layout: &wgpu::BindGroupLayout,
     layouts: [&wgpu::BindGroupLayout; 4],
-    shaders: [&str; 3],
+    shaders: [&'static str; 3],
 ) -> (ChromaPasses, ShaderPass) {
     let [
         source_layout,
@@ -1157,24 +1206,12 @@ pub(crate) fn compute_pipeline(
     device: &wgpu::Device,
     label: &str,
     layouts: &[&wgpu::BindGroupLayout],
-    shader: &str,
-    entry_point: &str,
+    shader: &'static str,
+    entry_point: &'static str,
     workgroup: (u32, u32),
-    overrides: &[(&str, f64)],
+    overrides: &[(&'static str, f64)],
 ) -> ShaderPass {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(shader)),
-    });
-    let bind_group_layouts: Vec<Option<&wgpu::BindGroupLayout>> =
-        layouts.iter().copied().map(Some).collect();
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &bind_group_layouts,
-        immediate_size: 0,
-    });
-
-    let constants: Vec<(&str, f64)> = [
+    let constants = [
         ("WORKGROUP_X", f64::from(workgroup.0)),
         ("WORKGROUP_Y", f64::from(workgroup.1)),
     ]
@@ -1182,20 +1219,16 @@ pub(crate) fn compute_pipeline(
     .chain(overrides.iter().copied())
     .collect();
 
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pipeline_layout),
-        module: &module,
-        entry_point: Some(entry_point),
-        compilation_options: wgpu::PipelineCompilationOptions {
-            constants: &constants,
-            ..wgpu::PipelineCompilationOptions::default()
-        },
-        cache: None,
-    });
-
     ShaderPass {
-        pipeline,
+        pipeline: Arc::new(ShaderPipeline {
+            device: device.clone(),
+            label: label.to_owned(),
+            layouts: layouts.iter().map(|layout| (*layout).clone()).collect(),
+            shader,
+            entry_point,
+            constants,
+            compiled: OnceLock::new(),
+        }),
         workgroup,
     }
 }
@@ -1426,12 +1459,13 @@ pub(crate) fn dispatch_layers(
     size: (u32, u32),
     layers: u32,
 ) {
+    let pipeline = pass.pipeline();
     let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
         label: Some(label),
         timestamp_writes: None,
     });
 
-    compute.set_pipeline(&pass.pipeline);
+    compute.set_pipeline(pipeline);
     for (index, group) in (0..).zip(groups) {
         compute.set_bind_group(index, *group, &[]);
     }
