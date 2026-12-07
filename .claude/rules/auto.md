@@ -56,24 +56,36 @@ always wins over detection, and a pinned axis always outranks an automatic one.
 
 ## Backends and devices
 
-- `rusplay_encode::resolve(&VideoEncoderConfig, preferred_gpu)` and
+- `rusplay_encode::resolve(&VideoEncoderConfig, PreferredGpu { pci_bus_id, luid })` and
   `rusplay_decode::resolve(&VideoDecoderConfig, presenting_gpu)` turn `auto` into the first
-  candidate whose `capabilities` answer a non-empty format set; a pinned config is returned as is.
+  candidate whose `capabilities` answer a non-empty format set; a pinned config is returned as is,
+  except a pinned Media Foundation encoder left at `adapter = "auto"`, which takes the preferred
+  LUID so it encodes on the host's adapter.
   If nothing answers, the config stays `auto` and opening it is `NoEncoderAvailable` /
   `NoDecoderAvailable`. `open` and `capabilities` resolve an `auto` config themselves, so nothing
   panics or guesses.
 - Candidates come from `rusplay_va::render_nodes()` (every `/dev/dri/renderD*` with its PCI address
   from `/sys/class/drm/<node>/device`, available without libva) and from CUDA
-  (`Driver::device_count`, `Driver::pci_bus_id` through `cuDeviceGetPCIBusId`).
+  (`Driver::device_count`, `Driver::pci_bus_id` through `cuDeviceGetPCIBusId`), and on Windows
+  from DXGI (every non-software adapter's LUID and vendor, one Media Foundation candidate per
+  adapter, pinned to it by LUID).
 - Encoder order: hardware candidates on the host's wgpu adapter first (`Gpu::pci_bus_id`, matched
-  case-insensitively), the rest in enumeration order (VAAPI nodes, then CUDA devices), then
-  SVT-AV1, x265, x264; the auto `rate_control` and `params` carry over. An NVIDIA node whose VAAPI
+  case-insensitively, or `Gpu::luid` for Media Foundation), the rest in enumeration order (VAAPI
+  nodes, then CUDA devices, then DXGI adapters), then SVT-AV1, x265, x264; the auto
+  `rate_control` and `params` carry over. A Media Foundation candidate on an NVIDIA adapter
+  (vendor `0x10de`) that would come before an NVENC candidate moves to just after the last NVENC
+  one, since NVENC drives the same hardware with zero-copy input and more control; on AMD and
+  Intel adapters Media Foundation on the host's adapter comes first. An NVIDIA node whose VAAPI
   driver only decodes answers an empty set and is skipped. `HostService::start` resolves once,
   after `Gpu::open`, so every session and the GPU hand-off plan see a concrete backend.
 - Decoder order with a window: VAAPI nodes on the presenting GPU (no CPU copy), NVDEC on that GPU,
-  NVDEC elsewhere, VAAPI nodes on other or unknown GPUs with `copy_output` (their frames cross
-  GPUs through the CPU), then software. Without a window: every VAAPI node in order, then NVDEC,
-  then software. `StreamWindow::attach` resolves against the adapter it presents with and exposes
+  Media Foundation on the presenting adapter (matched by LUID; other adapters are left out, since
+  their shared textures cannot be opened on the presenting device), NVDEC elsewhere, VAAPI nodes on
+  other or unknown GPUs with `copy_output` (their frames cross GPUs through the CPU), then
+  software. Without a window: every VAAPI node in order, then NVDEC, then Media Foundation on every
+  DXGI adapter in order (pinned by LUID), then software. A candidate is kept when its
+  `capabilities` are not empty, which is how a Windows client with a DXVA decoder starts on the
+  hardware and one without falls back to software. `StreamWindow::attach` resolves against the adapter it presents with and exposes
   the result as `StreamWindow::decoder`, which the app writes into the config it connects with, so
   the adapter check, the capability probe and every decoder open agree. `ClientSession` resolves
   once per connect for callers without a window.
@@ -98,8 +110,8 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   `CaptureFeed`, updated by the capture stage on every frame, so it survives sessions). With an
   automatic depth the capture offers its 10-bit formats first.
 - An 8-bit source is deepened to `video.pixel_format.eight_bit_source` (`EightBitSourceDepth`:
-  `auto` default, `eight`, `ten`); `auto` is 10-bit on a hardware encoder (VAAPI, NVENC, and an
-  unresolved `auto` backend) and 8-bit on a software one. The reasons, measured on an RX 9070 XT:
+  `auto` default, `eight`, `ten`); `auto` is 10-bit on a hardware encoder (VAAPI, NVENC, Media
+  Foundation and an unresolved `auto` backend) and 8-bit on a software one. The reasons, measured on an RX 9070 XT:
   an 8-bit RGB source converted to 8-bit limited-range Y'CbCr cannot come back for 84% of RGB
   colours even through a lossless codec (up to 1.6 codes off, 52.9 dB), while at 10 bits every
   one round-trips (64.9 dB); the encoders do as well or better at 10 bits at the same bitrate

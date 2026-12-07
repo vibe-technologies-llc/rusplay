@@ -12,10 +12,10 @@ use rusplay_client::{
     StatsSchedule, stats_json_line, unix_millis_now,
 };
 use rusplay_config::NetworkConfig;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use rusplay_host::host_stats_json_line;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::hosting::HostStats;
 
 mod history;
@@ -374,17 +374,17 @@ impl JsonReporter {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 const HOST_JSON_EVENT: &str = "host_stats";
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Clone, Copy, Debug)]
 pub struct HostJsonLog {
     interval_ms: u32,
     schedule: Option<StatsSchedule>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 impl HostJsonLog {
     pub fn new(network: &NetworkConfig) -> Option<Self> {
         network.stats_json.then_some(Self {
@@ -411,7 +411,7 @@ impl HostJsonLog {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn host_line(phase: StatsPhase, stats: &HostStats) -> String {
     host_stats_json_line(HOST_JSON_EVENT, phase, unix_millis_now(), stats)
 }
@@ -516,7 +516,7 @@ mod tests {
         assert!(schedule.take_due(start + Duration::from_millis(1_000)));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn the_host_log_writes_its_own_lines_only_while_a_client_streams() {
         let start = Instant::now();

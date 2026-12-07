@@ -27,6 +27,12 @@ paths:
 - `input.clipboard` (`ClipboardDirection`: `off` default, `client-to-host`, `host-to-client`,
   `both`) and `input.clipboard_max_bytes` (default 65536, `ClipboardMaxBytesOutOfRange` outside
   1 to 1048576) are the only switches for clipboard sync (`clipboard.md`); each end reads its own.
+- `audio.microphone.output_device` (default unset) names, as a case-insensitive substring, the
+  output device the Windows and macOS host plays the client's microphone into (a virtual audio
+  cable, `audio.md`); unset means the first known cable. Linux ignores it, since PipeWire
+  publishes its own source. It is a `DeviceName`, a `Copy` inline string of at most 96 bytes
+  (`DEVICE_NAME_MAX_BYTES`), so `AudioConfig` stays `Copy`; an empty or longer name fails to parse
+  (`EmptyDeviceName`, `DeviceNameTooLong` from `DeviceName::new`).
 - `peers.host_on_launch` (default off) tells the desktop app to start hosting when it opens.
   `rusplay-hostd` ignores it, because that process is already the host.
 - The virtual output options are `capture.virtual_max_resolution` and `virtual_max_refresh_hz`

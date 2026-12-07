@@ -22,6 +22,16 @@ wgpu = { workspace = true, features = ["metal"] }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { workspace = true, features = ["dx12"] }
+windows = {
+    workspace = true,
+    features = [
+        "Win32_Foundation",
+        "Win32_Graphics_Direct3D12",
+        "Win32_Graphics_Dxgi",
+        "Win32_Graphics_Dxgi_Common",
+        "Win32_Security"
+    ]
+}
 
 [features]
 udmabuf = []

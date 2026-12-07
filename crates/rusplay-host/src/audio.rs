@@ -25,7 +25,7 @@ pub trait AudioSource {
 pub type AudioSourceFactory =
     Arc<dyn Fn(&AudioConfig) -> Result<Box<dyn AudioSource>, HostError> + Send + Sync>;
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 impl AudioSource for rusplay_audio::AudioCapture {
     fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
         rusplay_audio::AudioCapture::read_frame(self, frame, timeout)
@@ -36,7 +36,7 @@ impl AudioSource for rusplay_audio::AudioCapture {
     }
 }
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_audio_source() -> Option<AudioSourceFactory> {
     Some(Arc::new(|config| {
@@ -44,7 +44,29 @@ pub(crate) fn default_audio_source() -> Option<AudioSourceFactory> {
     }))
 }
 
-#[cfg(not(feature = "pipewire"))]
+#[cfg(all(feature = "wasapi", windows))]
+impl AudioSource for rusplay_audio::LoopbackCapture {
+    fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
+        rusplay_audio::LoopbackCapture::read_frame(self, frame, timeout)
+    }
+
+    fn overruns(&self) -> u64 {
+        rusplay_audio::LoopbackCapture::overruns(self)
+    }
+}
+
+#[cfg(all(feature = "wasapi", windows))]
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn default_audio_source() -> Option<AudioSourceFactory> {
+    Some(Arc::new(|config| {
+        Ok(Box::new(rusplay_audio::LoopbackCapture::start(config)?) as Box<dyn AudioSource>)
+    }))
+}
+
+#[cfg(not(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "wasapi", windows)
+)))]
 pub(crate) fn default_audio_source() -> Option<AudioSourceFactory> {
     None
 }

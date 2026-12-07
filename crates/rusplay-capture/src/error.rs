@@ -67,4 +67,58 @@ pub enum CaptureError {
         width: u32,
         format: DrmFourcc,
     },
+    #[cfg(windows)]
+    #[error("the capture thread could not be spawned")]
+    CaptureThreadSpawn(#[source] io::Error),
+    #[cfg(windows)]
+    #[error("the capture thread exited before duplication started")]
+    CaptureThreadExited,
+    #[cfg(windows)]
+    #[error("CreateDXGIFactory1 failed")]
+    DxgiFactory(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("reading a dxgi adapter description failed")]
+    DxgiAdapter(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("reading a dxgi output description failed")]
+    DxgiOutputDescription(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("display {name} is no longer attached")]
+    DxgiOutputMissing { name: String },
+    #[cfg(windows)]
+    #[error("the desktop has no output to capture")]
+    DesktopOutputsMissing,
+    #[cfg(windows)]
+    #[error("D3D11CreateDevice failed for the capture adapter")]
+    D3d11Device(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("a d3d11 call returned no object")]
+    D3d11DeviceMissing,
+    #[cfg(windows)]
+    #[error("desktop duplication could not start")]
+    Duplicate(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("desktop duplication lost access to the display")]
+    DuplicationLost,
+    #[cfg(windows)]
+    #[error("acquiring a duplicated frame failed")]
+    AcquireFrame(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("creating a capture texture failed")]
+    CaptureTexture(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("creating a shared handle for a capture texture failed")]
+    CaptureSharedHandle(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("duplicating a capture texture handle failed")]
+    CaptureHandleDuplicate(#[source] io::Error),
+    #[cfg(windows)]
+    #[error("mapping a capture staging texture failed")]
+    CaptureMap(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("waiting for a capture copy failed")]
+    CaptureSync(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("a capture copy did not finish within a second")]
+    CaptureCopyTimeout,
 }

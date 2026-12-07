@@ -14,7 +14,7 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use parking_lot::Mutex;
-use rusplay_config::AudioConfig;
+use rusplay_config::{AudioConfig, DeviceName};
 
 use crate::{
     AudioError, AudioInput, AudioOutput, AudioOutputStats, PcmResampler,
@@ -25,6 +25,22 @@ use crate::{
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 const PREALLOCATED_CALLBACK_FRAMES: usize = 8192;
+const KNOWN_VIRTUAL_CABLES: [&str; 7] = [
+    "CABLE Input",
+    "CABLE-A Input",
+    "CABLE-B Input",
+    "VoiceMeeter Input",
+    "VoiceMeeter Aux Input",
+    "Virtual Audio Cable",
+    "BlackHole",
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaybackTarget {
+    #[default]
+    Device,
+    VirtualSource,
+}
 
 type FailureSlot = Arc<Mutex<Option<cpal::Error>>>;
 type StartupSender = mpsc::Sender<Result<u32, AudioError>>;
@@ -72,6 +88,88 @@ fn choose_config(
                 .next()
                 .map(SupportedStreamConfigRange::with_max_sample_rate)
         })
+}
+
+fn choose_output_config(
+    ranges: &[SupportedStreamConfigRange],
+    channels: u16,
+    preferred: &[u32],
+    spread_mono: bool,
+) -> Option<SupportedStreamConfig> {
+    choose_config(ranges.iter().copied(), channels, preferred).or_else(|| {
+        let spread = spread_mono && channels == 1;
+        let device_channels = ranges
+            .iter()
+            .find(|range| spread && range.sample_format() == SampleFormat::F32)?
+            .channels();
+
+        choose_config(ranges.iter().copied(), device_channels, preferred)
+    })
+}
+
+fn virtual_cable_index(
+    names: &[&str],
+    configured: Option<DeviceName>,
+) -> Result<usize, AudioError> {
+    if let Some(wanted) = configured {
+        return names
+            .iter()
+            .position(|name| wanted.matches(name))
+            .ok_or(AudioError::OutputDeviceNotFound(wanted));
+    }
+
+    KNOWN_VIRTUAL_CABLES
+        .iter()
+        .find_map(|cable| {
+            let cable = cable.to_lowercase();
+
+            names
+                .iter()
+                .position(|name| name.to_lowercase().contains(&cable))
+        })
+        .ok_or(AudioError::VirtualMicrophoneMissing)
+}
+
+fn output_device(config: &AudioConfig, target: PlaybackTarget) -> Result<cpal::Device, AudioError> {
+    let host = cpal::default_host();
+
+    match target {
+        PlaybackTarget::Device => host
+            .default_output_device()
+            .ok_or(AudioError::OutputDeviceMissing),
+        PlaybackTarget::VirtualSource => {
+            let mut devices: Vec<(String, cpal::Device)> = host
+                .output_devices()
+                .map_err(AudioError::DeviceQuery)?
+                .filter_map(|device| {
+                    let name = device.description().ok()?.name().to_owned();
+
+                    Some((name, device))
+                })
+                .collect();
+
+            let names: Vec<&str> = devices.iter().map(|(name, _)| name.as_str()).collect();
+            let index = virtual_cable_index(&names, config.microphone.output_device)?;
+
+            Ok(devices.swap_remove(index).1)
+        }
+    }
+}
+
+fn spread_frames(
+    samples: &[[u8; BYTES_PER_SAMPLE]],
+    channels: usize,
+    out: &mut [f32],
+    device_channels: usize,
+) {
+    for (device_frame, frame) in out
+        .chunks_exact_mut(device_channels)
+        .zip(samples.chunks_exact(channels))
+    {
+        for (index, slot) in device_frame.iter_mut().enumerate() {
+            *slot = f32::from_le_bytes(frame[index % channels]);
+        }
+    }
 }
 
 fn stream_config(chosen: &SupportedStreamConfig) -> StreamConfig {
@@ -183,28 +281,33 @@ fn run_stream<Build>(
 
 fn open_output(
     config: &AudioConfig,
+    target: PlaybackTarget,
     playout: Playout,
     channels: usize,
     failure: &FailureSlot,
 ) -> Result<(cpal::Stream, u32), AudioError> {
-    let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .ok_or(AudioError::OutputDeviceMissing)?;
+    let device = output_device(config, target)?;
 
     let device_rate = device
         .default_output_config()
         .map_err(AudioError::DeviceQuery)?
         .sample_rate();
-    let ranges = device
+    let ranges: Vec<SupportedStreamConfigRange> = device
         .supported_output_configs()
-        .map_err(AudioError::DeviceQuery)?;
+        .map_err(AudioError::DeviceQuery)?
+        .collect();
     let wanted = channel_count(config);
 
-    let chosen = choose_config(ranges, wanted, &[device_rate, config.sample_rate.hz()])
-        .ok_or(AudioError::DeviceFormatUnsupported { channels: wanted })?;
+    let chosen = choose_output_config(
+        &ranges,
+        wanted,
+        &[device_rate, config.sample_rate.hz()],
+        target == PlaybackTarget::VirtualSource,
+    )
+    .ok_or(AudioError::DeviceFormatUnsupported { channels: wanted })?;
 
     let rate = chosen.sample_rate();
+    let device_channels = usize::from(chosen.channels());
     let mut playout = playout;
     let mut scratch = vec![0_u8; PREALLOCATED_CALLBACK_FRAMES * channels * BYTES_PER_SAMPLE];
 
@@ -214,7 +317,7 @@ fn open_output(
         .build_output_stream::<f32, _, _>(
             stream_config(&chosen),
             move |out: &mut [f32], _| {
-                let bytes = out.len() * BYTES_PER_SAMPLE;
+                let bytes = out.len() / device_channels * channels * BYTES_PER_SAMPLE;
 
                 if scratch.len() < bytes {
                     scratch.resize(bytes, 0);
@@ -223,9 +326,7 @@ fn open_output(
 
                 let (samples, _) = scratch[..bytes].as_chunks::<BYTES_PER_SAMPLE>();
 
-                for (sample, encoded) in out.iter_mut().zip(samples) {
-                    *sample = f32::from_le_bytes(*encoded);
-                }
+                spread_frames(samples, channels, out, device_channels);
             },
             failure_recorder(failure),
             None,
@@ -245,6 +346,10 @@ pub struct AudioPlayback {
 
 impl AudioPlayback {
     pub fn start(config: &AudioConfig) -> Result<Self, AudioError> {
+        Self::start_to(config, PlaybackTarget::Device)
+    }
+
+    pub fn start_to(config: &AudioConfig, target: PlaybackTarget) -> Result<Self, AudioError> {
         let channels = usize::from(config.channels.channel_count());
         let policy = JitterPolicy::from_config(config);
         let rate = config.sample_rate.hz();
@@ -261,7 +366,7 @@ impl AudioPlayback {
 
         let (thread, native_rate) =
             StreamThread::spawn("rusplay-audio-playback", move |failure| {
-                open_output(&stream_settings, playout, channels, failure)
+                open_output(&stream_settings, target, playout, channels, failure)
             })?;
 
         let feed = Feed::new(writer, config, &policy, native_rate, Arc::clone(&counters))?;
@@ -513,10 +618,114 @@ mod tests {
     }
 
     #[test]
+    fn a_configured_name_picks_the_first_device_containing_it() {
+        let names = ["Speakers (Realtek)", "CABLE Input (VB-Audio)", "Headset"];
+        let wanted = DeviceName::new("headset").unwrap();
+
+        assert_eq!(virtual_cable_index(&names, Some(wanted)).unwrap(), 2);
+        assert!(matches!(
+            virtual_cable_index(&names, Some(DeviceName::new("missing").unwrap())),
+            Err(AudioError::OutputDeviceNotFound(name)) if name.as_str() == "missing"
+        ));
+    }
+
+    #[test]
+    fn without_a_name_the_first_known_cable_wins_in_preference_order() {
+        let names = [
+            "VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)",
+            "Speakers (Realtek)",
+            "CABLE Input (VB-Audio Virtual Cable)",
+        ];
+
+        assert_eq!(virtual_cable_index(&names, None).unwrap(), 2);
+        assert_eq!(virtual_cable_index(&names[..2], None).unwrap(), 0);
+        assert!(matches!(
+            virtual_cable_index(&names[1..2], None),
+            Err(AudioError::VirtualMicrophoneMissing)
+        ));
+    }
+
+    #[test]
+    fn a_mono_microphone_may_open_a_stereo_cable() {
+        let ranges = vec![range(2, SampleFormat::F32, 44_100, 48_000)];
+
+        let spread = choose_output_config(&ranges, 1, &[48_000], true).unwrap();
+
+        assert_eq!(spread.channels(), 2);
+        assert!(choose_output_config(&ranges, 1, &[48_000], false).is_none());
+        assert!(choose_output_config(&ranges, 6, &[48_000], true).is_none());
+    }
+
+    #[test]
+    fn mono_frames_spread_to_every_device_channel() {
+        let samples = [0.5_f32.to_le_bytes(), (-0.25_f32).to_le_bytes()];
+        let mut out = [0.0; 4];
+
+        spread_frames(&samples, 1, &mut out, 2);
+
+        assert_eq!(out, [0.5, 0.5, -0.25, -0.25]);
+    }
+
+    #[test]
     fn route_changes_and_xruns_keep_the_stream() {
         assert!(!is_fatal(ErrorKind::DeviceChanged));
         assert!(!is_fatal(ErrorKind::Xrun));
         assert!(is_fatal(ErrorKind::DeviceNotAvailable));
         assert!(is_fatal(ErrorKind::StreamInvalidated));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod live_tests {
+    use rusplay_core::ChannelLayout;
+
+    use super::*;
+    use crate::hardware;
+
+    fn microphone_config(output_device: &str) -> AudioConfig {
+        let mut config = AudioConfig::default();
+
+        config.microphone.output_device = Some(DeviceName::new(output_device).unwrap());
+        config.microphone_stream()
+    }
+
+    #[test]
+    fn a_named_output_that_does_not_exist_is_reported() {
+        let config = microphone_config("rusplay-no-such-output-device");
+
+        let opened = AudioPlayback::start_to(&config, PlaybackTarget::VirtualSource);
+
+        match opened {
+            Err(AudioError::OutputDeviceNotFound(name)) => {
+                assert_eq!(name.as_str(), "rusplay-no-such-output-device");
+            }
+            Err(AudioError::DeviceQuery(error)) => {
+                hardware::missing(format!("an audio device list ({error})"));
+            }
+            other => panic!("expected the output to be missing, got {:?}", other.err()),
+        }
+    }
+
+    #[test]
+    fn the_virtual_source_plays_mono_into_a_named_output() {
+        let Some(name) = cpal::default_host()
+            .default_output_device()
+            .and_then(|device| device.description().ok())
+            .map(|description| description.name().to_owned())
+        else {
+            hardware::missing("an audio output device");
+            return;
+        };
+        let config = microphone_config(&name);
+
+        let mut playback = AudioPlayback::start_to(&config, PlaybackTarget::VirtualSource).unwrap();
+        let frame = vec![0.1; config.frame_samples()];
+
+        for _ in 0..10 {
+            playback.submit(&frame).unwrap();
+        }
+
+        assert_eq!(config.channels, ChannelLayout::Mono);
+        assert!(playback.native_rate() > 0);
     }
 }

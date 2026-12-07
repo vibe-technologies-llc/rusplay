@@ -1,4 +1,5 @@
 mod capture;
+mod follow;
 mod handle;
 mod hook;
 mod subclass;
@@ -14,7 +15,7 @@ pub(crate) use self::{
     capture::{Capture, CursorObserver},
     surface::ChildSurface as Surface,
 };
-use crate::{ClientError, DisplayImage, window::WindowTarget};
+use crate::{ClientError, DisplayImage, display::window_display, window::WindowTarget};
 
 pub(crate) unsafe fn attach_capture(
     target: &WindowTarget,
@@ -31,25 +32,15 @@ pub(crate) fn stop_capture(capture: Capture) -> Result<(), ClientError> {
     capture.stop()
 }
 
-pub(crate) enum Follower {}
+pub(crate) use self::follow::Follower;
 
-impl Follower {
-    pub(crate) fn stop(self) -> Result<(), ClientError> {
-        match self {}
-    }
-}
-
-pub(crate) fn display_image() -> Option<DisplayImage> {
-    None
+pub(crate) fn display_image(surface: &Surface) -> Option<DisplayImage> {
+    window_display(surface.address())
 }
 
 pub(crate) fn start_follower(
     surface: &Arc<Surface>,
     publish: impl FnMut(DisplayImage) + Send + 'static,
 ) -> Option<Follower> {
-    let _ = surface;
-
-    drop(publish);
-
-    None
+    Follower::start(surface.address(), publish).ok()
 }

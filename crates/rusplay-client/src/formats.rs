@@ -8,5 +8,5 @@ pub fn decoder_formats(config: &VideoDecoderConfig) -> Result<FormatSet, ClientE
 }
 
 pub fn resolve_decoder(config: &VideoDecoderConfig) -> VideoDecoderConfig {
-    rusplay_decode::resolve(config, None)
+    rusplay_decode::resolve(config, &rusplay_decode::PresentingGpu::default())
 }

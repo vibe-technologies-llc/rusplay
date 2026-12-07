@@ -3,7 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rusplay_config::VideoDecoderConfig;
+use rusplay_config::{MediaFoundationAdapter, MediaFoundationDecoderConfig, VideoDecoderConfig};
+use rusplay_decode::PresentingGpu;
 
 use crate::ClientError;
 
@@ -16,23 +17,40 @@ enum Pick {
     Mismatch,
 }
 
-fn pick(node_pci: &str, preferred: &str, candidates: &[String]) -> Pick {
-    if preferred == node_pci {
+fn pick<T: PartialEq>(decoder: &T, preferred: Option<&T>, candidates: &[Option<T>]) -> Pick {
+    let Some(preferred) = preferred else {
+        return Pick::Preferred;
+    };
+
+    if preferred == decoder {
         return Pick::Preferred;
     }
 
-    if let Some(index) = candidates
+    candidates
         .iter()
-        .position(|candidate| candidate == node_pci)
-    {
-        return Pick::Candidate(index);
-    }
+        .position(|candidate| candidate.as_ref() == Some(decoder))
+        .map_or(Pick::Mismatch, Pick::Candidate)
+}
 
-    if preferred.is_empty() {
-        Pick::Preferred
-    } else {
-        Pick::Mismatch
-    }
+fn bus_id(adapter: &wgpu::Adapter) -> Option<String> {
+    Some(adapter.get_info().device_pci_bus_id).filter(|pci| !pci.is_empty())
+}
+
+#[cfg(windows)]
+fn luid(adapter: &wgpu::Adapter) -> Option<u64> {
+    rusplay_scale::adapter_luid(adapter)
+}
+
+#[cfg(not(windows))]
+fn luid(_adapter: &wgpu::Adapter) -> Option<u64> {
+    None
+}
+
+fn presentable(instance: &wgpu::Instance, surface: &wgpu::Surface<'_>) -> Vec<wgpu::Adapter> {
+    pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+        .into_iter()
+        .filter(|adapter| adapter.is_surface_supported(surface))
+        .collect()
 }
 
 fn pci_address_of(render_node: &Path, drm_class_directory: &Path) -> Option<String> {
@@ -52,6 +70,7 @@ fn vaapi_render_node(decoder: &VideoDecoderConfig) -> Option<PathBuf> {
         VideoDecoderConfig::Auto(_)
         | VideoDecoderConfig::Vaapi(_)
         | VideoDecoderConfig::Nvdec(_)
+        | VideoDecoderConfig::MediaFoundation(_)
         | VideoDecoderConfig::Software(_) => None,
     }
 }
@@ -72,15 +91,32 @@ pub(crate) fn choose(
         ..wgpu::RequestAdapterOptions::default()
     }))
     .map_err(ClientError::WindowAdapter)?;
-    let presenting = preferred.get_info().device_pci_bus_id;
+    let presenting = PresentingGpu {
+        pci_bus_id: bus_id(&preferred),
+        luid: luid(&preferred),
+    };
     let decoder = rusplay_decode::resolve(
-        decoder,
-        Some(presenting.as_str()).filter(|pci| !pci.is_empty()),
+        &on_presenting_adapter(decoder, presenting.luid),
+        &presenting,
     );
 
     let adapter = adapter_for(instance, surface, preferred, &decoder)?;
 
     Ok(Chosen { adapter, decoder })
+}
+
+fn on_presenting_adapter(decoder: &VideoDecoderConfig, luid: Option<u64>) -> VideoDecoderConfig {
+    match (decoder, luid) {
+        (
+            VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig {
+                adapter: MediaFoundationAdapter::Auto,
+            }),
+            Some(luid),
+        ) => VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig {
+            adapter: MediaFoundationAdapter::Luid(luid),
+        }),
+        _ => decoder.clone(),
+    }
 }
 
 fn adapter_for(
@@ -89,6 +125,11 @@ fn adapter_for(
     preferred: wgpu::Adapter,
     decoder: &VideoDecoderConfig,
 ) -> Result<wgpu::Adapter, ClientError> {
+    #[cfg(all(feature = "mediafoundation", windows))]
+    if let VideoDecoderConfig::MediaFoundation(media_foundation) = decoder {
+        return media_foundation_adapter(instance, surface, preferred, media_foundation.adapter);
+    }
+
     let Some(device) = vaapi_render_node(decoder) else {
         return Ok(preferred);
     };
@@ -96,24 +137,38 @@ fn adapter_for(
         return Ok(preferred);
     };
 
-    let presentable: Vec<wgpu::Adapter> =
-        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
-            .into_iter()
-            .filter(|adapter| adapter.is_surface_supported(surface))
-            .collect();
-    let addresses: Vec<String> = presentable
-        .iter()
-        .map(|adapter| adapter.get_info().device_pci_bus_id)
-        .collect();
-    let preferred_pci = preferred.get_info().device_pci_bus_id;
+    let presentable = presentable(instance, surface);
+    let addresses: Vec<Option<String>> = presentable.iter().map(bus_id).collect();
+    let preferred_pci = bus_id(&preferred);
 
-    match pick(&node_pci, &preferred_pci, &addresses) {
+    match pick(&node_pci, preferred_pci.as_ref(), &addresses) {
         Pick::Preferred => Ok(preferred),
         Pick::Candidate(index) => Ok(presentable.into_iter().nth(index).unwrap_or(preferred)),
         Pick::Mismatch => Err(ClientError::DecoderAdapterMismatch {
             device,
             decoder_pci: node_pci,
-            adapter_pci: preferred_pci,
+            adapter_pci: preferred_pci.unwrap_or_default(),
+        }),
+    }
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+fn media_foundation_adapter(
+    instance: &wgpu::Instance,
+    surface: &wgpu::Surface<'_>,
+    preferred: wgpu::Adapter,
+    adapter: MediaFoundationAdapter,
+) -> Result<wgpu::Adapter, ClientError> {
+    let decoder_luid = rusplay_decode::adapter_luid(adapter)?;
+    let presentable = presentable(instance, surface);
+    let luids: Vec<Option<u64>> = presentable.iter().map(luid).collect();
+
+    match pick(&decoder_luid, luid(&preferred).as_ref(), &luids) {
+        Pick::Preferred => Ok(preferred),
+        Pick::Candidate(index) => Ok(presentable.into_iter().nth(index).unwrap_or(preferred)),
+        Pick::Mismatch => Err(ClientError::MediaFoundationAdapterMismatch {
+            adapter,
+            decoder_luid,
         }),
     }
 }
@@ -125,8 +180,14 @@ mod tests {
 
     use super::*;
 
-    fn addresses(list: &[&str]) -> Vec<String> {
-        list.iter().map(|address| (*address).to_owned()).collect()
+    fn addresses(list: &[&str]) -> Vec<Option<String>> {
+        list.iter()
+            .map(|address| Some((*address).to_owned()).filter(|address| !address.is_empty()))
+            .collect()
+    }
+
+    fn address(text: &str) -> String {
+        text.to_owned()
     }
 
     #[test]
@@ -134,7 +195,11 @@ mod tests {
         let candidates = addresses(&["0000:03:00.0", "0000:65:00.0"]);
 
         assert_eq!(
-            pick("0000:03:00.0", "0000:03:00.0", &candidates),
+            pick(
+                &address("0000:03:00.0"),
+                Some(&address("0000:03:00.0")),
+                &candidates
+            ),
             Pick::Preferred
         );
     }
@@ -144,7 +209,11 @@ mod tests {
         let candidates = addresses(&["0000:65:00.0", "0000:03:00.0"]);
 
         assert_eq!(
-            pick("0000:03:00.0", "0000:65:00.0", &candidates),
+            pick(
+                &address("0000:03:00.0"),
+                Some(&address("0000:65:00.0")),
+                &candidates
+            ),
             Pick::Candidate(1)
         );
     }
@@ -154,7 +223,11 @@ mod tests {
         let candidates = addresses(&["0000:65:00.0"]);
 
         assert_eq!(
-            pick("0000:03:00.0", "0000:65:00.0", &candidates),
+            pick(
+                &address("0000:03:00.0"),
+                Some(&address("0000:65:00.0")),
+                &candidates
+            ),
             Pick::Mismatch
         );
     }
@@ -163,7 +236,37 @@ mod tests {
     fn an_adapter_without_a_bus_id_is_trusted() {
         let candidates = addresses(&[""]);
 
-        assert_eq!(pick("0000:03:00.0", "", &candidates), Pick::Preferred);
+        assert_eq!(
+            pick(&address("0000:03:00.0"), None, &candidates),
+            Pick::Preferred
+        );
+    }
+
+    #[test]
+    fn a_media_foundation_decoder_follows_its_adapter_luid() {
+        let candidates = [Some(0x51_u64), None, Some(0x77)];
+
+        assert_eq!(pick(&0x77, Some(&0x77), &candidates), Pick::Preferred);
+        assert_eq!(pick(&0x77, Some(&0x51), &candidates), Pick::Candidate(2));
+        assert_eq!(pick(&0x99, Some(&0x51), &candidates), Pick::Mismatch);
+    }
+
+    #[test]
+    fn an_automatic_media_foundation_adapter_becomes_the_presenting_one() {
+        let automatic =
+            VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig::default());
+        let pinned = VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig {
+            adapter: MediaFoundationAdapter::Index(1),
+        });
+
+        assert_eq!(
+            on_presenting_adapter(&automatic, Some(0x77)),
+            VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig {
+                adapter: MediaFoundationAdapter::Luid(0x77),
+            })
+        );
+        assert_eq!(on_presenting_adapter(&automatic, None), automatic);
+        assert_eq!(on_presenting_adapter(&pinned, Some(0x77)), pinned);
     }
 
     #[cfg(unix)]

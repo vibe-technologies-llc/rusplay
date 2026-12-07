@@ -8,5 +8,5 @@ pub fn encoder_formats(config: &VideoEncoderConfig) -> Result<FormatSet, HostErr
 }
 
 pub fn resolve_encoder(config: &VideoEncoderConfig) -> VideoEncoderConfig {
-    rusplay_encode::resolve(config, None)
+    rusplay_encode::resolve(config, rusplay_encode::PreferredGpu::default())
 }

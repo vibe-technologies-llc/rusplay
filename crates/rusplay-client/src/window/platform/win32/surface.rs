@@ -71,6 +71,10 @@ impl ChildSurface {
         })
     }
 
+    pub(crate) fn address(&self) -> isize {
+        self.window.address()
+    }
+
     pub(crate) fn surface_target(&self) -> Result<wgpu::SurfaceTargetUnsafe, ClientError> {
         let hwnd =
             NonZeroIsize::new(self.window.address()).ok_or(ClientError::WindowHandleInvalid)?;

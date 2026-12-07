@@ -4,7 +4,7 @@ use rusplay_core::{Codec, ColorSpace, FrameRate, PixelFormat, Resolution};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ConfigError, VideoDecoderConfig,
+    ConfigError, MediaFoundationAdapter, VideoDecoderConfig,
     choice::{CodecChoice, FrameRateChoice, PixelFormatChoice, StreamColorMode},
 };
 
@@ -200,6 +200,7 @@ pub enum VideoEncoderConfig {
     Auto(AutoEncoderConfig),
     Vaapi(VaapiConfig),
     Nvenc(NvencConfig),
+    MediaFoundation(MediaFoundationConfig),
     X264(X264Config),
     X265(X265Config),
     SvtAv1(SvtAv1Config),
@@ -213,7 +214,10 @@ impl Default for VideoEncoderConfig {
 
 impl VideoEncoderConfig {
     pub const fn is_hardware(&self) -> bool {
-        matches!(self, Self::Auto(_) | Self::Vaapi(_) | Self::Nvenc(_))
+        matches!(
+            self,
+            Self::Auto(_) | Self::Vaapi(_) | Self::Nvenc(_) | Self::MediaFoundation(_)
+        )
     }
 
     pub const fn is_constant_quality(&self) -> bool {
@@ -228,6 +232,9 @@ impl VideoEncoderConfig {
             }) | Self::Nvenc(NvencConfig {
                 rate_control: RateControl::ConstantQuality { .. },
                 ..
+            }) | Self::MediaFoundation(MediaFoundationConfig {
+                rate_control: RateControl::ConstantQuality { .. },
+                ..
             })
         )
     }
@@ -237,6 +244,7 @@ impl VideoEncoderConfig {
             Self::Auto(auto) => auto.rate_control.validate(),
             Self::Vaapi(vaapi) => vaapi.rate_control.validate(),
             Self::Nvenc(nvenc) => nvenc.rate_control.validate(),
+            Self::MediaFoundation(media) => media.rate_control.validate(),
             Self::SvtAv1(svt) if svt.preset > MAX_SVT_AV1_PRESET => {
                 Err(ConfigError::SvtAv1PresetOutOfRange(svt.preset))
             }
@@ -329,6 +337,14 @@ pub struct NvencConfig {
     pub gpu_index: u32,
     pub preset: NvencPreset,
     pub tuning: NvencTuning,
+    pub rate_control: RateControl,
+    pub params: EncoderParams,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MediaFoundationConfig {
+    pub adapter: MediaFoundationAdapter,
     pub rate_control: RateControl,
     pub params: EncoderParams,
 }

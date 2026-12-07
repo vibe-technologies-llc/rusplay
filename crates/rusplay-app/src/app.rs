@@ -16,7 +16,7 @@ use crate::{
     theme,
     widgets::controls::{ButtonStyle, button, tab, tab_strip},
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::{
     host_page::{HostLaunchPreference, HostPageView},
     settings::HostSettingsSaved,
@@ -43,21 +43,21 @@ pub fn bind_keys(cx: &mut App) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Hosts,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Hosting,
     Settings,
 }
 
 impl Page {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     const ALL: [Self; 3] = [Self::Hosts, Self::Hosting, Self::Settings];
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     const ALL: [Self; 2] = [Self::Hosts, Self::Settings];
 
     const fn title(self) -> &'static str {
         match self {
             Self::Hosts => "Hosts",
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::Hosting => "Host this PC",
             Self::Settings => "Settings",
         }
@@ -77,7 +77,7 @@ pub struct RusplayApp {
     abandoned: Vec<ActiveStream>,
     exit_on_disconnect: bool,
     hosts: Entity<HostsView>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     hosting: Entity<HostPageView>,
     settings: Option<Entity<SettingsView>>,
     notice: Option<Notice>,
@@ -126,10 +126,10 @@ impl RusplayApp {
         hosts.update(cx, HostsView::refresh);
         subscriptions.extend(hosts_subscriptions(&hosts, window, cx));
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let hosting = cx.new(|cx| HostPageView::new(environment.clone(), cx));
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         subscriptions.extend(host_subscriptions(&hosting, cx));
 
         let app = cx.weak_entity();
@@ -137,7 +137,7 @@ impl RusplayApp {
         window.on_window_should_close(cx, move |_, cx| {
             app.update(cx, |this, cx| {
                 this.end_stream(cx);
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 this.end_hosting(cx);
             })
             .ok();
@@ -161,7 +161,7 @@ impl RusplayApp {
             }
         };
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         hosting.update(cx, HostPageView::start_if_requested);
 
         let app = Self {
@@ -171,7 +171,7 @@ impl RusplayApp {
             abandoned: Vec::new(),
             exit_on_disconnect: launch.exit_on_disconnect,
             hosts,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             hosting,
             settings,
             notice,
@@ -408,7 +408,7 @@ impl RusplayApp {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn end_hosting(&mut self, cx: &mut Context<Self>) {
         self.hosting.update(cx, |hosting, _| hosting.shutdown());
     }
@@ -423,7 +423,7 @@ impl RusplayApp {
                         this.page = page;
                         match page {
                             Page::Hosts => this.hosts.update(cx, HostsView::refresh),
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
                             Page::Hosting => this.hosting.update(cx, HostPageView::refresh),
                             Page::Settings => {}
                         }
@@ -467,7 +467,7 @@ impl RusplayApp {
                     window,
                     cx.listener(|this, _, _, cx| {
                         this.end_stream(cx);
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         this.end_hosting(cx);
                         cx.quit();
                     }),
@@ -521,7 +521,7 @@ impl RusplayApp {
     fn render_page(&self) -> AnyElement {
         match (self.page, &self.settings) {
             (Page::Hosts, _) => self.hosts.clone().into_any_element(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             (Page::Hosting, _) => self.hosting.clone().into_any_element(),
             (Page::Settings, Some(settings)) => settings.clone().into_any_element(),
             (Page::Settings, None) => div()
@@ -599,7 +599,7 @@ fn settings_subscriptions(
     settings: &Entity<SettingsView>,
     cx: &mut Context<RusplayApp>,
 ) -> Vec<Subscription> {
-    #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), expect(unused_mut))]
     let mut subscriptions = vec![
         cx.subscribe(settings, |this, _, event: &NoticeRaised, cx| {
             this.notice = Some(event.0.clone());
@@ -614,7 +614,7 @@ fn settings_subscriptions(
         }),
     ];
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     subscriptions.push(
         cx.subscribe(settings, |this, _, _: &HostSettingsSaved, cx| {
             this.hosting.update(cx, HostPageView::apply_saved_settings);
@@ -624,7 +624,7 @@ fn settings_subscriptions(
     subscriptions
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn host_subscriptions(
     hosting: &Entity<HostPageView>,
     cx: &mut Context<RusplayApp>,
@@ -688,7 +688,7 @@ impl Render for RusplayApp {
                     return;
                 }
                 this.end_stream(cx);
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 this.end_hosting(cx);
                 cx.quit();
             }))

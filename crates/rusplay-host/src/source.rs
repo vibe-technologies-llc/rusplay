@@ -270,7 +270,7 @@ impl fmt::Debug for CaptureFeed {
     }
 }
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod portal {
     use std::{sync::Arc, time::Duration};
 
@@ -495,12 +495,12 @@ mod portal {
     }
 }
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub use self::portal::open_portal_capture;
-#[cfg(all(feature = "pipewire", feature = "input"))]
+#[cfg(all(feature = "pipewire", feature = "input", target_os = "linux"))]
 pub(crate) use self::portal::{feed_from_session, open_capture_session};
 
-#[cfg(not(feature = "pipewire"))]
+#[cfg(all(not(feature = "pipewire"), target_os = "linux"))]
 pub fn open_portal_capture(
     _config: &rusplay_config::Config,
     _gpu: &crate::Gpu,

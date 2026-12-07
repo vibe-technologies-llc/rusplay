@@ -60,12 +60,20 @@ pub(crate) struct Layer {
     pub(crate) spatial_id: u8,
 }
 
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 pub(crate) fn check_framing(data: &[u8]) -> Result<(), DecodeError> {
     units(data).map(drop)
 }
 
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 pub(crate) fn obu_length(data: &[u8]) -> Result<usize, DecodeError> {
     if data.is_empty() {
         return Err(malformed("truncated obu header"));

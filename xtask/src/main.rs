@@ -2,6 +2,7 @@ mod cli;
 mod comments;
 mod error;
 mod fonts;
+mod package;
 mod platform;
 mod process;
 mod tasks;
@@ -42,6 +43,7 @@ fn run() -> Result<(), XtaskError> {
         Command::Fuzz { target, fuzzer } => tasks::fuzz(&target, &fuzzer),
         Command::XpsnrReference { directory } => xpsnr::reference(&directory),
         Command::OverlayFonts => fonts::overlay_fonts(),
+        Command::PackageWindows => package::package_windows(),
     }
 }
 

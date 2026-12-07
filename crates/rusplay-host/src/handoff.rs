@@ -1,4 +1,6 @@
-use rusplay_capture::{BufferLease, Frame, FrameBuffer, Plane};
+#[cfg(target_os = "linux")]
+use rusplay_capture::BufferLease;
+use rusplay_capture::{Frame, FrameBuffer, Plane};
 use rusplay_config::Config;
 use rusplay_core::{ColorSpace, Resolution, Timestamp};
 use rusplay_encode::{
@@ -10,6 +12,7 @@ use rusplay_scale::{DEFAULT_ROW_ALIGNMENT, ExportedFrame, FrameLayout, MemoryHan
 use crate::HostError;
 
 pub(crate) const HANDOFF_ROW_ALIGNMENT: u32 = DEFAULT_ROW_ALIGNMENT;
+#[cfg(target_os = "linux")]
 const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,8 +42,12 @@ impl Handoff {
 
     pub(crate) const fn handle(self) -> MemoryHandle {
         match self.input.memory {
+            #[cfg(target_os = "linux")]
             DeviceMemory::DmaBuf => MemoryHandle::DmaBuf,
+            #[cfg(target_os = "linux")]
             DeviceMemory::OpaqueFd => MemoryHandle::OpaqueFd,
+            #[cfg(windows)]
+            DeviceMemory::SharedMemory => MemoryHandle::SharedMemory,
         }
     }
 
@@ -69,23 +76,38 @@ impl Handoff {
         timestamp: Timestamp,
     ) -> Result<Frame, HostError> {
         let planes = device_planes(exported.frame().layout())?;
+        #[cfg(target_os = "linux")]
         let fd = exported
             .fd()
             .try_clone_to_owned()
             .map_err(HostError::HandoffFdDup)?;
+        #[cfg(windows)]
+        let handle = exported
+            .shared_handle()
+            .try_clone_to_owned()
+            .map_err(HostError::HandoffFdDup)?;
 
         let buffer = match self.input.memory {
+            #[cfg(target_os = "linux")]
             DeviceMemory::DmaBuf => FrameBuffer::DmaBuf {
                 fd,
                 modifier: DRM_FORMAT_MOD_LINEAR,
                 planes,
                 lease: BufferLease::detached(),
             },
+            #[cfg(target_os = "linux")]
             DeviceMemory::OpaqueFd => FrameBuffer::OpaqueFd {
                 fd,
                 allocation: exported.allocation(),
                 size: exported.allocation_size(),
                 dedicated: exported.dedicated(),
+                planes,
+            },
+            #[cfg(windows)]
+            DeviceMemory::SharedMemory => FrameBuffer::SharedMemory {
+                handle,
+                allocation: exported.allocation(),
+                size: exported.allocation_size(),
                 planes,
             },
         };
@@ -116,7 +138,7 @@ fn device_planes(layout: &FrameLayout) -> Result<Vec<Plane>, HostError> {
 
 #[cfg(test)]
 mod tests {
-    use rusplay_config::{NvencConfig, VaapiConfig, VideoEncoderConfig, X265Config};
+    use rusplay_config::{NvencConfig, VaapiConfig, VideoEncoderConfig};
     use rusplay_core::{BitDepth, ChromaSubsampling, PixelFormat};
 
     use super::*;
@@ -187,6 +209,23 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn nvenc_hands_off_shared_d3d12_memory() {
+        let nv12 = PixelFormat {
+            chroma: ChromaSubsampling::Yuv420,
+            depth: BitDepth::Eight,
+        };
+
+        let nvenc = Handoff::plan(&config(
+            VideoEncoderConfig::Nvenc(NvencConfig::default()),
+            nv12,
+        ));
+
+        assert_eq!(nvenc.map(Handoff::handle), Some(MemoryHandle::SharedMemory));
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn handoff_follows_the_backend_and_the_option() {
         let nv12 = PixelFormat {
@@ -212,7 +251,7 @@ mod tests {
         assert_eq!(Handoff::plan(&turned_off), None);
         assert_eq!(
             Handoff::plan(&config(
-                VideoEncoderConfig::X265(X265Config::default()),
+                VideoEncoderConfig::X265(rusplay_config::X265Config::default()),
                 nv12
             )),
             None

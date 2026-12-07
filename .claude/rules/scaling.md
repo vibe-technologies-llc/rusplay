@@ -194,6 +194,16 @@ paths:
   (settings must be 4:2:0 `SemiPlanar` at the matching depth, else `DmaBufFormatMismatch`; the
   planes may be larger than the frame, as decoder surfaces are, and are read only up to it). Both
   paths produce identical output, which a test checks bit for bit.
+- A third input, `unpack_normalized.wgsl`, reads two float plane views (`NormalizedPlanes`:
+  `R8Unorm` + `Rg8Unorm` or `R16Unorm` + `Rg16Unorm`), which is what wgpu allows on the planes of
+  a multi-planar `NV12`/`P010` texture (a plane view must use the aspect's own format, and only
+  float sampling). It turns each sample back into its integer code (`round(v * 255)` or
+  `round(v * 65535)`, then the same `sample_shift` and `max_code`), so the rest of the unpack is
+  the integer path's. `RgbConverter::encode_normalized_planes`, `_with_lut` and `_with_chain`
+  take it (4:2:0 `SemiPlanar` of the planes' own format, else `NormalizedPlanesMismatch`; planes
+  smaller than the frame are `PlanesTooSmall`), and a test requires 8- and 10-bit output identical
+  to the buffer path. `device_descriptor` asks for `TEXTURE_FORMAT_16BIT_NORM` everywhere and for
+  `TEXTURE_FORMAT_NV12` and `TEXTURE_FORMAT_P010` on Windows, when the adapter has them.
 - Debanding (`deband.rs`, `deband.wgsl`) runs on the client inside `RgbConverter` when
   `RgbConvertSettings::deband` is `Some(DebandSettings { iterations, radius, threshold,
   chroma_threshold, limit })`, filled from `scaling.deband` (on by default: 2 iterations, radius

@@ -5,6 +5,9 @@ paths:
 
 # Capture
 
+This file is the Linux capture. Windows uses DXGI Desktop Duplication (`dxgi/`, `desktop.rs`),
+described in `platform-windows-host.md`.
+
 - Capture goes through the xdg-desktop-portal ScreenCast interface (`ashpd` with the `async-io`
   runtime, zbus's own `default-rt`, rather than tokio, and the `screencast` feature)
   and then the PipeWire node the portal returns. No compositor-specific protocols

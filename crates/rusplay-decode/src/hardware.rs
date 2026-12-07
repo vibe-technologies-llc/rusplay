@@ -1,9 +1,10 @@
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::{
     env,
     fmt::Display,
     fs::OpenOptions,
     io::{self, Write},
-    path::Path,
     thread,
 };
 
@@ -14,6 +15,7 @@ fn required() -> bool {
     env::var(REQUIRE_VARIABLE).is_ok_and(|value| value == "1")
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn device_present(path: &Path) -> bool {
     let present = path.exists();
 

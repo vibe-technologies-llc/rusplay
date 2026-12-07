@@ -8,6 +8,8 @@ mod clock;
 mod control;
 mod cursor;
 mod datagrams;
+mod desktop;
+#[cfg(target_os = "linux")]
 mod display;
 mod displays;
 mod encode;
@@ -25,6 +27,7 @@ mod negotiate;
 mod outbox;
 mod picture;
 mod pipeline;
+#[cfg(target_os = "linux")]
 mod portal;
 mod probe;
 mod quality;
@@ -42,6 +45,8 @@ mod tests;
 mod tuning;
 mod upload;
 mod virtual_output;
+#[cfg(windows)]
+mod windows;
 
 pub use rusplay_capture::{DrmFourcc, Frame, FrameBuffer};
 pub use rusplay_clipboard::{BackendKind, ClipboardError, ClipboardState};
@@ -53,21 +58,25 @@ pub use rusplay_net::{
 };
 pub use rusplay_protocol::{HostId, PeerId};
 
+#[cfg(target_os = "linux")]
+pub use crate::source::open_portal_capture;
+#[cfg(windows)]
+pub use crate::windows::open_desktop_capture;
 pub use crate::{
     accept::{Admission, Client},
     audio::{AudioSource, AudioSourceFactory},
     clipboard::ClipboardOpener,
+    desktop::{DesktopHost, open_desktop},
     error::{HostError, Stage},
     formats::{encoder_formats, resolve_encoder},
     gpu::Gpu,
     input::{InputFeed, InputTarget},
     microphone::MicrophoneOutputFactory,
     negotiate::NegotiatedFormat,
-    portal::{PortalHost, open_portal},
     responder::Responder,
     service::{HostEvent, HostService, PinRenewer, StreamSnapshot},
     session::{HostSession, HostStream},
-    source::{CaptureFeed, FrameSource, open_portal_capture},
+    source::{CaptureFeed, FrameSource},
     stats::HostStats,
     stats_json::host_stats_json_line,
 };

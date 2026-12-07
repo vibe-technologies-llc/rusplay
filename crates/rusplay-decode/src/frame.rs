@@ -1,9 +1,10 @@
 use std::fmt;
 #[cfg(target_os = "linux")]
-use std::{
-    os::fd::{AsFd, BorrowedFd, OwnedFd},
-    sync::Arc,
-};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+#[cfg(windows)]
+use std::os::windows::io::{AsHandle, BorrowedHandle, OwnedHandle};
+#[cfg(any(target_os = "linux", windows))]
+use std::sync::Arc;
 
 use rusplay_core::{PixelFormat, Resolution, SignalledColor, Timestamp};
 
@@ -20,6 +21,8 @@ pub struct DecodedFrame {
 pub enum DecodedBuffer {
     #[cfg(target_os = "linux")]
     DmaBuf(DmaBufFrame),
+    #[cfg(windows)]
+    SharedTexture(SharedTextureFrame),
     Cpu(CpuFrame),
 }
 
@@ -122,6 +125,28 @@ impl DmaBufFrame {
 
     pub fn image(&self) -> &DmaBufImage {
         &self.image
+    }
+}
+
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct SharedTextureFrame {
+    handle: Arc<OwnedHandle>,
+    allocation: u64,
+}
+
+#[cfg(windows)]
+impl SharedTextureFrame {
+    pub fn new(handle: Arc<OwnedHandle>, allocation: u64) -> Self {
+        Self { handle, allocation }
+    }
+
+    pub fn handle(&self) -> BorrowedHandle<'_> {
+        self.handle.as_handle()
+    }
+
+    pub fn allocation(&self) -> u64 {
+        self.allocation
     }
 }
 

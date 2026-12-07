@@ -8,6 +8,7 @@ pub enum BackendKind {
     WlrDataControl,
     Portal,
     Focus,
+    Win32,
     Memory,
 }
 
@@ -18,6 +19,7 @@ impl BackendKind {
             Self::WlrDataControl => "wlr-data-control",
             Self::Portal => "portal",
             Self::Focus => "focus",
+            Self::Win32 => "win32",
             Self::Memory => "memory",
         }
     }

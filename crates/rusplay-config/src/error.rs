@@ -53,6 +53,10 @@ pub enum ConfigError {
     SvtAv1PresetOutOfRange(u8),
     #[error("constant quality qp {0} is outside 0..=51")]
     QpOutOfRange(u8),
+    #[error(
+        "media foundation adapter {value:?} is not \"auto\", an adapter index or \"luid:\" with hex digits"
+    )]
+    InvalidMediaFoundationAdapter { value: String },
     #[error("audio bitrate must be greater than zero")]
     ZeroAudioBitrate,
     #[error("flac compression level {0} is outside 0..=8")]
@@ -205,6 +209,10 @@ pub enum ConfigError {
     MicrophoneJitterBufferOutOfRange(u32),
     #[error("microphone fec overhead {0}% is above 100%")]
     MicrophoneFecOverheadOutOfRange(u8),
+    #[error("an audio device name is empty")]
+    EmptyDeviceName,
+    #[error("an audio device name is {bytes} bytes, above 96")]
+    DeviceNameTooLong { bytes: usize },
     #[error("software decoder thread count {0} is above 256")]
     DecoderThreadsOutOfRange(u32),
     #[error("fec overhead {0}% is above 100%")]
@@ -257,6 +265,7 @@ impl ConfigError {
             Self::SceneThresholdOutOfRange(_) => Some("color.tone_mapping.scene_threshold_db"),
             Self::SvtAv1PresetOutOfRange(_) => Some("video.encoder.preset"),
             Self::QpOutOfRange(_) => Some("video.encoder.rate_control.qp"),
+            Self::InvalidMediaFoundationAdapter { .. } => Some("video.encoder.adapter"),
             Self::ZeroAudioBitrate => Some("audio.opus.bitrate_kbps"),
             Self::FlacCompressionOutOfRange(_) => Some("audio.flac.compression_level"),
             Self::ZeroAudioDecodeQueue => Some("audio.decode_queue_packets"),
@@ -346,6 +355,9 @@ impl ConfigError {
             Self::MicrophoneJitterBufferOutOfRange(_) => Some("audio.microphone.jitter_buffer_ms"),
             Self::MicrophoneFecOverheadOutOfRange(_) => {
                 Some("audio.microphone.fec_overhead_percent")
+            }
+            Self::EmptyDeviceName | Self::DeviceNameTooLong { .. } => {
+                Some("audio.microphone.output_device")
             }
             Self::DecoderThreadsOutOfRange(_) => Some("video.decoder.threads"),
             Self::AutoDetectWaitOutOfRange(_) => Some("video.auto_detect_wait_ms"),

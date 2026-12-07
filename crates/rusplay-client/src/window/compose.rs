@@ -385,7 +385,7 @@ const fn transfer_code(signal: Signal) -> u32 {
         Signal::Gamma22 => 3,
         Signal::Pq { .. } => 4,
         Signal::Hlg { .. } => 5,
-        Signal::ExtendedLinear => 6,
+        Signal::ExtendedLinear { .. } => 6,
     }
 }
 
@@ -403,6 +403,7 @@ pub(crate) fn signal_scale(signal: Signal) -> f64 {
             white_nits,
             peak_nits,
         } => white_nits / peak_nits,
+        Signal::ExtendedLinear { scale } => scale,
         _ => 1.0,
     }
 }

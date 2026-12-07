@@ -170,6 +170,14 @@ impl RgbConvertSettings {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct NormalizedPlanes {
+    pub luma: wgpu::TextureView,
+    pub chroma: wgpu::TextureView,
+    pub format: PixelFormat,
+    pub resolution: Resolution,
+}
+
 #[derive(Debug)]
 pub struct RgbConverter {
     pipelines: ScalePipelines,
@@ -178,6 +186,7 @@ pub struct RgbConverter {
     plan: UnpackPlan,
     inputs: GroupCache<wgpu::Buffer>,
     planes: GroupCache<(wgpu::TextureView, wgpu::TextureView)>,
+    normalized: GroupCache<(wgpu::TextureView, wgpu::TextureView)>,
     targets: GroupCache<wgpu::TextureView>,
     lut_targets: GroupCache<(wgpu::TextureView, wgpu::TextureView)>,
     chain_targets: GroupCache<(wgpu::TextureView, wgpu::TextureView)>,
@@ -211,6 +220,7 @@ impl RgbConverter {
             layout,
             inputs: GroupCache::default(),
             planes: GroupCache::default(),
+            normalized: GroupCache::default(),
             targets: GroupCache::default(),
             lut_targets: GroupCache::default(),
             chain_targets: GroupCache::default(),
@@ -222,6 +232,7 @@ impl RgbConverter {
     pub fn set_frame_capacity(&mut self, frames: usize) {
         self.inputs.set_capacity(frames);
         self.planes.set_capacity(frames);
+        self.normalized.set_capacity(frames);
         self.targets.set_capacity(frames);
         self.lut_targets.set_capacity(frames);
         self.chain_targets.set_capacity(frames);
@@ -331,6 +342,85 @@ impl RgbConverter {
         target: &wgpu::TextureView,
     ) -> Result<(), ScaleError> {
         self.encode_dmabuf(device, encoder, source, Fused::Chain(chain), target)
+    }
+
+    pub fn encode_normalized_planes(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &NormalizedPlanes,
+        target: &wgpu::TextureView,
+    ) -> Result<(), ScaleError> {
+        self.encode_normalized(device, encoder, source, Fused::None, target)
+    }
+
+    pub fn encode_normalized_planes_with_lut(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &NormalizedPlanes,
+        lut: &mut ColorLut,
+        target: &wgpu::TextureView,
+    ) -> Result<(), ScaleError> {
+        self.encode_normalized(device, encoder, source, Fused::Lut(lut), target)
+    }
+
+    pub fn encode_normalized_planes_with_chain(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &NormalizedPlanes,
+        chain: &mut ColorChain,
+        target: &wgpu::TextureView,
+    ) -> Result<(), ScaleError> {
+        self.encode_normalized(device, encoder, source, Fused::Chain(chain), target)
+    }
+
+    fn encode_normalized(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &NormalizedPlanes,
+        fused: Fused,
+        target: &wgpu::TextureView,
+    ) -> Result<(), ScaleError> {
+        if source.format != self.settings.format || self.settings.layout != PlaneLayout::SemiPlanar
+        {
+            return Err(ScaleError::NormalizedPlanesMismatch {
+                found: source.format,
+                format: self.settings.format,
+                layout: self.settings.layout,
+            });
+        }
+
+        let found = source.resolution;
+        let needed = self.settings.resolution;
+
+        if found.width < needed.width || found.height < needed.height {
+            return Err(ScaleError::PlanesTooSmall { found, needed });
+        }
+
+        let output = self.output(device, encoder, fused, target)?;
+        let pipelines = &self.pipelines;
+        let key = (source.luma.clone(), source.chroma.clone());
+
+        let input_group = self.normalized.get_or_create(&key, || {
+            views_group(
+                device,
+                "rusplay-unpack-normalized",
+                &pipelines.unpack.debanded_layout,
+                [&source.luma, &source.chroma],
+            )
+        });
+
+        self.plan.encode(
+            &pipelines.unpack,
+            (UnpackSource::Normalized, output.kind()),
+            encoder,
+            &input_group,
+            output.group(),
+        );
+        Ok(())
     }
 
     fn encode_frame(
@@ -980,7 +1070,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        ColorConverter, ConvertSettings, InputLight, reference,
+        ColorConverter, ConvertSettings, InputLight, Plane, reference,
         testing::{self, Image, RGBA16F_TOLERANCE},
     };
 
@@ -1354,6 +1444,185 @@ mod tests {
                 "{chroma:?} {chroma_filter}: interior difference {interior}"
             );
         }
+    }
+
+    fn plane_texture(
+        gpu: &testing::Gpu,
+        bytes: &[u8],
+        plane: &Plane,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::TextureView {
+        let size = wgpu::Extent3d {
+            width: plane.width,
+            height: plane.height,
+            depth_or_array_layers: 1,
+        };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rusplay-test-plane"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let start = usize::try_from(plane.offset).unwrap();
+
+        gpu.queue.write_texture(
+            texture.as_image_copy(),
+            &bytes[start..],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(plane.stride),
+                rows_per_image: Some(plane.rows),
+            },
+            size,
+        );
+
+        testing::view(&texture)
+    }
+
+    fn unpack_normalized_on_gpu(
+        gpu: &testing::Gpu,
+        planes: &NormalizedPlanes,
+        settings: RgbConvertSettings,
+    ) -> Image {
+        let pipelines = ScalePipelines::new(&gpu.device);
+        let mut converter = RgbConverter::new(&pipelines, &gpu.device, settings).unwrap();
+        let (width, height) = resolution_pair(settings.resolution);
+
+        let target = testing::storage_target(gpu, width, height);
+
+        testing::submit(gpu, |encoder| {
+            converter
+                .encode_normalized_planes(&gpu.device, encoder, planes, &testing::view(&target))
+                .unwrap();
+        });
+        testing::download(gpu, &target)
+    }
+
+    #[test]
+    fn normalized_planes_unpack_like_the_uploaded_frame() {
+        let Some(gpu) = testing::gpu() else {
+            return;
+        };
+        let cases = [
+            (
+                BitDepth::Eight,
+                wgpu::TextureFormat::R8Unorm,
+                wgpu::TextureFormat::Rg8Unorm,
+            ),
+            (
+                BitDepth::Ten,
+                wgpu::TextureFormat::R16Unorm,
+                wgpu::TextureFormat::Rg16Unorm,
+            ),
+        ];
+
+        for (depth, luma_format, chroma_format) in cases {
+            if !gpu
+                .device
+                .features()
+                .contains(luma_format.required_features())
+            {
+                crate::hardware::unsupported("16-bit normalized textures");
+                continue;
+            }
+
+            let settings = settings(
+                (46, 30),
+                ChromaSubsampling::Yuv420,
+                depth,
+                PlaneLayout::SemiPlanar,
+            );
+            let image = Image::pattern(46, 30, 11);
+            let layout = settings.frame_layout().unwrap();
+
+            let bytes = encode_on_gpu(gpu, &image, &settings);
+            let uploaded = unpack_on_gpu(gpu, &bytes, settings);
+            let planes = NormalizedPlanes {
+                luma: plane_texture(gpu, &bytes, &layout.planes[0], luma_format),
+                chroma: plane_texture(gpu, &bytes, &layout.planes[1], chroma_format),
+                format: settings.format,
+                resolution: settings.resolution,
+            };
+            let normalized = unpack_normalized_on_gpu(gpu, &planes, settings);
+
+            assert_eq!(normalized, uploaded, "{depth:?}");
+        }
+    }
+
+    #[test]
+    fn normalized_planes_of_another_format_or_size_are_refused() {
+        let Some(gpu) = testing::gpu() else {
+            return;
+        };
+        let settings = settings(
+            (32, 16),
+            ChromaSubsampling::Yuv420,
+            BitDepth::Eight,
+            PlaneLayout::SemiPlanar,
+        );
+        let pipelines = ScalePipelines::new(&gpu.device);
+
+        let mut converter = RgbConverter::new(&pipelines, &gpu.device, settings).unwrap();
+        let layout = settings.frame_layout().unwrap();
+        let bytes = vec![0; usize::try_from(layout.size).unwrap()];
+
+        let luma = plane_texture(gpu, &bytes, &layout.planes[0], wgpu::TextureFormat::R8Unorm);
+        let chroma = plane_texture(
+            gpu,
+            &bytes,
+            &layout.planes[1],
+            wgpu::TextureFormat::Rg8Unorm,
+        );
+        let target = testing::storage_target(gpu, 32, 16);
+
+        let ten_bit = NormalizedPlanes {
+            luma: luma.clone(),
+            chroma: chroma.clone(),
+            format: PixelFormat {
+                chroma: ChromaSubsampling::Yuv420,
+                depth: BitDepth::Ten,
+            },
+            resolution: settings.resolution,
+        };
+        let small = NormalizedPlanes {
+            luma,
+            chroma,
+            format: settings.format,
+            resolution: Resolution::new(16, 16),
+        };
+
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+
+        let mismatch = converter.encode_normalized_planes(
+            &gpu.device,
+            &mut encoder,
+            &ten_bit,
+            &testing::view(&target),
+        );
+        let too_small = converter.encode_normalized_planes(
+            &gpu.device,
+            &mut encoder,
+            &small,
+            &testing::view(&target),
+        );
+
+        assert!(matches!(
+            mismatch,
+            Err(ScaleError::NormalizedPlanesMismatch { .. })
+        ));
+        assert_eq!(
+            too_small,
+            Err(ScaleError::PlanesTooSmall {
+                found: Resolution::new(16, 16),
+                needed: Resolution::new(32, 16),
+            })
+        );
     }
 
     #[test]

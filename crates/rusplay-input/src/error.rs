@@ -1,14 +1,22 @@
 #[cfg(any(
     all(feature = "libei", target_os = "linux"),
     all(feature = "gamepad", target_os = "linux"),
-    all(feature = "wayland", target_os = "linux")
+    all(feature = "wayland", target_os = "linux"),
+    all(feature = "win32", windows)
 ))]
 use std::io;
 
 use thiserror::Error;
 
+#[cfg(any(
+    all(feature = "libei", target_os = "linux"),
+    all(feature = "win32", windows)
+))]
+use crate::Capability;
 #[cfg(all(feature = "libei", target_os = "linux"))]
-use crate::libei::{AbsoluteTarget, Capability, PortalStep};
+use crate::libei::{AbsoluteTarget, PortalStep};
+#[cfg(all(feature = "win32", windows))]
+use crate::win32::ViGEmRequest;
 
 #[derive(Debug, Error)]
 pub enum InputError {
@@ -55,8 +63,11 @@ pub enum InputError {
     #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("the libei connection broke the protocol")]
     EiProtocol(#[source] Box<reis::Error>),
-    #[cfg(all(feature = "libei", target_os = "linux"))]
-    #[error("no resumed device offers the {capability:?} capability")]
+    #[cfg(any(
+        all(feature = "libei", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
+    #[error("no available input device offers the {capability:?} capability")]
     DeviceUnavailable { capability: Capability },
     #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("the compositor did not resume any input device in time")]
@@ -64,8 +75,11 @@ pub enum InputError {
     #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("no device region matches the absolute pointer target {target:?}")]
     NoRegion { target: AbsoluteTarget },
-    #[cfg(all(feature = "libei", target_os = "linux"))]
-    #[error("gamepad events are not handled by the libei sink")]
+    #[cfg(any(
+        all(feature = "libei", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
+    #[error("gamepad events are not handled by the desktop input sink")]
     GamepadUnsupported,
     #[cfg(all(feature = "libei", target_os = "linux"))]
     #[error("a lock state is applied by the injector, not translated to a request")]
@@ -98,16 +112,28 @@ pub enum InputError {
     #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("the wayland input thread panicked")]
     WaylandThreadPanicked,
-    #[cfg(all(feature = "gamepad", target_os = "linux"))]
+    #[cfg(any(
+        all(feature = "gamepad", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
     #[error("gamepad slot {0} has no connected device")]
     GamepadNotConnected(u8),
-    #[cfg(all(feature = "gamepad", target_os = "linux"))]
+    #[cfg(any(
+        all(feature = "gamepad", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
     #[error("gamepad button {0} is not part of the virtual layout")]
     GamepadButtonUnknown(u16),
-    #[cfg(all(feature = "gamepad", target_os = "linux"))]
+    #[cfg(any(
+        all(feature = "gamepad", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
     #[error("gamepad axis {0} is not part of the virtual layout")]
     GamepadAxisUnknown(u8),
-    #[cfg(all(feature = "gamepad", target_os = "linux"))]
+    #[cfg(any(
+        all(feature = "gamepad", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
     #[error("the gamepad sink only handles gamepad events")]
     NonGamepadEvent,
     #[cfg(all(feature = "gamepad", target_os = "linux"))]
@@ -190,6 +216,44 @@ pub enum InputError {
     #[cfg(all(feature = "gamepad", target_os = "linux"))]
     #[error("the uhid device of gamepad slot {slot} returned an event of only {len} bytes")]
     UhidEventTruncated { slot: u8, len: usize },
+    #[cfg(all(feature = "win32", windows))]
+    #[error("keycode {0} has no windows scancode")]
+    KeycodeUnmapped(u32),
+    #[cfg(all(feature = "win32", windows))]
+    #[error(
+        "windows did not inject the input (win32 error {code}), an elevated window or the secure desktop may have the focus"
+    )]
+    InjectionBlocked { code: u32 },
+    #[cfg(all(feature = "win32", windows))]
+    #[error("touch injection is unavailable on this system")]
+    TouchInjectionUnavailable(#[source] io::Error),
+    #[cfg(all(feature = "win32", windows))]
+    #[error("injecting a touch frame failed")]
+    TouchInjection(#[source] io::Error),
+    #[cfg(all(feature = "win32", windows))]
+    #[error("the ViGEmBus driver is not installed, virtual gamepads need it")]
+    ViGEmBusMissing,
+    #[cfg(all(feature = "win32", windows))]
+    #[error("listing the ViGEmBus device interfaces failed")]
+    ViGEmBusEnumerate(#[source] io::Error),
+    #[cfg(all(feature = "win32", windows))]
+    #[error("opening the ViGEmBus device failed")]
+    ViGEmBusOpen(#[source] io::Error),
+    #[cfg(all(feature = "win32", windows))]
+    #[error("the installed ViGEmBus driver does not accept interface version {version}")]
+    ViGEmBusVersion {
+        version: u32,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(all(feature = "win32", windows))]
+    #[error("the ViGEmBus {request:?} request for gamepad slot {slot} failed")]
+    ViGEm {
+        slot: u8,
+        request: ViGEmRequest,
+        #[source]
+        source: io::Error,
+    },
     #[cfg(all(feature = "gamepad", not(target_os = "linux")))]
     #[error("the gamepad backend failed to start")]
     GamepadBackend(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -215,6 +279,10 @@ impl InputError {
             Self::UhidPermissionDenied { .. } => true,
             #[cfg(all(feature = "gamepad", target_os = "linux"))]
             Self::UinputCreate { source, .. } => source.kind() == io::ErrorKind::PermissionDenied,
+            #[cfg(all(feature = "win32", windows))]
+            Self::ViGEmBusMissing => true,
+            #[cfg(all(feature = "win32", windows))]
+            Self::ViGEmBusOpen(source) => source.kind() == io::ErrorKind::PermissionDenied,
             _ => false,
         }
     }

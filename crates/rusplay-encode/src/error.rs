@@ -1,5 +1,7 @@
 use std::{fmt, io};
 
+#[cfg(all(feature = "mediafoundation", windows))]
+use rusplay_config::MediaFoundationAdapter;
 use rusplay_config::RateControl;
 use rusplay_core::{
     BitDepth, ChromaSubsampling, Codec, ColorPrimaries, DrmFourcc, QualityError, Resolution,
@@ -175,6 +177,110 @@ pub enum EncodeError {
     OpaqueFdTooShort { needed: u64, actual: u64 },
     #[error("the {backend} encoder cannot read a shared texture; it takes shared memory")]
     SharedTextureUnsupported { backend: Backend },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("this thread could not join the COM multithreaded apartment")]
+    ComApartment(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("media foundation did not start")]
+    MediaFoundationStartup(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the DXGI adapters could not be listed")]
+    AdapterEnumeration(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("no DXGI adapter matches the media foundation adapter {adapter}")]
+    AdapterMissing { adapter: MediaFoundationAdapter },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transforms could not be listed")]
+    MftEnum(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform could not be activated")]
+    MftActivate(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform is synchronous, which hardware transforms never are")]
+    MftNotAsync,
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform's attributes could not be read or set")]
+    MftAttributes(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform has no ICodecAPI")]
+    CodecApiMissing(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform refused {property}")]
+    CodecApiValue {
+        property: &'static str,
+        #[source]
+        source: windows::core::Error,
+    },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("a media type could not be built")]
+    MediaTypeBuild(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the {codec} encoder transform refused the {stream} media type")]
+    MediaTypeRejected {
+        stream: MftStream,
+        codec: Codec,
+        #[source]
+        source: windows::core::Error,
+    },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform refused the {message} message")]
+    MftMessage {
+        message: MftMessage,
+        #[source]
+        source: windows::core::Error,
+    },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform's event queue failed")]
+    MftEvent(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform reported an error")]
+    MftFailed(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform refused an input sample")]
+    MftInput(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the hardware encoder transform's output could not be read")]
+    MftOutput(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("an input sample could not be built")]
+    SampleBuild(#[source] windows::core::Error),
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("an output sample could not be read")]
+    SampleRead(#[source] windows::core::Error),
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MftStream {
+    Input,
+    Output,
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+impl fmt::Display for MftStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Input => "input",
+            Self::Output => "output",
+        })
+    }
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MftMessage {
+    BeginStreaming,
+    StartOfStream,
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+impl fmt::Display for MftMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::BeginStreaming => "begin streaming",
+            Self::StartOfStream => "start of stream",
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

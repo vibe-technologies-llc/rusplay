@@ -5,6 +5,10 @@ mod capture;
 mod error;
 #[cfg(feature = "flac")]
 mod flac;
+#[cfg(all(test, windows, any(feature = "wasapi", feature = "cpal")))]
+mod hardware;
+#[cfg(any(all(feature = "wasapi", windows), all(test, feature = "wasapi")))]
+mod mixdown;
 mod multistream;
 mod opus;
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
@@ -20,21 +24,29 @@ mod pw_common;
 mod resample;
 #[cfg(any(
     all(feature = "pipewire", target_os = "linux"),
-    all(feature = "cpal", not(target_os = "linux"))
+    all(feature = "cpal", not(target_os = "linux")),
+    all(feature = "wasapi", windows)
 ))]
 mod ring;
+#[cfg(any(all(feature = "wasapi", windows), all(test, feature = "wasapi")))]
+mod silence;
 #[cfg(any(
     all(feature = "pipewire", target_os = "linux"),
-    all(feature = "cpal", not(target_os = "linux"))
+    all(feature = "cpal", not(target_os = "linux")),
+    all(feature = "wasapi", windows)
 ))]
 mod source;
 #[cfg(all(feature = "cpal", not(target_os = "linux")))]
 mod system;
+#[cfg(all(feature = "wasapi", windows))]
+mod wasapi;
 
 #[cfg(feature = "flac")]
 pub use crate::flac::{FlacAudioDecoder, FlacAudioEncoder};
 #[cfg(all(feature = "cpal", not(target_os = "linux")))]
-pub use crate::system::{AudioCapture, AudioPlayback};
+pub use crate::system::{AudioCapture, AudioPlayback, PlaybackTarget};
+#[cfg(all(feature = "wasapi", windows))]
+pub use crate::wasapi::LoopbackCapture;
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub use crate::{
     capture::{AudioCapture, CaptureTarget},

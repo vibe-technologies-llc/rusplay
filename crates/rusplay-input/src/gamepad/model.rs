@@ -1,8 +1,11 @@
 use std::time::Duration;
 
-use crate::gamepad::{
-    dualsense::{self, OutputReport, PadReportState},
-    dualshock4,
+use crate::{
+    gamepad::{
+        dualsense::{self, OutputReport},
+        dualshock4,
+    },
+    pad_report::PadReportState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,16 +45,17 @@ impl PadModel {
 
     pub fn new_state(self) -> PadReportState {
         match self {
-            Self::DualSense => PadReportState::default(),
+            Self::DualSense => PadReportState::with_touchpad_height(dualsense::TOUCHPAD_HEIGHT),
             Self::DualShock4 => PadReportState::with_touchpad_height(dualshock4::TOUCHPAD_HEIGHT),
         }
     }
 
     pub fn input_report(self, state: &PadReportState, sequence: u8, elapsed: Duration) -> Vec<u8> {
         match self {
-            Self::DualSense => state
-                .input_report(sequence, dualsense::sensor_timestamp(elapsed))
-                .to_vec(),
+            Self::DualSense => {
+                dualsense::input_report(state, sequence, dualsense::sensor_timestamp(elapsed))
+                    .to_vec()
+            }
             Self::DualShock4 => {
                 dualshock4::input_report(state, sequence, dualshock4::sensor_timestamp(elapsed))
                     .to_vec()

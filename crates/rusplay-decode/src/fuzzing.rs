@@ -1,6 +1,6 @@
 use rusplay_core::{Codec, SignalledColor};
 
-use crate::{DecodeError, nvdec::color::ColorReader};
+use crate::{DecodeError, color::ColorReader};
 
 pub struct ColorProbe(ColorReader);
 

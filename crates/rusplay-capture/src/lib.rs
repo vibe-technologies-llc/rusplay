@@ -1,4 +1,7 @@
 mod cursor;
+mod desktop;
+#[cfg(windows)]
+mod dxgi;
 mod error;
 mod handoff;
 mod lease;
@@ -15,12 +18,17 @@ mod token;
 
 pub use rusplay_core::{BufferLease, DrmFourcc, Frame, FrameBuffer, Plane, ShmBytes};
 
+#[cfg(windows)]
+pub use crate::dxgi::{DxgiCapture, DxgiOptions, DxgiOutput, check_source, desktop_outputs};
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub use crate::pipewire::{PipeWireCapture, StreamOptions, StreamTarget, default_formats};
 pub use crate::{
     cursor::{
         CursorBitmap, CursorObservation, CursorPixelOrder, CursorPixels, CursorShape,
         CursorTracker, CursorUpdate,
+    },
+    desktop::{
+        DESKTOP_FOURCC, OutputColor, PointerKind, PointerShape, SCRGB_FOURCC, bytes_per_pixel,
     },
     error::CaptureError,
     handoff::{Publisher, Received, Signal, Subscriber, latest},

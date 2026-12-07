@@ -3,7 +3,6 @@ use std::{
     fmt::Display,
     fs::OpenOptions,
     io::{self, Write},
-    path::Path,
     thread,
 };
 
@@ -28,8 +27,9 @@ pub(crate) fn unsupported(what: impl Display) {
     report_skip(&format!("skipped {}: {what}\n", test_name()));
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn has_module(name: &str) -> bool {
-    let present = Path::new("/sys/module").join(name).exists();
+    let present = std::path::Path::new("/sys/module").join(name).exists();
 
     if !present {
         missing(format_args!("the {name} kernel module"));

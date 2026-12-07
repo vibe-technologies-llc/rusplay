@@ -55,7 +55,11 @@ impl DeviceInput {
 const fn coded_alignment(backend: Backend) -> u32 {
     match backend {
         Backend::Vaapi => VAAPI_CODED_ALIGNMENT,
-        Backend::Nvenc | Backend::X264 | Backend::X265 | Backend::SvtAv1 => UNPADDED,
+        Backend::Nvenc
+        | Backend::MediaFoundation
+        | Backend::X264
+        | Backend::X265
+        | Backend::SvtAv1 => UNPADDED,
     }
 }
 
@@ -171,8 +175,13 @@ mod tests {
     }
 
     #[test]
-    fn software_backends_take_no_device_input() {
-        for backend in [Backend::X264, Backend::X265, Backend::SvtAv1] {
+    fn software_backends_and_media_foundation_take_no_device_input() {
+        for backend in [
+            Backend::MediaFoundation,
+            Backend::X264,
+            Backend::X265,
+            Backend::SvtAv1,
+        ] {
             for format in formats() {
                 assert_eq!(device_input(backend, format), None);
                 assert!(matches!(

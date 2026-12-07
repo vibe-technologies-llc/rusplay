@@ -42,6 +42,8 @@ pub use rusplay_clipboard::{
 };
 #[cfg(all(feature = "window", target_os = "linux"))]
 pub use rusplay_clipboard::{DataControl, DataControlOptions};
+#[cfg(all(feature = "window", windows))]
+pub use rusplay_clipboard::{Win32Clipboard, Win32ClipboardOptions};
 pub use rusplay_core::{StatsPhase, StatsSchedule, unix_millis_now};
 #[cfg(feature = "window")]
 pub use rusplay_input::capture::{ActivePointer, ClientAction, EscapeHold, HoldEffect};

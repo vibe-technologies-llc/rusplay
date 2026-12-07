@@ -1,8 +1,8 @@
 use rusplay_config::{Config, ConfigEnvironment, ConfigError, ConfigRole};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub const ROLES: [ConfigRole; 2] = [ConfigRole::Client, ConfigRole::Host];
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub const ROLES: [ConfigRole; 1] = [ConfigRole::Client];
 
 pub const fn role_label(role: ConfigRole) -> &'static str {
@@ -27,7 +27,7 @@ mod tests {
 
     use super::*;
 
-    const HOSTING_BUILDS_HERE: bool = cfg!(target_os = "linux");
+    const HOSTING_BUILDS_HERE: bool = cfg!(any(target_os = "linux", windows));
 
     fn scratch(name: &str) -> (ConfigEnvironment, PathBuf) {
         let root =

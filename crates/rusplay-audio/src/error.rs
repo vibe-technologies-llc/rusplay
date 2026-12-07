@@ -49,13 +49,15 @@ pub enum AudioError {
     PipeWireStopped,
     #[cfg(any(
         all(feature = "pipewire", target_os = "linux"),
-        all(feature = "cpal", not(target_os = "linux"))
+        all(feature = "cpal", not(target_os = "linux")),
+        all(feature = "wasapi", windows)
     ))]
     #[error("audio thread could not be spawned")]
     ThreadSpawn(#[source] std::io::Error),
     #[cfg(any(
         all(feature = "pipewire", target_os = "linux"),
-        all(feature = "cpal", not(target_os = "linux"))
+        all(feature = "cpal", not(target_os = "linux")),
+        all(feature = "wasapi", windows)
     ))]
     #[error("sample ring lost data between a length check and the read")]
     RingUnderflow,
@@ -83,6 +85,56 @@ pub enum AudioError {
     #[cfg(all(feature = "cpal", not(target_os = "linux")))]
     #[error("audio stream thread has stopped")]
     StreamStopped,
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error(
+        "no virtual audio cable was found for the microphone: install one such as VB-Audio \
+         Virtual Cable, or name its playback device in audio.microphone.output_device"
+    )]
+    VirtualMicrophoneMissing,
+    #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+    #[error("no audio output device name contains {0}")]
+    OutputDeviceNotFound(rusplay_config::DeviceName),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("com could not be initialised on the loopback thread")]
+    ComInit(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the audio endpoint enumerator could not be created")]
+    EndpointEnumerator(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the system has no default audio output to capture")]
+    RenderEndpointMissing(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the audio output could not be activated")]
+    EndpointActivate(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the audio output's mix format could not be read")]
+    MixFormat(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error(
+        "the audio output mixes in format tag {tag:#06x} at {bits} bits, which is not supported"
+    )]
+    MixFormatUnsupported { tag: u16, bits: u16 },
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the loopback stream could not be initialised")]
+    LoopbackInit(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the loopback wake-up event could not be set up")]
+    LoopbackEvent(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the loopback stream could not be started")]
+    LoopbackStart(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("reading the loopback stream failed")]
+    LoopbackRead(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("waiting for the loopback stream failed")]
+    LoopbackWait(#[source] windows::core::Error),
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the loopback stream did not start within {waited:?}")]
+    LoopbackStartupTimeout { waited: std::time::Duration },
+    #[cfg(all(feature = "wasapi", windows))]
+    #[error("the loopback thread has stopped")]
+    LoopbackStopped,
     #[cfg(feature = "flac")]
     #[error("flac encoder settings rejected")]
     FlacSettings(#[source] flacenc::error::VerifyError),

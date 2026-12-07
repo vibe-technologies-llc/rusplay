@@ -11,9 +11,7 @@ const FILE_NAME: &str = "pin";
 
 #[derive(Debug, Error)]
 pub enum PinFileError {
-    #[error(
-        "no pin file path: peers.pin_file is unset and XDG_RUNTIME_DIR is not an absolute path"
-    )]
+    #[error("no pin file path: peers.pin_file is unset and there is no absolute runtime directory")]
     NoRuntimeDirectory,
     #[error("failed to write the pin file {}", path.display())]
     Write {
@@ -32,7 +30,12 @@ pub enum PinFileError {
 }
 
 pub fn runtime_dir_from_process() -> Option<PathBuf> {
-    env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+    let runtime = env::var_os("XDG_RUNTIME_DIR");
+
+    #[cfg(windows)]
+    let runtime = runtime.or_else(|| env::var_os("LOCALAPPDATA"));
+
+    runtime.map(PathBuf::from)
 }
 
 pub fn resolve(peers: &PeersConfig, runtime_dir: Option<&Path>) -> Result<PathBuf, PinFileError> {
@@ -106,8 +109,6 @@ impl Drop for PinFile {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use tempfile::TempDir;
 
     use super::*;
@@ -120,6 +121,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_default_path_is_under_the_runtime_directory() {
         let path = resolve(&enabled(None), Some(Path::new("/run/user/1000"))).unwrap();
@@ -152,8 +154,11 @@ mod tests {
         assert!(PinFile::open(&off, None).unwrap().is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_published_pin_is_private_and_readable_back() {
+        use std::os::unix::fs::PermissionsExt;
+
         let directory = TempDir::new().unwrap();
         let file = PinFile::open(&enabled(None), Some(directory.path()))
             .unwrap()

@@ -1,7 +1,7 @@
 use rusplay_core::{AudioCodec, ChannelLayout, SampleRate};
 use serde::{Deserialize, Serialize};
 
-use crate::ConfigError;
+use crate::{ConfigError, DeviceName};
 
 const MAX_FLAC_COMPRESSION: u8 = 8;
 const MAX_JITTER_BUFFER_MS: u32 = 500;
@@ -126,6 +126,7 @@ pub struct MicrophoneConfig {
     pub inband_fec: bool,
     pub jitter_buffer_ms: u32,
     pub fec_overhead_percent: u8,
+    pub output_device: Option<DeviceName>,
 }
 
 impl Default for MicrophoneConfig {
@@ -137,6 +138,7 @@ impl Default for MicrophoneConfig {
             inband_fec: true,
             jitter_buffer_ms: 20,
             fec_overhead_percent: 0,
+            output_device: None,
         }
     }
 }
@@ -374,6 +376,28 @@ mod tests {
         assert_eq!(stream.jitter_buffer_ms, config.microphone.jitter_buffer_ms);
         assert_eq!(stream.sample_rate, config.sample_rate);
         assert_eq!(stream.decode_queue_packets, config.decode_queue_packets);
+    }
+
+    #[test]
+    fn the_microphone_output_device_is_unset_by_default_and_parses_from_toml() {
+        let parsed: AudioConfig =
+            toml::from_str("[microphone]\noutput_device = \"CABLE Input\"").unwrap();
+        let oversized: Result<AudioConfig, _> = toml::from_str(&format!(
+            "[microphone]\noutput_device = \"{}\"",
+            "x".repeat(97)
+        ));
+
+        assert_eq!(AudioConfig::default().microphone.output_device, None);
+        assert_eq!(
+            parsed
+                .microphone_stream()
+                .microphone
+                .output_device
+                .map(|name| name.to_string())
+                .as_deref(),
+            Some("CABLE Input")
+        );
+        assert!(oversized.is_err());
     }
 
     #[test]

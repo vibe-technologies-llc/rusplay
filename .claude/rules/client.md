@@ -413,8 +413,9 @@ paths:
   right whatever the stream resolution is. `CursorImage::rgba` is read as sRGB with straight
   alpha.
 - The display's colour target comes from the `display` module (`query_display`,
-  `resolve_target`), documented in `color.md`; `StreamWindow::attach` queries it for the first
-  output and the output follower keeps it current (`color.md`); the session resolves the
+  `resolve_target`), documented in `color.md`; `StreamWindow::attach` queries it through
+  `display_image(&Surface)` (the compositor's first output on Wayland, the window's monitor on
+  Windows) and the output follower keeps it current (`color.md`); the session resolves the
   overrides alone as the fallback. `tests/display.rs` has an `#[ignore]`d test against the
   running compositor.
 - DMA-BUF frames from VAAPI (`NV12`/`P010`) are imported by a `DmaBufImporter` created on the
@@ -422,7 +423,12 @@ paths:
   (otherwise the stage ends with `DmaBufImportUnavailable`). The planes are unpacked with
   `RgbConverter::encode_planes` (`SemiPlanar` settings) with no copy, and the decoded frame, the
   surface's lease, goes to `release_after_submission` after the submit, so the decoder reuses the
-  surface only once the GPU has read it. CPU frames (software and NVDEC) keep their upload buffer, created on the first
+  surface only once the GPU has read it. Shared-texture frames from Media Foundation (Windows,
+  `NV12`/`P010`) are opened by a `SharedTextureImporter` created on the first one, which needs
+  the DX12 device; `import_planes` gives the two plane views, unpacked with
+  `RgbConverter::encode_normalized_planes*` (`SemiPlanar`), the texture is transitioned back to
+  common state at the end of the command buffer, and the frame is released after submission like
+  a DMA-BUF lease. CPU frames (software and NVDEC) keep their upload buffer, created on the first
   one. A test (`software` and `vaapi`) presents the AV1 fixtures through both decoders, at the
   source size and upscaled, and requires identical output. Two more present the HEVC motion
   fixtures through DMA-BUF import against `copy_output`: frame by frame, reporting the texels that
@@ -496,7 +502,12 @@ paths:
   one. When the decoder's GPU cannot present, the window fails with
   `DecoderAdapterMismatch`; an adapter that reports no bus id, or a node whose PCI address
   cannot be read, keeps the high performance choice, and `copy_output` skips the check because
-  its upload crosses GPUs. `StreamWindow::gpu` is that device for `ClientSession::connect`, and
+  its upload crosses GPUs. `auto` resolves with a `rusplay_decode::PresentingGpu` (the adapter's
+  bus id and, on Windows, its LUID from `rusplay_scale::adapter_luid`). A Media Foundation
+  decoder with `adapter = "auto"` becomes the presenting adapter's LUID
+  (`on_presenting_adapter`), and a pinned one takes the presentable adapter with the decoder
+  adapter's LUID, or fails with `MediaFoundationAdapterMismatch`, since a shared texture is opened
+  only on the device of the adapter that made it. `pick` is shared by both checks. `StreamWindow::gpu` is that device for `ClientSession::connect`, and
   `StreamWindow::sink` the `FrameSink` (`WindowSink`), so frames go from the present stage to the
   window thread without touching the app's UI thread.
 - `set_layout(Option<WindowLayout>)` takes the picture rectangle in whole logical pixels of the

@@ -1,5 +1,4 @@
 use std::{
-    fs,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -14,7 +13,10 @@ use rusplay_protocol::HostId;
 
 use crate::HostError;
 
+#[cfg(target_os = "linux")]
 const HOSTNAME_FILE: &str = "/proc/sys/kernel/hostname";
+#[cfg(windows)]
+const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
 const FALLBACK_NAME: &str = "rusplay";
 const MAX_NAME_BYTES: usize = 64;
 const QUERY_WAIT: Duration = Duration::from_millis(200);
@@ -77,8 +79,19 @@ fn answer(responder: &DiscoveryResponder, stop: &AtomicBool) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn system_hostname() -> Option<String> {
-    fs::read_to_string(HOSTNAME_FILE).ok()
+    std::fs::read_to_string(HOSTNAME_FILE).ok()
+}
+
+#[cfg(windows)]
+fn system_hostname() -> Option<String> {
+    std::env::var(COMPUTER_NAME_VARIABLE).ok()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn system_hostname() -> Option<String> {
+    None
 }
 
 pub fn announced_name(configured: Option<&str>, hostname: Option<String>) -> String {

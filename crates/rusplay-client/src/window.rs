@@ -254,7 +254,7 @@ impl StreamWindow {
 
         let gpu = Gpu::new(device, queue);
 
-        let display = display_for(config)?;
+        let display = display_for(config, &child)?;
         let options = SurfaceOptions::choose(&surface, &adapter, config, &display)?;
         let shared = Arc::new(Shared::new(options.output.encoding.target));
         let pacing = PacingOptions::from(&config.video);
@@ -513,13 +513,13 @@ impl Drop for StreamWindow {
     }
 }
 
-fn display_for(config: &Config) -> Result<Display, ClientError> {
+fn display_for(config: &Config, surface: &Surface) -> Result<Display, ClientError> {
     let overrides = &config.color.target;
     let queried = config
         .color
         .output
         .query_display
-        .then(display_image)
+        .then(|| display_image(surface))
         .flatten();
 
     match queried {

@@ -1,3 +1,7 @@
+#[cfg(any(windows, test))]
+mod advanced;
+#[cfg(windows)]
+mod dxgi;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "linux")]
@@ -8,6 +12,8 @@ use rusplay_core::{ColorPrimaries, HdrLevels, Luminance, TransferFunction};
 use rusplay_scale::ColorVolume;
 
 use crate::ClientError;
+#[cfg(all(feature = "window", windows))]
+pub(crate) use crate::display::dxgi::window_display;
 #[cfg(all(feature = "window", target_os = "linux"))]
 pub(crate) use crate::display::wayland::{MANAGER_VERSIONS, apply_information};
 #[cfg(target_os = "linux")]
@@ -23,7 +29,12 @@ pub fn current_display() -> Option<DisplayImage> {
     query_display(None).ok()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn current_display() -> Option<DisplayImage> {
+    dxgi::primary_display()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn current_display() -> Option<DisplayImage> {
     None
 }

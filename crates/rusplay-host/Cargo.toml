@@ -7,17 +7,21 @@ publish.workspace = true
 
 [features]
 flac = ["rusplay-audio/flac"]
+mediafoundation = ["rusplay-encode/mediafoundation"]
 nvenc = ["rusplay-encode/nvenc"]
 input = [
     "rusplay-clipboard/portal",
     "rusplay-clipboard/wayland",
+    "rusplay-clipboard/win32",
     "rusplay-input/gamepad",
-    "rusplay-input/libei"
+    "rusplay-input/libei",
+    "rusplay-input/win32"
 ]
 pipewire = ["rusplay-audio/pipewire", "rusplay-capture/pipewire"]
 software-encoders = ["svt-av1", "x264", "x265"]
 svt-av1 = ["rusplay-encode/svt-av1"]
 vaapi = ["rusplay-encode/vaapi"]
+wasapi = ["rusplay-audio/cpal", "rusplay-audio/wasapi"]
 x264 = ["rusplay-encode/x264"]
 x265 = ["rusplay-encode/x265"]
 

@@ -22,7 +22,8 @@ paths:
   it from the repository root; xtask itself always runs its children from the root it was
   compiled in.
 - **xtask has the dependencies of a small tool only**: `lexopt` for arguments, `thiserror` for
-  `XtaskError`, `tempfile` for the skip log and the font scratch directory. Child processes go
+  `XtaskError`, `tempfile` for the skip log and the font scratch directory, `zip` for the Windows
+  release archive. Child processes go
   through `process::run` (inherits stdio) or `process::capture` (returns the output), both of
   which turn a failed start or a non-zero exit into `Spawn` or `CommandFailed`.
 - **Exit codes**: 1 means `cargo xtask comments` found comments (`CommentsFound`); every other
@@ -43,13 +44,23 @@ paths:
   `RUSPLAY_REQUIRE_HW=1`.
 - **Platform sets (`xtask/src/platform.rs`)**: `cargo xtask lint` and the default
   `cargo xtask test` take their workspace arguments from `Platform::current()`. On Linux that is
-  `--workspace --all-features`. On Windows and macOS it is `--workspace`, an `--exclude` for each
-  of `LINUX_ONLY_PACKAGES` (`rusplay-capture`, `rusplay-encode`, `rusplay-host`,
-  `rusplay-hostd`, `rusplay-va`) and `--features` with `PORTABLE_FEATURES`. `--all-features`
+  `--workspace --all-features`. On Windows it is `--workspace`, `--exclude rusplay-va`
+  (`LINUX_ONLY_PACKAGES`) and `--features` with `PORTABLE_FEATURES`, `WINDOWS_CLIENT_FEATURES`
+  (the Media Foundation decoder, left off macOS because there its `cros-codecs` dependency would
+  be enabled and unused) and `WINDOWS_HOST_FEATURES` (NVENC, Media Foundation, WASAPI, input and
+  FLAC for the host crates); on macOS it also excludes
+  `HOST_PACKAGES` (`rusplay-capture`, `rusplay-encode`, `rusplay-host`, `rusplay-hostd`) and
+  takes `PORTABLE_FEATURES` only. `--all-features`
   would turn on `ffmpeg` (libavcodec headers), `nvdec`, `vaapi` and `fuzzing`, which do not build
-  there. Unit tests keep the list free of Linux-only crates and backends. A crate that becomes
-  portable leaves `LINUX_ONLY_PACKAGES`, and a portable feature joins `PORTABLE_FEATURES`, in the
-  same commit (`platforms.md`).
+  there. Unit tests keep the lists free of excluded crates and Linux-only backends. A crate that
+  becomes portable leaves its exclusion list, and a portable feature joins its feature list, in
+  the same commit (`platforms.md`).
+- **`cargo xtask package-windows`** (`xtask/src/package.rs`) builds `rusplay.exe` and
+  `rusplay-hostd.exe` for `x86_64-pc-windows-msvc` in release with `WINDOWS_FEATURES` (through
+  `cargo xwin` off Windows) and zips them with `LICENSE` and the font licences into
+  `target/package/rusplay-<version>-windows-x86_64.zip` with the `zip` crate (deflate through
+  zlib-rs, pure Rust). Signing is manual, the
+  `release-windows` skill.
 - **CI is `.github/workflows/ci.yml`**: two Linux jobs in parallel on `archlinux:base-devel`
   containers, plus a `client` matrix job on `windows-latest` and `macos-latest`, because the build generates bindings against the system's libva, SVT-AV1, x264,
   x265 and FFmpeg headers and Arch carries the versions the code is written against (the same

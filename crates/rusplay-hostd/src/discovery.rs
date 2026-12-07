@@ -30,6 +30,7 @@ mod tests {
     use super::*;
 
     const XDG_FILE: &str = "/xdg/rusplay/host.toml";
+    #[cfg(unix)]
     const HOME_FILE: &str = "/home/user/.config/rusplay/host.toml";
 
     fn environment(xdg: Option<&str>, home: Option<&str>) -> ConfigEnvironment {
@@ -58,6 +59,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn xdg_config_home_wins_over_home() {
         let source = resolve(
@@ -69,6 +71,7 @@ mod tests {
         assert_eq!(source, ConfigSource::Discovered(PathBuf::from(XDG_FILE)));
     }
 
+    #[cfg(unix)]
     #[test]
     fn home_is_the_fallback_when_xdg_has_no_file() {
         let source = resolve(
@@ -80,6 +83,7 @@ mod tests {
         assert_eq!(source, ConfigSource::Discovered(PathBuf::from(HOME_FILE)));
     }
 
+    #[cfg(unix)]
     #[test]
     fn home_alone_is_searched_when_xdg_is_unset() {
         let source = resolve(
@@ -107,5 +111,21 @@ mod tests {
         let source = resolve(None, &ConfigEnvironment::default(), |_| true);
 
         assert_eq!(source, ConfigSource::Defaults);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn app_data_is_searched_after_xdg_on_windows() {
+        let app_data = PathBuf::from(r"C:\Users\user\AppData\Roaming");
+        let file = app_data.join("rusplay").join("host.toml");
+        let environment = ConfigEnvironment {
+            xdg_config_home: None,
+            home: Some(PathBuf::from(r"C:\Users\user")),
+            app_data: Some(app_data),
+        };
+
+        let source = resolve(None, &environment, |path| path == file);
+
+        assert_eq!(source, ConfigSource::Discovered(file));
     }
 }

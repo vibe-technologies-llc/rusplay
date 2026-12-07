@@ -2,16 +2,13 @@ mod backend;
 mod capabilities;
 pub mod device;
 mod error;
-#[cfg(any(
-    feature = "x264",
-    feature = "x265",
-    feature = "svt-av1",
-    all(feature = "vaapi", target_os = "linux"),
-    feature = "nvenc"
-))]
 #[cfg(all(
     test,
-    any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc")
+    any(
+        all(feature = "vaapi", target_os = "linux"),
+        feature = "nvenc",
+        all(feature = "mediafoundation", windows)
+    )
 ))]
 mod hardware;
 #[cfg(any(
@@ -25,11 +22,21 @@ mod hdr;
 pub mod input;
 #[cfg(all(test, feature = "x264", all(feature = "vaapi", target_os = "linux")))]
 mod loss;
+#[cfg(all(feature = "mediafoundation", windows))]
+mod mediafoundation;
 #[cfg(feature = "nvenc")]
 mod nvenc;
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvenc",
+    all(feature = "mediafoundation", windows)
+))]
 mod obu;
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvenc",
+    all(feature = "mediafoundation", windows)
+))]
 mod pool;
 mod rate;
 #[cfg(any(
@@ -58,11 +65,13 @@ mod x26x;
 use rusplay_config::VideoConfig;
 use rusplay_core::{ChromaSiting, EncodedFrame, Frame, SamplePicture, Timestamp};
 
+#[cfg(all(feature = "mediafoundation", windows))]
+pub use crate::error::{MftMessage, MftStream};
 pub use crate::{
     backend::Backend,
     capabilities::{Capabilities, capabilities},
     error::{ApiVersion, EncodeError, NvencCall, NvencStatus},
-    resolve::resolve,
+    resolve::{PreferredGpu, resolve},
 };
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -127,6 +136,7 @@ pub fn open_sited(
         not(any(
             all(feature = "vaapi", target_os = "linux"),
             feature = "nvenc",
+            all(feature = "mediafoundation", windows),
             feature = "x264",
             feature = "x265",
             feature = "svt-av1"
@@ -137,7 +147,7 @@ pub fn open_sited(
 ) -> Result<Box<dyn VideoEncoder>, EncodeError> {
     if matches!(config.encoder, rusplay_config::VideoEncoderConfig::Auto(_)) {
         let resolved = rusplay_config::VideoConfig {
-            encoder: resolve(&config.encoder, None),
+            encoder: resolve(&config.encoder, PreferredGpu::default()),
             ..config.clone()
         };
         let backend = Backend::of(&resolved.encoder).ok_or(EncodeError::NoEncoderAvailable)?;
@@ -172,9 +182,14 @@ pub fn open_sited(
         rusplay_config::VideoEncoderConfig::Nvenc(nvenc) => {
             Ok(Box::new(nvenc::NvencEncoder::new(config, nvenc, siting)?))
         }
+        #[cfg(all(feature = "mediafoundation", windows))]
+        rusplay_config::VideoEncoderConfig::MediaFoundation(media) => Ok(Box::new(
+            mediafoundation::MediaFoundationEncoder::new(config, media, siting)?,
+        )),
         #[cfg(not(all(
             all(feature = "vaapi", target_os = "linux"),
             feature = "nvenc",
+            all(feature = "mediafoundation", windows),
             feature = "x264",
             feature = "x265",
             feature = "svt-av1"

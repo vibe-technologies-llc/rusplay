@@ -1,15 +1,15 @@
 #[cfg(target_os = "linux")]
 use ash::vk;
-#[cfg(target_os = "linux")]
-use rusplay_core::PixelFormat;
-use rusplay_core::{Resolution, TransferFunction};
+use rusplay_core::{PixelFormat, Resolution, TransferFunction};
 #[cfg(target_os = "linux")]
 use rustix::io::Errno;
 use thiserror::Error;
+#[cfg(windows)]
+use windows::core::Error as WindowsError;
 
-use crate::TexelPacking;
 #[cfg(target_os = "linux")]
-use crate::{MemoryHandle, PlaneLayout, dmabuf::fourcc_name};
+use crate::{MemoryHandle, dmabuf::fourcc_name};
+use crate::{PlaneLayout, TexelPacking};
 
 #[derive(Clone, Debug, PartialEq, Error)]
 pub enum ScaleError {
@@ -174,6 +174,17 @@ pub enum ScaleError {
         format: PixelFormat,
         layout: PlaneLayout,
     },
+    #[error("{found:?} planes do not hold {format:?} frames in a {layout:?} layout")]
+    NormalizedPlanesMismatch {
+        found: PixelFormat,
+        format: PixelFormat,
+        layout: PlaneLayout,
+    },
+    #[error("{found} planes are smaller than the {needed} frame")]
+    PlanesTooSmall {
+        found: Resolution,
+        needed: Resolution,
+    },
     #[cfg(target_os = "linux")]
     #[error("a {found} dma-buf is smaller than the {needed} frame")]
     DmaBufTooSmall {
@@ -201,4 +212,31 @@ pub enum ScaleError {
     #[cfg(target_os = "linux")]
     #[error("vkGetMemoryFdKHR failed to export a frame")]
     MemoryExportFd(#[source] vk::Result),
+    #[cfg(windows)]
+    #[error("shared texture import needs the dx12 backend")]
+    SharedMemoryNeedsDx12,
+    #[cfg(windows)]
+    #[error("ID3D12Device::OpenSharedHandle failed for a shared texture")]
+    SharedTextureOpen(#[source] WindowsError),
+    #[cfg(windows)]
+    #[error("opening a shared texture returned no resource")]
+    SharedTextureMissing,
+    #[cfg(windows)]
+    #[error("shared texture dxgi format {0} cannot be imported")]
+    SharedTextureFormatUnsupported(i32),
+    #[cfg(windows)]
+    #[error("a {width}x{height} shared texture exceeds what the device can import")]
+    SharedTextureExtentUnsupported { width: u64, height: u32 },
+    #[cfg(windows)]
+    #[error("memory export needs the dx12 backend")]
+    MemoryExportNeedsDx12,
+    #[cfg(windows)]
+    #[error("ID3D12Device::CreateCommittedResource failed for an exportable frame")]
+    MemoryExportCreate(#[source] WindowsError),
+    #[cfg(windows)]
+    #[error("creating an exportable frame returned no resource")]
+    MemoryExportMissing,
+    #[cfg(windows)]
+    #[error("ID3D12Device::CreateSharedHandle failed for an exportable frame")]
+    MemoryExportSharedHandle(#[source] WindowsError),
 }

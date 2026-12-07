@@ -1,4 +1,6 @@
-use rusplay_config::{NvdecDecoderConfig, VaapiDecoderConfig, VideoDecoderConfig};
+use rusplay_config::{
+    MediaFoundationDecoderConfig, NvdecDecoderConfig, VaapiDecoderConfig, VideoDecoderConfig,
+};
 use rusplay_core::{Codec, CodecFormat, FormatSet};
 
 use crate::{Backend, DecodeError};
@@ -30,13 +32,16 @@ impl Capabilities {
 pub fn capabilities(config: &VideoDecoderConfig) -> Result<Capabilities, DecodeError> {
     let formats = match config {
         VideoDecoderConfig::Auto(_) => {
-            return match crate::resolve(config, None) {
+            return match crate::resolve(config, &crate::PresentingGpu::default()) {
                 VideoDecoderConfig::Auto(_) => Err(DecodeError::NoDecoderAvailable),
                 resolved => capabilities(&resolved),
             };
         }
         VideoDecoderConfig::Vaapi(vaapi) => vaapi_formats(vaapi)?,
         VideoDecoderConfig::Nvdec(nvdec) => nvdec_formats(nvdec)?,
+        VideoDecoderConfig::MediaFoundation(media_foundation) => {
+            media_foundation_formats(media_foundation)?
+        }
         VideoDecoderConfig::Software(_) if cfg!(any(feature = "software", feature = "ffmpeg")) => {
             software_formats()
         }
@@ -73,6 +78,22 @@ fn nvdec_formats(config: &NvdecDecoderConfig) -> Result<FormatSet, DecodeError> 
 fn nvdec_formats(_config: &NvdecDecoderConfig) -> Result<FormatSet, DecodeError> {
     Err(DecodeError::BackendNotCompiled {
         backend: Backend::Nvdec,
+    })
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+fn media_foundation_formats(
+    config: &MediaFoundationDecoderConfig,
+) -> Result<FormatSet, DecodeError> {
+    crate::media_foundation::capabilities(config)
+}
+
+#[cfg(not(all(feature = "mediafoundation", windows)))]
+fn media_foundation_formats(
+    _config: &MediaFoundationDecoderConfig,
+) -> Result<FormatSet, DecodeError> {
+    Err(DecodeError::BackendNotCompiled {
+        backend: Backend::MediaFoundation,
     })
 }
 

@@ -13,10 +13,8 @@ use rustix::{
 use crate::{
     GamepadEvent, InputError, MAX_RUMBLE_EFFECTS, PadFeedback, RumbleCommand, RumbleEffect,
     RumbleTracker,
-    gamepad::{
-        pool::{GamepadDevice, GamepadFactory},
-        xbox360::{HAT_MAX, KEYS, Report, STICK_MAX, STICK_MIN, TRIGGER_MAX, Xbox360Mapper},
-    },
+    gamepad::xbox360::{HAT_MAX, KEYS, Report, STICK_MAX, STICK_MIN, TRIGGER_MAX, Xbox360Mapper},
+    pool::{GamepadDevice, GamepadFactory},
 };
 
 const NAME: &str = "Microsoft X-Box 360 pad";
@@ -239,7 +237,7 @@ mod tests {
     use evdev::{Device, FFReplay, FFTrigger, KeyCode};
 
     use super::*;
-    use crate::{GamepadAxis, GamepadButton, InputEvent, InputSink, gamepad::pool::GamepadPool};
+    use crate::{GamepadAxis, GamepadButton, InputEvent, InputSink, pool::GamepadPool};
 
     fn open_when_permitted(node: &Path) -> Device {
         let deadline = Instant::now() + Duration::from_secs(5);

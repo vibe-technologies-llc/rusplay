@@ -7,11 +7,9 @@ use rustix::{
 
 use crate::{
     GamepadEvent, InputError, PadFeedback,
-    gamepad::{
-        dualsense::{PadReportState, VENDOR_SONY},
-        model::PadModel,
-        pool::GamepadDevice,
-    },
+    gamepad::{dualsense::VENDOR_SONY, model::PadModel},
+    pad_report::PadReportState,
+    pool::GamepadDevice,
 };
 
 const DEVICE_PATH: &str = "/dev/uhid";

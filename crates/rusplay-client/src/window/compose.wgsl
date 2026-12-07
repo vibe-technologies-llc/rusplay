@@ -114,7 +114,7 @@ fn encode(light: vec3<f32>) -> vec3<f32> {
             return hlg_encode(max(signal * params.levels.x, vec3<f32>(0.0)));
         }
         case TRANSFER_EXTENDED_LINEAR: {
-            return signal;
+            return signal * params.levels.x;
         }
         default: {
             return unit;

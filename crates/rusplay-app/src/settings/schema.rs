@@ -165,8 +165,16 @@ const OUTPUT_FORMATS: &[&str] = &["auto", "rgba8", "rgb10a2", "rgba16-float"];
 const DITHER_MODES: &[&str] = &["blue-noise", "ordered", "off"];
 const COLOR_METHODS: &[&str] = &["analytic", "lut"];
 const LUT_SIZES: Kind = Kind::Integer { min: 17, max: 129 };
-const BACKENDS: &[&str] = &["auto", "vaapi", "nvenc", "x264", "x265", "svt-av1"];
-const DECODER_BACKENDS: &[&str] = &["auto", "vaapi", "nvdec", "software"];
+const BACKENDS: &[&str] = &[
+    "auto",
+    "vaapi",
+    "nvenc",
+    "media-foundation",
+    "x264",
+    "x265",
+    "svt-av1",
+];
+const DECODER_BACKENDS: &[&str] = &["auto", "vaapi", "nvdec", "media-foundation", "software"];
 const RATE_CONTROL_MODES: &[&str] = &["cbr", "vbr", "constant-quality"];
 const NVENC_PRESETS: &[&str] = &["p1", "p2", "p3", "p4", "p5", "p6", "p7"];
 const NVENC_TUNINGS: &[&str] = &["ultra-low-latency", "low-latency", "high-quality"];
@@ -251,6 +259,10 @@ const NVDEC_DECODER: &[Condition] = &[Condition {
     path: DECODER_BACKEND_PATH,
     any_of: &["nvdec"],
 }];
+const MEDIA_FOUNDATION_DECODER: &[Condition] = &[Condition {
+    path: DECODER_BACKEND_PATH,
+    any_of: &["media-foundation"],
+}];
 const SOFTWARE_DECODER: &[Condition] = &[Condition {
     path: DECODER_BACKEND_PATH,
     any_of: &["software"],
@@ -262,6 +274,10 @@ const VAAPI: &[Condition] = &[Condition {
 const NVENC: &[Condition] = &[Condition {
     path: BACKEND_PATH,
     any_of: &["nvenc"],
+}];
+const MEDIA_FOUNDATION: &[Condition] = &[Condition {
+    path: BACKEND_PATH,
+    any_of: &["media-foundation"],
 }];
 const X264: &[Condition] = &[Condition {
     path: BACKEND_PATH,
@@ -285,12 +301,12 @@ const SOFTWARE_THREADED: &[Condition] = &[Condition {
 }];
 const HARDWARE_RATE_CONTROL: &[Condition] = &[Condition {
     path: BACKEND_PATH,
-    any_of: &["auto", "vaapi", "nvenc"],
+    any_of: &["auto", "vaapi", "nvenc", "media-foundation"],
 }];
 const VARIABLE_BITRATE: &[Condition] = &[
     Condition {
         path: BACKEND_PATH,
-        any_of: &["auto", "vaapi", "nvenc"],
+        any_of: &["auto", "vaapi", "nvenc", "media-foundation"],
     },
     Condition {
         path: MODE_PATH,
@@ -300,7 +316,7 @@ const VARIABLE_BITRATE: &[Condition] = &[
 const CONSTANT_QUALITY: &[Condition] = &[
     Condition {
         path: BACKEND_PATH,
-        any_of: &["auto", "vaapi", "nvenc"],
+        any_of: &["auto", "vaapi", "nvenc", "media-foundation"],
     },
     Condition {
         path: MODE_PATH,
@@ -664,6 +680,15 @@ pub static FIELDS: &[Field] = &[
         Audience::Host,
         Section::Video,
         "Encoder",
+        "video.encoder.adapter",
+        "Adapter",
+        Kind::Text,
+    )
+    .when(MEDIA_FOUNDATION),
+    field(
+        Audience::Host,
+        Section::Video,
+        "Encoder",
         MODE_PATH,
         "Rate control",
         Kind::Choice(RATE_CONTROL_MODES),
@@ -821,6 +846,15 @@ pub static FIELDS: &[Field] = &[
         U32,
     )
     .when(NVDEC_DECODER),
+    field(
+        Audience::Client,
+        Section::Video,
+        "Decoder",
+        "video.decoder.adapter",
+        "Adapter",
+        Kind::Text,
+    )
+    .when(MEDIA_FOUNDATION_DECODER),
     field(
         Audience::Client,
         Section::Video,
@@ -1084,6 +1118,16 @@ pub static FIELDS: &[Field] = &[
         U8,
     )
     .unit("%"),
+    field(
+        Audience::Host,
+        Section::Audio,
+        "Microphone",
+        "audio.microphone.output_device",
+        "Microphone output device",
+        Kind::Text,
+    )
+    .optional()
+    .note("Part of the name of the playback device the client's voice plays into on Windows and macOS, such as a virtual cable. Empty picks a known virtual cable. Linux publishes its own source."),
     field(
         Audience::Shared,
         Section::Network,

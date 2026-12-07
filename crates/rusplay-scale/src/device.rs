@@ -3,10 +3,16 @@ pub const IMPORT_CACHE_ENTRIES: usize = 16;
 #[cfg(target_os = "linux")]
 pub const DMABUF_FEATURES: wgpu::Features = wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
 
+const NORMALIZED_PLANE_FEATURES: wgpu::Features = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+
 #[cfg(target_os = "linux")]
-const IMPORT_FEATURES: wgpu::Features = DMABUF_FEATURES;
-#[cfg(not(target_os = "linux"))]
-const IMPORT_FEATURES: wgpu::Features = wgpu::Features::empty();
+const IMPORT_FEATURES: wgpu::Features = DMABUF_FEATURES.union(NORMALIZED_PLANE_FEATURES);
+#[cfg(windows)]
+const IMPORT_FEATURES: wgpu::Features = NORMALIZED_PLANE_FEATURES
+    .union(wgpu::Features::TEXTURE_FORMAT_NV12)
+    .union(wgpu::Features::TEXTURE_FORMAT_P010);
+#[cfg(not(any(target_os = "linux", windows)))]
+const IMPORT_FEATURES: wgpu::Features = NORMALIZED_PLANE_FEATURES;
 
 pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     wgpu::DeviceDescriptor {

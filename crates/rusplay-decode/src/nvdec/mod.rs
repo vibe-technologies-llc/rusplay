@@ -1,4 +1,3 @@
-pub(crate) mod color;
 mod driver;
 mod ffi;
 mod format;
@@ -20,8 +19,8 @@ use rusplay_cuda::{CudaCall, check as cuda_check};
 
 use crate::{
     Backend, CuvidCall, DecodeError, DecodedBuffer, DecodedFrame, VideoDecoder,
+    color::ColorReader,
     nvdec::{
-        color::ColorReader,
         driver::{Context, Driver, check},
         ffi::{
             CuDevicePtr, CuVideoDecoder, CuVideoParser, DecodeCaps, DecodeCreateInfo, Memcpy2D,

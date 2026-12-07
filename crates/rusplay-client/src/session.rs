@@ -221,7 +221,10 @@ impl ClientSession {
         };
         let mut config = self.config.clone();
 
-        config.video.decoder = rusplay_decode::resolve(&config.video.decoder, None);
+        config.video.decoder = rusplay_decode::resolve(
+            &config.video.decoder,
+            &rusplay_decode::PresentingGpu::default(),
+        );
 
         let decodable = rusplay_decode::capabilities(&config.video.decoder)?.formats();
         let transport = Transport::bind(

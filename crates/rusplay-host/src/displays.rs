@@ -74,6 +74,7 @@ impl DisplaySet {
         Ok(changed)
     }
 
+    #[cfg_attr(not(feature = "input"), allow(dead_code))]
     pub(crate) fn follow(&self, listener: impl Fn(DisplaySelection) + Send + Sync + 'static) {
         let mut listeners = self.listeners.lock();
 

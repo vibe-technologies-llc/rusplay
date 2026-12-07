@@ -1,12 +1,21 @@
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 mod annexb;
 #[cfg(any(
     feature = "software",
     all(feature = "vaapi", target_os = "linux"),
-    feature = "nvdec"
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
 ))]
 mod av1;
 mod capabilities;
+#[cfg(any(feature = "nvdec", all(feature = "mediafoundation", windows)))]
+mod color;
+#[cfg(any(all(feature = "mediafoundation", windows), test))]
+mod dxva;
 mod error;
 #[cfg(feature = "ffmpeg")]
 mod ffmpeg;
@@ -15,7 +24,8 @@ mod ffmpeg;
     any(
         feature = "software",
         all(feature = "vaapi", target_os = "linux"),
-        feature = "nvdec"
+        feature = "nvdec",
+        all(feature = "mediafoundation", windows)
     )
 ))]
 #[path = "../tests/common/mod.rs"]
@@ -24,21 +34,36 @@ mod frame;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 mod hevc;
+#[cfg(all(feature = "mediafoundation", windows))]
+mod media_foundation;
 #[cfg(any(
     feature = "software",
     all(feature = "vaapi", target_os = "linux"),
     feature = "nvdec",
+    all(feature = "mediafoundation", windows),
     feature = "ffmpeg"
 ))]
 mod metadata;
 #[cfg(feature = "nvdec")]
 mod nvdec;
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 mod obu;
 mod resolve;
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 mod signal;
 #[cfg(feature = "software")]
 mod software;
@@ -48,7 +73,8 @@ mod vaapi;
 use std::fmt;
 
 use rusplay_config::{
-    NvdecDecoderConfig, SoftwareDecoderConfig, VaapiDecoderConfig, VideoDecoderConfig,
+    MediaFoundationDecoderConfig, NvdecDecoderConfig, SoftwareDecoderConfig, VaapiDecoderConfig,
+    VideoDecoderConfig,
 };
 use rusplay_core::{Codec, EncodedFrame};
 
@@ -58,6 +84,8 @@ pub use crate::error::CuvidCall;
 pub use crate::error::FfmpegCall;
 #[cfg(feature = "ffmpeg")]
 pub use crate::ffmpeg::FfmpegDecoder;
+#[cfg(windows)]
+pub use crate::frame::SharedTextureFrame;
 #[cfg(target_os = "linux")]
 pub use crate::frame::{DmaBufFrame, DmaBufImage, DmaBufObject, DmaBufPlane};
 #[cfg(feature = "nvdec")]
@@ -70,13 +98,19 @@ pub use crate::{
     capabilities::{Capabilities, capabilities},
     error::{Av1SyntaxError, BitstreamUnit, DecodeError},
     frame::{CpuFrame, CpuPlane, DecodedBuffer, DecodedFrame, DrmFourcc},
-    resolve::resolve,
+    resolve::{PresentingGpu, resolve},
+};
+#[cfg(all(feature = "mediafoundation", windows))]
+pub use crate::{
+    error::MediaFoundationCall,
+    media_foundation::{MediaFoundationDecoder, adapter_luid},
 };
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Backend {
     Vaapi,
     Nvdec,
+    MediaFoundation,
     Software,
 }
 
@@ -86,6 +120,7 @@ impl Backend {
             VideoDecoderConfig::Auto(_) => None,
             VideoDecoderConfig::Vaapi(_) => Some(Self::Vaapi),
             VideoDecoderConfig::Nvdec(_) => Some(Self::Nvdec),
+            VideoDecoderConfig::MediaFoundation(_) => Some(Self::MediaFoundation),
             VideoDecoderConfig::Software(_) => Some(Self::Software),
         }
     }
@@ -96,6 +131,7 @@ impl fmt::Display for Backend {
         f.write_str(match self {
             Self::Vaapi => "vaapi",
             Self::Nvdec => "nvdec",
+            Self::MediaFoundation => "media-foundation",
             Self::Software => "software",
         })
     }
@@ -114,12 +150,15 @@ pub fn open(
     config: &VideoDecoderConfig,
 ) -> Result<Box<dyn VideoDecoder>, DecodeError> {
     match config {
-        VideoDecoderConfig::Auto(_) => match resolve(config, None) {
+        VideoDecoderConfig::Auto(_) => match resolve(config, &PresentingGpu::default()) {
             VideoDecoderConfig::Auto(_) => Err(DecodeError::NoDecoderAvailable),
             resolved => open(codec, &resolved),
         },
         VideoDecoderConfig::Vaapi(vaapi) => open_vaapi(codec, vaapi),
         VideoDecoderConfig::Nvdec(nvdec) => open_nvdec(codec, nvdec),
+        VideoDecoderConfig::MediaFoundation(media_foundation) => {
+            open_media_foundation(codec, media_foundation)
+        }
         VideoDecoderConfig::Software(software) => open_software(codec, software),
     }
 }
@@ -157,6 +196,24 @@ fn open_nvdec(
 ) -> Result<Box<dyn VideoDecoder>, DecodeError> {
     Err(DecodeError::BackendNotCompiled {
         backend: Backend::Nvdec,
+    })
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+fn open_media_foundation(
+    codec: Codec,
+    config: &MediaFoundationDecoderConfig,
+) -> Result<Box<dyn VideoDecoder>, DecodeError> {
+    Ok(Box::new(MediaFoundationDecoder::new(codec, config)?))
+}
+
+#[cfg(not(all(feature = "mediafoundation", windows)))]
+fn open_media_foundation(
+    _codec: Codec,
+    _config: &MediaFoundationDecoderConfig,
+) -> Result<Box<dyn VideoDecoder>, DecodeError> {
+    Err(DecodeError::BackendNotCompiled {
+        backend: Backend::MediaFoundation,
     })
 }
 
@@ -314,6 +371,28 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn media_foundation_off_windows_is_not_compiled() {
+        if cfg!(all(feature = "mediafoundation", windows)) {
+            return;
+        }
+
+        let config = VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig::default());
+
+        assert!(matches!(
+            open(Codec::H264, &config),
+            Err(DecodeError::BackendNotCompiled {
+                backend: Backend::MediaFoundation
+            })
+        ));
+        assert!(matches!(
+            capabilities(&config),
+            Err(DecodeError::BackendNotCompiled {
+                backend: Backend::MediaFoundation
+            })
+        ));
     }
 
     #[test]

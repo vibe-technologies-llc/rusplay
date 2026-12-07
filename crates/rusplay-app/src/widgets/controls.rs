@@ -391,7 +391,7 @@ pub fn keycap(label: impl Into<SharedString>) -> Div {
         .child(label.into())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn value_row(
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,

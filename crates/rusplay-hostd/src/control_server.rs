@@ -3,10 +3,6 @@ use std::{
     fs,
     io::{self, Read, Write},
     net::{Shutdown, SocketAddr},
-    os::unix::{
-        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -21,11 +17,10 @@ use rusplay_host::{HostError, PeerStore, Pin};
 
 use crate::{
     control::{self, ControlError, Refusal, Request},
+    endpoint::{Listener, Stream},
     peers::{self, PeersError},
 };
 
-const DIRECTORY_MODE: u32 = 0o700;
-const SOCKET_MODE: u32 = 0o600;
 const ACCEPT_POLL: Duration = Duration::from_millis(50);
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(1);
@@ -149,46 +144,7 @@ pub struct ControlServer {
 
 impl ControlServer {
     pub fn start(path: &Path, context: ControlContext) -> Result<Self, ControlError> {
-        if let Some(parent) = path.parent() {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(DIRECTORY_MODE)
-                .create(parent)
-                .map_err(|source| ControlError::CreateDirectory {
-                    path: parent.to_owned(),
-                    source,
-                })?;
-        }
-        if let Some(parent) = path.parent() {
-            let metadata =
-                fs::symlink_metadata(parent).map_err(|source| ControlError::CreateDirectory {
-                    path: parent.to_owned(),
-                    source,
-                })?;
-            if !metadata.is_dir()
-                || metadata.uid() != rustix::process::geteuid().as_raw()
-                || metadata.mode() & 0o077 != 0
-            {
-                return Err(ControlError::CreateDirectory {
-                    path: parent.to_owned(),
-                    source: io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        "control directory must be owned by this user with mode 0700",
-                    ),
-                });
-            }
-        }
-        control::remove_stale(path)?;
-
-        let bind_error = |source| ControlError::Bind {
-            path: path.to_owned(),
-            source,
-        };
-        let listener = UnixListener::bind(path).map_err(bind_error)?;
-
-        fs::set_permissions(path, fs::Permissions::from_mode(SOCKET_MODE))
-            .and_then(|()| listener.set_nonblocking(true))
-            .map_err(bind_error)?;
+        let listener = Listener::bind(path)?;
 
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -221,11 +177,11 @@ impl Drop for ControlServer {
     }
 }
 
-fn accept_loop(listener: &UnixListener, context: &ControlContext, stop: &AtomicBool) {
+fn accept_loop(listener: &Listener, context: &ControlContext, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
-            Ok((stream, _)) => {
-                if let Err(error) = answer(&stream, context) {
+            Ok(stream) => {
+                if let Err(error) = answer(listener, &stream, context) {
                     eprintln!("rusplay-hostd: control: {error}");
                 }
             }
@@ -238,18 +194,11 @@ fn accept_loop(listener: &UnixListener, context: &ControlContext, stop: &AtomicB
     }
 }
 
-fn answer(stream: &UnixStream, context: &ControlContext) -> io::Result<()> {
-    let credentials = rustix::net::sockopt::socket_peercred(stream)?;
-
-    if credentials.uid != rustix::process::geteuid() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "control peer uid differs from the daemon",
-        ));
-    }
+fn answer(listener: &Listener, stream: &Stream, context: &ControlContext) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(CONNECTION_TIMEOUT))?;
     stream.set_write_timeout(Some(CONNECTION_TIMEOUT))?;
+    listener.authorize(stream)?;
 
     let reply = match control::read_request(stream)? {
         Ok(request) => context.handle(&request),
@@ -265,7 +214,7 @@ fn answer(stream: &UnixStream, context: &ControlContext) -> io::Result<()> {
     Ok(())
 }
 
-fn drain(stream: &UnixStream) {
+fn drain(stream: &Stream) {
     if stream.set_read_timeout(Some(DRAIN_TIMEOUT)).is_err() {
         return;
     }
@@ -357,16 +306,16 @@ mod tests {
         })
     }
 
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
-
+    #[cfg(unix)]
     #[test]
     fn the_socket_and_its_directory_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         let fixture = Fixture::new(&[]);
 
-        assert_eq!(mode(&fixture.socket), SOCKET_MODE);
-        assert_eq!(mode(fixture.socket.parent().unwrap()), DIRECTORY_MODE);
+        assert_eq!(mode(&fixture.socket), 0o600);
+        assert_eq!(mode(fixture.socket.parent().unwrap()), 0o700);
     }
 
     #[test]
@@ -468,7 +417,7 @@ mod tests {
     fn an_oversized_or_unknown_request_is_refused_and_the_server_keeps_answering() {
         let fixture = Fixture::new(&[]);
 
-        let mut stream = UnixStream::connect(&fixture.socket).unwrap();
+        let mut stream = crate::endpoint::connect(&fixture.socket).unwrap();
 
         stream
             .write_all(&vec![b'a'; control::MAX_REQUEST_BYTES * 4])
@@ -521,7 +470,8 @@ mod tests {
             Err(ControlError::NotRunning { .. })
         ));
 
-        drop(UnixListener::bind(&socket).unwrap());
+        #[cfg(unix)]
+        drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
 
         let replacement = ControlServer::start(&socket, context).unwrap();
 

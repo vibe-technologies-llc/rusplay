@@ -1,4 +1,7 @@
-use rusplay_input::{KEY_NUM_LOCK, capture::StreamRegion};
+use rusplay_input::{
+    capture::StreamRegion,
+    scancode::{self, KEY_PAUSE, Scancode},
+};
 
 pub(crate) const KEY_BREAK: u16 = 0x01;
 pub(crate) const KEY_E0: u16 = 0x02;
@@ -22,10 +25,6 @@ const VK_F4: u32 = 0x73;
 
 const PAUSE_PREFIX: u16 = 0x1d;
 const PAUSE_TAIL: u16 = 0x45;
-const LAST_IDENTITY_SCAN: u16 = 0x53;
-
-const KEY_PAUSE: u32 = 119;
-const KEY_SYSRQ: u32 = 99;
 
 const WHEEL_DELTA: f64 = 120.0;
 const DEFAULT_DPI: f64 = 96.0;
@@ -78,85 +77,10 @@ impl KeyDecoder {
 }
 
 pub(crate) fn evdev_code(make_code: u16, extended: bool) -> Option<u32> {
-    if extended {
-        extended_code(make_code)
-    } else {
-        plain_code(make_code)
-    }
-}
-
-fn plain_code(make_code: u16) -> Option<u32> {
-    let keycode = match make_code {
-        0x01..=LAST_IDENTITY_SCAN => u32::from(make_code),
-        0x54 => KEY_SYSRQ,
-        0x56 => 86,
-        0x57 => 87,
-        0x58 => 88,
-        0x59 => 117,
-        0x5c => 95,
-        0x64..=0x6e => 183 + u32::from(make_code - 0x64),
-        0x70 => 93,
-        0x71 | 0xf1 => 123,
-        0x72 | 0xf2 => 122,
-        0x73 => 89,
-        0x76 => 194,
-        0x79 => 92,
-        0x7b => 94,
-        0x7d => 124,
-        0x7e => 121,
-        _ => return None,
-    };
-
-    Some(keycode)
-}
-
-fn extended_code(make_code: u16) -> Option<u32> {
-    let keycode = match make_code {
-        0x10 => 165,
-        0x19 => 163,
-        0x1c => 96,
-        0x1d => 97,
-        0x20 => 113,
-        0x21 => 140,
-        0x22 => 164,
-        0x24 => 166,
-        0x2e => 114,
-        0x30 => 115,
-        0x32 => 172,
-        0x35 => 98,
-        0x37 => KEY_SYSRQ,
-        0x38 => 100,
-        0x45 => KEY_NUM_LOCK,
-        0x46 => KEY_PAUSE,
-        0x47 => 102,
-        0x48 => 103,
-        0x49 => 104,
-        0x4b => 105,
-        0x4d => 106,
-        0x4f => 107,
-        0x50 => 108,
-        0x51 => 109,
-        0x52 => 110,
-        0x53 => 111,
-        0x5b => 125,
-        0x5c => 126,
-        0x5d => 127,
-        0x5e => 116,
-        0x5f => 142,
-        0x63 => 143,
-        0x65 => 217,
-        0x66 => 156,
-        0x67 => 173,
-        0x68 => 128,
-        0x69 => 159,
-        0x6a => 158,
-        0x6b => 157,
-        0x6c => 155,
-        0x6d => 226,
-        _ => return None,
-    };
-
-    Some(keycode)
+    scancode::evdev_code(Scancode {
+        code: make_code,
+        extended,
+    })
 }
 
 pub(crate) fn system_shortcut(virtual_key: u32, alt: bool, ctrl: bool) -> bool {
@@ -264,7 +188,7 @@ impl DeviceRect {
 
 #[cfg(test)]
 mod tests {
-    use rusplay_input::KEY_CAPS_LOCK;
+    use rusplay_input::{KEY_CAPS_LOCK, KEY_NUM_LOCK, scancode::KEY_SYSRQ};
 
     use super::*;
 

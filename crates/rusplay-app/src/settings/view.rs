@@ -33,7 +33,7 @@ use crate::{
     },
 };
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 const HOSTING_UNAVAILABLE: &str = "hosting is not available on this platform yet";
 const LABEL_WIDTH: f32 = 200.0;
 const INPUT_WIDTH: f32 = 280.0;
@@ -1222,7 +1222,7 @@ impl SettingsView {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn note_host_launch(&mut self, enabled: bool) {
         let Some(index) = FIELDS
             .iter()
@@ -1602,7 +1602,7 @@ fn empty_results(searching: bool) -> impl IntoElement {
         .child(text)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn probe_encoder(encoder: &VideoEncoderConfig) -> Result<Detected, String> {
     let automatic = matches!(encoder, VideoEncoderConfig::Auto(_));
     let resolved = rusplay_host::resolve_encoder(encoder);
@@ -1616,7 +1616,7 @@ fn probe_encoder(encoder: &VideoEncoderConfig) -> Result<Detected, String> {
         .map_err(|error| error.to_string())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn probe_encoder(encoder: &VideoEncoderConfig) -> Result<Detected, String> {
     let _ = encoder;
 

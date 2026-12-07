@@ -274,7 +274,7 @@ impl HostModel {
                 error_chain(&**error)
             ))),
             HostEvent::InputForwardingDisabled => Some(Notice::Info(
-                "Input forwarding is off because the portal did not grant it. Screen sharing continues"
+                "Input forwarding is off because it was not granted. Screen sharing continues"
                     .to_owned(),
             )),
             HostEvent::SessionFailed(error) => Some(Notice::Failure(format!(
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(
             notice,
             Some(Notice::Info(
-                "Input forwarding is off because the portal did not grant it. Screen sharing continues"
+                "Input forwarding is off because it was not granted. Screen sharing continues"
                     .to_owned()
             ))
         );

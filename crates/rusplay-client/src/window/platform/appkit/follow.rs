@@ -11,7 +11,7 @@ impl Follower {
     }
 }
 
-pub(crate) fn display_image() -> Option<DisplayImage> {
+pub(crate) fn display_image(_surface: &Surface) -> Option<DisplayImage> {
     None
 }
 

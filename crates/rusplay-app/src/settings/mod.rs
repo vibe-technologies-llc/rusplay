@@ -8,6 +8,6 @@ mod schema;
 mod view;
 
 pub use form::FormModel;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub use view::HostSettingsSaved;
 pub use view::{ClientSettingsSaved, SettingsView};

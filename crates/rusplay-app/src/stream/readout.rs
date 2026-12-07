@@ -504,6 +504,7 @@ const fn decoder_label(decoder: &VideoDecoderConfig) -> &'static str {
         VideoDecoderConfig::Vaapi(config) if config.copy_output => "VAAPI · CPU copy",
         VideoDecoderConfig::Vaapi(_) => "VAAPI · GPU surfaces",
         VideoDecoderConfig::Nvdec(_) => "NVDEC · CPU upload",
+        VideoDecoderConfig::MediaFoundation(_) => "Media Foundation · GPU textures",
         VideoDecoderConfig::Software(_) => "Software · CPU upload",
     }
 }

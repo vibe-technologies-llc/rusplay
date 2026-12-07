@@ -1,8 +1,10 @@
+mod adapter;
 mod audio;
 mod capture;
 mod choice;
 mod color;
 mod decoder;
+mod device;
 mod error;
 mod input;
 mod migrate;
@@ -18,6 +20,7 @@ use std::{fs, io, path::Path};
 use serde::{Deserialize, Serialize};
 
 pub use crate::{
+    adapter::MediaFoundationAdapter,
     audio::{AudioConfig, FlacConfig, MicrophoneConfig, OpusConfig, OpusFrameDuration},
     capture::{CaptureConfig, CursorMode, InitialDisplay, SourceKind},
     choice::{
@@ -30,9 +33,10 @@ pub use crate::{
         DitherMode, GamutMappingConfig, OutputColorSpace, OutputFormat, ToneMappingConfig,
     },
     decoder::{
-        AutoDecoderConfig, NvdecDecoderConfig, SoftwareDecoderConfig, VaapiDecoderConfig,
-        VideoDecoderConfig,
+        AutoDecoderConfig, MediaFoundationDecoderConfig, NvdecDecoderConfig, SoftwareDecoderConfig,
+        VaapiDecoderConfig, VideoDecoderConfig,
     },
+    device::{DEVICE_NAME_MAX_BYTES, DeviceName},
     error::ConfigError,
     input::{
         ChordModifiers, ClipboardDirection, GamepadPersonality, HotkeyKey, InputConfig,
@@ -44,10 +48,10 @@ pub use crate::{
     profile::HostProfile,
     scaling::{DebandConfig, DownscaleConfig, ScalingConfig, UpscaleConfig},
     video::{
-        AutoEncoderConfig, EncoderParams, LEGACY_DEFAULT_RENDER_NODE, NvencConfig, NvencPreset,
-        NvencTuning, PresentMode, PresentPacing, RateControl, SoftwarePreset, SvtAv1Config,
-        SvtAv1LogLevel, VaapiConfig, VideoConfig, VideoEncoderConfig, X264Config, X264Tune,
-        X265Config, X265Tune,
+        AutoEncoderConfig, EncoderParams, LEGACY_DEFAULT_RENDER_NODE, MediaFoundationConfig,
+        NvencConfig, NvencPreset, NvencTuning, PresentMode, PresentPacing, RateControl,
+        SoftwarePreset, SvtAv1Config, SvtAv1LogLevel, VaapiConfig, VideoConfig, VideoEncoderConfig,
+        X264Config, X264Tune, X265Config, X265Tune,
     },
 };
 
@@ -630,5 +634,63 @@ mod tests {
 
         assert_eq!(x264.preset, SoftwarePreset::Veryfast);
         assert_eq!(x264.params.get("aq-mode").map(String::as_str), Some("3"));
+    }
+
+    #[test]
+    fn a_media_foundation_encoder_reads_its_adapter_rate_control_and_params() {
+        let parsed: Config = toml::from_str(
+            r#"
+            [video.encoder]
+            backend = "media-foundation"
+            adapter = "1"
+
+            [video.encoder.rate_control]
+            mode = "constant-quality"
+            qp = 60
+
+            [video.encoder.params]
+            quality-vs-speed = "70"
+            "#,
+        )
+        .unwrap();
+
+        let VideoEncoderConfig::MediaFoundation(media) = &parsed.video.encoder else {
+            panic!("expected media foundation, got {:?}", parsed.video.encoder);
+        };
+
+        assert_eq!(media.adapter, MediaFoundationAdapter::Index(1));
+        assert_eq!(
+            media.params.get("quality-vs-speed").map(String::as_str),
+            Some("70")
+        );
+        assert!(parsed.video.encoder.is_hardware());
+        assert!(parsed.video.encoder.is_constant_quality());
+        assert!(matches!(
+            parsed.validate(),
+            Err(ConfigError::QpOutOfRange(60))
+        ));
+    }
+
+    #[test]
+    fn a_default_media_foundation_encoder_writes_an_automatic_adapter() {
+        let mut config = Config::default();
+
+        config.video.encoder =
+            VideoEncoderConfig::MediaFoundation(MediaFoundationConfig::default());
+
+        let written = config.to_toml_string().unwrap();
+        let reloaded: Config = toml::from_str(
+            written
+                .lines()
+                .filter(|line| !line.starts_with("version"))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .as_str(),
+        )
+        .unwrap();
+
+        assert!(written.contains("backend = \"media-foundation\""));
+        assert!(written.contains("adapter = \"auto\""));
+        assert_eq!(reloaded, config);
     }
 }

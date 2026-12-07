@@ -39,7 +39,7 @@ pub(crate) fn stop_capture(capture: Capture) -> Result<(), ClientError> {
     Ok(capture.stop()?)
 }
 
-pub(crate) fn display_image() -> Option<DisplayImage> {
+pub(crate) fn display_image(_surface: &Surface) -> Option<DisplayImage> {
     current_display()
 }
 

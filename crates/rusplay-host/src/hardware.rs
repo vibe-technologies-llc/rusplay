@@ -42,6 +42,7 @@ fn test_name() -> String {
     thread::current().name().unwrap_or("<unnamed>").to_owned()
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn encoder_supports_configured_format(config: &Config) -> bool {
     match capabilities(&config.video.encoder) {
         Ok(found)
@@ -70,10 +71,13 @@ pub(crate) fn encoder_supports_configured_format(config: &Config) -> bool {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn is_hardware(encoder: &VideoEncoderConfig) -> bool {
     matches!(
         encoder,
-        VideoEncoderConfig::Vaapi(_) | VideoEncoderConfig::Nvenc(_)
+        VideoEncoderConfig::Vaapi(_)
+            | VideoEncoderConfig::Nvenc(_)
+            | VideoEncoderConfig::MediaFoundation(_)
     )
 }
 

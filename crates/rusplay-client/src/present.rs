@@ -20,6 +20,8 @@ use rusplay_scale::{
 };
 #[cfg(target_os = "linux")]
 use rusplay_scale::{DmaBuf, DmaBufImporter, DmaBufPlane, DmaBufTexture};
+#[cfg(windows)]
+use rusplay_scale::{SharedPlanes, SharedTextureImporter};
 
 #[cfg(all(test, feature = "window"))]
 pub(crate) use crate::present::mapping::Processing;
@@ -89,6 +91,8 @@ enum UnpackInput {
     Upload,
     #[cfg(target_os = "linux")]
     Planes(DmaBufTexture),
+    #[cfg(windows)]
+    Shared(SharedPlanes),
 }
 
 impl UnpackInput {
@@ -106,6 +110,13 @@ impl UnpackInput {
 
                 gpu.queue
                     .submit(acquire.into_iter().chain([encoder.finish()]).chain(release));
+            }
+            #[cfg(windows)]
+            Self::Shared(planes) => {
+                let mut encoder = encoder;
+
+                planes.release(&mut encoder);
+                gpu.queue.submit([encoder.finish()]);
             }
         }
 
@@ -296,6 +307,8 @@ impl PresentStage {
             }
             #[cfg(target_os = "linux")]
             DecodedBuffer::DmaBuf(_) => Some(video.decoded),
+            #[cfg(windows)]
+            DecodedBuffer::SharedTexture(_) => Some(video.decoded),
         };
 
         let target = links.target.lock().unwrap_or(source);
@@ -386,6 +399,8 @@ impl PresentStage {
 struct Importer {
     #[cfg(target_os = "linux")]
     dmabuf: Option<DmaBufImporter>,
+    #[cfg(windows)]
+    shared: Option<SharedTextureImporter>,
 }
 
 impl Importer {
@@ -408,7 +423,27 @@ impl Importer {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    fn unpack_input(
+        &mut self,
+        device: &wgpu::Device,
+        buffer: &DecodedBuffer,
+    ) -> Result<(PlaneLayout, UnpackInput), ClientError> {
+        match buffer {
+            DecodedBuffer::Cpu(_) => Ok((PlaneLayout::Planar, UnpackInput::Upload)),
+            DecodedBuffer::SharedTexture(frame) => {
+                let importer = match &mut self.shared {
+                    Some(importer) => importer,
+                    empty => empty.insert(SharedTextureImporter::new(device)?),
+                };
+                let planes = importer.import_planes(frame.handle(), frame.allocation())?;
+
+                Ok((PlaneLayout::SemiPlanar, UnpackInput::Shared(planes)))
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     #[expect(clippy::unnecessary_wraps, clippy::unused_self)]
     fn unpack_input(
         &mut self,
@@ -518,6 +553,16 @@ fn unpack(
         (UnpackInput::Planes(planes), _, Some(FusedColor::Lut(lut))) => {
             converter.encode_planes_with_lut(device, encoder, planes, lut, target)
         }
+        #[cfg(windows)]
+        (UnpackInput::Shared(planes), _, None) => {
+            converter.encode_normalized_planes(device, encoder, planes.planes(), target)
+        }
+        #[cfg(windows)]
+        (UnpackInput::Shared(planes), _, Some(FusedColor::Chain(chain))) => converter
+            .encode_normalized_planes_with_chain(device, encoder, planes.planes(), chain, target),
+        #[cfg(windows)]
+        (UnpackInput::Shared(planes), _, Some(FusedColor::Lut(lut))) => converter
+            .encode_normalized_planes_with_lut(device, encoder, planes.planes(), lut, target),
     }
     .map_err(ClientError::from)
 }

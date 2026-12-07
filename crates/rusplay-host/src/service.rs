@@ -12,12 +12,13 @@ use std::{
 use parking_lot::{Mutex, RwLock};
 use rusplay_clipboard::{ClipboardError, ClipboardState};
 use rusplay_config::Config;
+use rusplay_encode::PreferredGpu;
 use rusplay_net::{NetError, PeerStore, Pin, load_or_create_host_id};
 use rusplay_protocol::PeerId;
 
 use crate::{
     Admission, Client, Gpu, HostError, HostSession, HostStats, HostStream, NegotiatedFormat,
-    Responder, display::RememberedDisplay, open_portal,
+    Responder, open_desktop,
 };
 
 const HOST_ID_FILE: &str = "host-id";
@@ -147,11 +148,12 @@ pub struct HostService {
 }
 
 impl HostService {
+    #[cfg(target_os = "linux")]
     pub fn start_choosing_display(
         mut config: Config,
         peers: &Arc<RwLock<PeerStore>>,
     ) -> Result<Self, HostError> {
-        let remembered = RememberedDisplay::forget(&mut config)?;
+        let remembered = crate::display::RememberedDisplay::forget(&mut config)?;
         let started = Self::start(config, peers);
 
         if let (Err(_), Some(remembered)) = (&started, remembered) {
@@ -161,22 +163,35 @@ impl HostService {
         started
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub fn start_choosing_display(
+        config: Config,
+        peers: &Arc<RwLock<PeerStore>>,
+    ) -> Result<Self, HostError> {
+        Self::start(config, peers)
+    }
+
     pub fn start(mut config: Config, peers: &Arc<RwLock<PeerStore>>) -> Result<Self, HostError> {
         let host_id = load_or_create_host_id(&peers.read().path().with_file_name(HOST_ID_FILE))?;
         let gpu = Gpu::open()?;
 
-        config.video.encoder =
-            rusplay_encode::resolve(&config.video.encoder, gpu.pci_bus_id.as_deref());
+        config.video.encoder = rusplay_encode::resolve(
+            &config.video.encoder,
+            PreferredGpu {
+                pci_bus_id: gpu.pci_bus_id.as_deref(),
+                luid: gpu.luid,
+            },
+        );
 
-        let portal = open_portal(&config, &gpu)?;
-        let feed = portal.feed;
-        let keepalive = portal.keepalive;
+        let desktop = open_desktop(&config, &gpu)?;
+        let feed = desktop.feed;
+        let keepalive = desktop.keepalive;
         let mut host = HostSession::bind_shared(config, Arc::clone(peers))?;
 
-        if let Some(input) = portal.input {
+        if let Some(input) = desktop.input {
             host = host.with_input(input);
         }
-        if let Some(clipboard) = portal.clipboard {
+        if let Some(clipboard) = desktop.clipboard {
             host = host.with_clipboard(clipboard);
         }
 
@@ -193,7 +208,7 @@ impl HostService {
             host.serve(client, gpu.clone(), &feed)
         };
 
-        Self::spawn(host, serve, Some(responder), portal.input_unavailable)
+        Self::spawn(host, serve, Some(responder), desktop.input_unavailable)
     }
 
     pub(crate) fn spawn<S>(

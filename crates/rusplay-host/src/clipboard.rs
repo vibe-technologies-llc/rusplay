@@ -7,18 +7,41 @@ use rusplay_clipboard::{
 pub type ClipboardOpener =
     Arc<dyn Fn(ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> + Send + Sync>;
 
-#[cfg(feature = "input")]
+#[cfg(all(feature = "input", target_os = "linux"))]
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     Some(data_control_opener())
 }
 
-#[cfg(not(feature = "input"))]
+#[cfg(all(feature = "input", windows))]
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
+    Some(win32_opener())
+}
+
+#[cfg(not(any(
+    all(feature = "input", target_os = "linux"),
+    all(feature = "input", windows)
+)))]
 pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     None
 }
 
-#[cfg(feature = "input")]
+#[cfg(all(feature = "input", windows))]
+pub fn win32_opener() -> ClipboardOpener {
+    use rusplay_clipboard::{Win32Clipboard, Win32ClipboardOptions};
+
+    Arc::new(|policy| {
+        let options = Win32ClipboardOptions {
+            max_bytes: policy.max_bytes,
+            watch: policy.send,
+        };
+
+        Ok(Box::new(Win32Clipboard::open(options)?))
+    })
+}
+
+#[cfg(all(feature = "input", target_os = "linux"))]
 pub fn data_control_opener() -> ClipboardOpener {
     use rusplay_clipboard::{DataControl, DataControlOptions};
 

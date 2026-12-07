@@ -91,9 +91,28 @@ paths:
   as for any backend. Incoming text is written with `cx.write_to_clipboard` from the 50 ms
   `StreamView::poll`, only the latest of a burst. The state is reported as a notice
   (`clipboard::notice_text`) that states the focus limit.
+- `win32` (feature `win32`, Windows only, `windows-sys`) is the Windows clipboard.
+  `Win32Clipboard::open(Win32ClipboardOptions { max_bytes, watch })` starts a thread
+  (`rusplay-clipboard`) with a message-only window (`HWND_MESSAGE`, class `rusplay-clipboard`,
+  registered once per process) and `AddClipboardFormatListener`, and pumps its messages every
+  10 ms. On `WM_CLIPBOARDUPDATE` it reads `CF_UNICODETEXT` (Windows synthesises it from the other
+  text formats), retrying `OpenClipboard` 20 times 5 ms apart while another process holds it,
+  unless the clipboard carries `ExcludeClipboardContentFromMonitorProcessing` or
+  `Clipboard Viewer Ignore`, which password managers and other private sources set. A buffer of
+  more than twice `max_bytes` UTF-16 units is refused before it is decoded, and text that is not
+  valid UTF-16, empty or over `max_bytes` UTF-8 bytes after conversion is dropped. `set_text`
+  queues the text to the thread, which writes it with `EmptyClipboard` and `SetClipboardData`
+  from a `GMEM_MOVEABLE` block and then records `GetClipboardSequenceNumber`; an update whose
+  sequence number is that one is our own write and is not reported, on top of the engine's
+  content-based suppression. A write that cannot open the clipboard is dropped (one lost
+  update). The clipboard already filled when the backend opens is not reported.
+- Line endings: Windows text uses CRLF and every other end LF. The win32 backend reads CRLF as LF
+  (a lone CR stays) and writes a bare LF as CRLF (`win32_text.rs`), so the wire carries LF and a
+  round trip of Unix text is exact.
 - Host choice: data-control when the compositor has it (KWin: `ext-data-control-v1`, wlroots:
   either), else the portal clipboard, else unavailable (plain GNOME without the portal's
-  clipboard). Client choice: data-control, else the focus fallback.
+  clipboard). Client choice: data-control on Linux, `Win32Clipboard` on Windows, else the focus
+  fallback (macOS, GNOME without data-control).
 
 ## Tests
 
@@ -108,3 +127,9 @@ paths:
   `dbus-run-session` or `kwin_wayland` is missing, and fails under `RUSPLAY_REQUIRE_HW=1`.
   The wlr flavour and the portal backend have no live test: the nested KWin offers only
   `ext-data-control-v1`, and the portal one needs a person to confirm a dialog.
+- `rusplay-clipboard/tests/win32.rs` runs two `Win32Clipboard`s against each other: text and
+  line endings cross, a write is not echoed back to its writer, and oversized text is not
+  reported. That test is `#[ignore]`d because it writes the system clipboard; run it under Wine
+  without a display, so Wine has no desktop clipboard to sync with: `env -u DISPLAY -u
+  WAYLAND_DISPLAY CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine WINEDEBUG=-all cargo xwin test
+  --target x86_64-pc-windows-msvc -p rusplay-clipboard --features win32 -- --include-ignored`.

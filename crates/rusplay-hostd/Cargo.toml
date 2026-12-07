@@ -7,12 +7,14 @@ publish.workspace = true
 
 [features]
 flac = ["rusplay-host/flac"]
+mediafoundation = ["rusplay-host/mediafoundation"]
 nvenc = ["rusplay-host/nvenc"]
 input = ["rusplay-host/input"]
 pipewire = ["rusplay-host/pipewire"]
 software-encoders = ["rusplay-host/software-encoders"]
 svt-av1 = ["rusplay-host/svt-av1"]
 vaapi = ["rusplay-host/vaapi"]
+wasapi = ["rusplay-host/wasapi"]
 x264 = ["rusplay-host/x264"]
 x265 = ["rusplay-host/x265"]
 
@@ -21,9 +23,14 @@ lexopt.workspace = true
 parking_lot.workspace = true
 rusplay-config.workspace = true
 rusplay-core.workspace = true
-rustix = { workspace = true, features = ["net", "process"] }
 rusplay-host.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["net", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+getrandom = { workspace = true, features = ["std"] }
 
 [[test]]
 name = "nested"
@@ -33,12 +40,14 @@ required-features = ["pipewire", "svt-av1"]
 pollster.workspace = true
 rusplay-client = { workspace = true, features = ["software"] }
 rusplay-net.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process"] }
 tempfile.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["event", "fs", "process"] }
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client"] }
 wayland-protocols-plasma = { workspace = true, features = ["client"] }
-wgpu.workspace = true
 
 [lints]
 workspace = true

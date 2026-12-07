@@ -368,6 +368,18 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
   luminance conversions). Anything the model cannot hold (gamma 2.8, log, ST 240/428, XYZ
   primaries, luminances outside 1 to 10000 cd/m², degenerate chromaticities) is left unreported
   rather than approximated.
+- On Windows (`display/dxgi.rs`, `display/advanced.rs`) the image comes from the DXGI output
+  whose `HMONITOR` the window is on (`IDXGIOutput6::GetDesc1`). With advanced colour on
+  (`DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020`) it is PQ over BT.2020 primaries; the panel's
+  chromaticities are `target_primaries`, snapped to a named set when every coordinate is within
+  1/1024 of it (the EDID's 10-bit precision, so a P3 panel reads as `DisplayP3`) and `Custom`
+  otherwise; `MaxLuminance` (else `MaxFullFrameLuminance`) and `MinLuminance` are both the
+  `luminances` range and `target_luminance`, left unreported outside 1 to 10000 cd/m²; the
+  reference white is the output's SDR white level from DisplayConfig
+  (`DISPLAYCONFIG_SDR_WHITE_LEVEL`, thousandths of 80 cd/m², the "SDR content brightness"
+  slider, matched by GDI device name), 80 cd/m² when it cannot be read. In SDR mode
+  (`G22_NONE_P709`) the image is sRGB over BT.709 and nothing else, and an unknown colour space
+  reports nothing.
 - `resolve_target(&DisplayImage, &DisplayTargetConfig) -> Result<ColorVolume, ClientError>`
   is pure. Per field the override wins, then the report, then the default. Gamut: override,
   `target_primaries`, `primaries`, BT.709. Transfer: override, reported, sRGB. Reference white:
@@ -401,9 +413,13 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
   description (`query_display(None)`) at attach and starts the output follower (below); an answer
   makes the display `Managed` (the description with the overrides laid over it), no answer
   `Unmanaged` (the overrides over the sRGB fallback). The surface colour spaces, in `auto` order:
-  - managed HDR display: `Bt2100Pq` (BT.2020 primaries, PQ with the target's reference white
-    written as 203 cd/m², the protocol's default PQ reference, which the compositor maps onto the
-    output's own reference white), then `ExtendedSrgbLinear`, then sRGB;
+  - managed HDR display: `Bt2100Pq` (BT.2020 primaries, PQ), then `ExtendedSrgbLinear`, then
+    sRGB. The levels follow the platform (`SignalLevels::PLATFORM`): on Wayland they are
+    relative, PQ writes the target's reference white as 203 cd/m² (the protocol's default PQ
+    reference, which the compositor maps onto the output's own reference white) and scRGB 1.0 is
+    the reference white; on Windows the DWM reads both as absolute, so PQ writes the reference
+    white at its own luminance and scRGB writes it at `white / 80` (scRGB 1.0 is 80 cd/m²,
+    `SCRGB_UNIT_NITS`);
   - managed Display P3 SDR display: `DisplayP3` (sRGB transfer), then scRGB, then sRGB; any other
     gamut wider than BT.709: scRGB, then sRGB;
   - otherwise sRGB. On a managed compositor an sRGB surface's target is sRGB/BT.709 SDR at the
@@ -411,8 +427,12 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
     on an unmanaged one the target is the overrides, encoded verbatim (primaries, transfer, PQ
     in absolute cd/m²) into the untagged buffer, which is how a user describes a panel that
     receives pixels unconverted.
-  `ExtendedSrgbLinear` (scRGB) is the target's linear light converted to BT.709 primaries with
-  1.0 at reference white and nothing clipped, negative values carrying the wider gamut. Formats
+  `ExtendedSrgbLinear` (scRGB) is the target's linear light converted to BT.709 primaries,
+  scaled by `Signal::ExtendedLinear { scale }` (1 on Wayland, `white / 80` on Windows) and
+  nothing clipped, negative values carrying the wider gamut. wgpu's DX12 backend lists
+  `Rgb10a2Unorm` with `BT2100_PQ` and `Rgba16Float` with `EXTENDED_SRGB_LINEAR` and calls
+  `IDXGISwapChain3::SetColorSpace1` (`G2084_NONE_P2020`, `G10_NONE_P709`) itself when the surface
+  is configured, so the Windows client asks for those colour spaces like any other. Formats
   per space: `Rgb10a2Unorm`, `Bgra8Unorm`, `Rgba8Unorm` for sRGB and Display P3,
   `Rgba16Float` for scRGB, `Rgb10a2Unorm` then `Rgba16Float` for PQ, each only where the surface
   capabilities list that colour space for that format (Mesa's Wayland WSI should offer the wide
@@ -423,7 +443,8 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
 - Encoding is the last step of `compose.wgsl`, after the cursor blend: the target-to-signal
   matrix (Bradford), then the signal's transfer: sRGB, BT.709 OETF, gamma 2.2, PQ of
   `light * white / 10000`, HLG (BT.2100 inverse OOTF at the signal's peak with the signal
-  primaries' luma row, then the OETF), linear clamped to `0..1`, or scRGB unclamped.
+  primaries' luma row, then the OETF), linear clamped to `0..1`, or scRGB times its scale,
+  unclamped.
 - Dithering (`color.output.dither`: `blue-noise` default, `ordered`, `off`) quantises in the
   shader as `floor(encoded * (2^bits - 1) + t) / (2^bits - 1)` with the threshold `t` from the
   pattern, 8 bits for the 8-bit formats, 10 for `Rgb10a2Unorm`, none for float. Doing the floor
@@ -437,7 +458,7 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
   the sRGB gamut with ICtCp or Oklab hue within 3° or 2° and never further than per-channel
   clipping moves it, lightness held, an in-gamut colour untouched; a source that matches the
   display takes no mapping pass) and `window/compose/tests.rs` (sRGB and PQ codes against the
-  CPU transfer functions, scRGB keeping negative and above-1 values, both dither patterns
+  CPU transfer functions, scRGB keeping negative and above-1 values and applying its absolute scale, both dither patterns
   matching `floor(v + t)` per pixel with the mean on the level, and an identity chain, PQ
   through the lineariser and sRGB, reproducing its source codes).
 - Following the output (`window/platform/wayland/follow.rs`, `window/choice.rs`): `ChildSurface` records the
@@ -463,8 +484,11 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
   flight for the old target keep drawing with the old encoding; a frame matching neither is
   dropped and the previous one stays. Nothing waits on the compositor, and a static screen
   keeps its picture until the next frame.
-- HDR metadata (ST 2086, MaxCLL) is not passed to the compositor: wgpu has no
-  `vkSetHdrMetadataEXT`.
+- Following the output on Windows is a `rusplay-client-output` thread that re-reads the child
+  window's monitor every 250 ms and publishes the image when it changes
+  (`platform-win32.md`); the presenter side is the same `OutputChoice` path.
+- HDR metadata (ST 2086, MaxCLL) is not passed to the compositor: wgpu has neither
+  `vkSetHdrMetadataEXT` nor `IDXGISwapChain4::SetHDRMetaData`.
 
 ## Implementation
 

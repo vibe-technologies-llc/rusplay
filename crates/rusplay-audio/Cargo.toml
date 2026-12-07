@@ -9,6 +9,7 @@ publish.workspace = true
 flac = ["dep:claxon", "dep:flacenc"]
 cpal = ["dep:cpal", "dep:parking_lot", "dep:rtrb"]
 pipewire = ["dep:parking_lot", "dep:pipewire", "dep:rtrb"]
+wasapi = ["dep:parking_lot", "dep:rtrb", "dep:windows"]
 
 [dependencies]
 claxon = { workspace = true, optional = true }
@@ -26,6 +27,23 @@ pipewire = { workspace = true, optional = true, features = ["v0_3_49"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 cpal = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = {
+    workspace = true,
+    optional = true,
+    features = [
+        "Win32_Foundation",
+        "Win32_Media_Audio",
+        "Win32_Media_KernelStreaming",
+        "Win32_Media_Multimedia",
+        "Win32_Security",
+        "Win32_System_Com",
+        "Win32_System_Com_StructuredStorage",
+        "Win32_System_Threading",
+        "Win32_System_Variant"
+    ]
+}
 
 [lints]
 workspace = true

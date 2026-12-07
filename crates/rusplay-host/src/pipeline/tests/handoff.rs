@@ -13,7 +13,7 @@ use rusplay_core::{BitDepth, ChromaSubsampling, Codec};
 use rusplay_decode::{DecodedBuffer, Rav1dDecoder, VideoDecoder};
 use rusplay_scale::udmabuf;
 
-use super::*;
+use super::{dmabuf::dmabuf_pipeline, *};
 
 const FRAMES: u32 = 12;
 const BITRATE_KBPS: u32 = 8_000;

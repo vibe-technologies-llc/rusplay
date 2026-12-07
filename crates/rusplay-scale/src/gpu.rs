@@ -121,6 +121,52 @@ const UNPACK_PLANES_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("unpack_output_chain.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
+const UNPACK_NORMALIZED_CHROMA_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_chroma.wgsl")
+);
+const UNPACK_NORMALIZED_CHROMA_POLAR_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_chroma_polar.wgsl")
+);
+const UNPACK_NORMALIZED_RGB_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_output_transfer.wgsl"),
+    include_str!("unpack_rgb.wgsl")
+);
+const UNPACK_NORMALIZED_RGB_LUT_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("transfer_decode.wgsl"),
+    include_str!("color_lut_storage.wgsl"),
+    include_str!("color_lut_sample.wgsl"),
+    include_str!("unpack_output_lut.wgsl"),
+    include_str!("unpack_rgb.wgsl")
+);
+const UNPACK_NORMALIZED_RGB_CHAIN_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("color_common.wgsl"),
+    include_str!("color_tone.wgsl"),
+    include_str!("color_gamut.wgsl"),
+    include_str!("color_light.wgsl"),
+    include_str!("transfer_decode.wgsl"),
+    include_str!("unpack_output_chain.wgsl"),
+    include_str!("unpack_rgb.wgsl")
+);
 const UNPACK_DEBANDED_CHROMA_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
@@ -173,6 +219,13 @@ const DEBAND_PLANES_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("deband.wgsl")
+);
+const DEBAND_NORMALIZED_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("deband.wgsl")
 );
@@ -353,6 +406,7 @@ pub(crate) enum UnpackSource {
     #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
     Planes,
     Debanded,
+    Normalized,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -369,8 +423,8 @@ pub(crate) struct UnpackPasses {
     pub planes_layout: wgpu::BindGroupLayout,
     pub debanded_layout: wgpu::BindGroupLayout,
     pub table_layout: wgpu::BindGroupLayout,
-    pub chroma: [ChromaPasses; 3],
-    pub rgb: [ShaderPass; 3],
+    pub chroma: [ChromaPasses; 4],
+    pub rgb: [ShaderPass; 4],
     pub lut: FusedUnpack,
     pub chain: FusedUnpack,
     pub deband: DebandPasses,
@@ -402,6 +456,7 @@ pub(crate) struct DebandPasses {
     pub params_layout: wgpu::BindGroupLayout,
     pub buffer: DebandPlanes,
     pub planes: DebandPlanes,
+    pub normalized: DebandPlanes,
 }
 
 impl DebandPasses {
@@ -409,6 +464,7 @@ impl DebandPasses {
         device: &wgpu::Device,
         input_layout: &wgpu::BindGroupLayout,
         planes_layout: &wgpu::BindGroupLayout,
+        normalized_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let target_layout = layout(
             device,
@@ -441,6 +497,11 @@ impl DebandPasses {
         };
 
         let buffer = planes("rusplay-deband", input_layout, DEBAND_BUFFER_SHADER);
+        let normalized = planes(
+            "rusplay-deband-normalized",
+            normalized_layout,
+            DEBAND_NORMALIZED_SHADER,
+        );
         let planes = planes("rusplay-deband-planes", planes_layout, DEBAND_PLANES_SHADER);
 
         Self {
@@ -448,6 +509,7 @@ impl DebandPasses {
             params_layout,
             buffer,
             planes,
+            normalized,
         }
     }
 
@@ -455,6 +517,7 @@ impl DebandPasses {
         match source {
             UnpackSource::Buffer => Some(&self.buffer),
             UnpackSource::Planes => Some(&self.planes),
+            UnpackSource::Normalized => Some(&self.normalized),
             UnpackSource::Debanded => None,
         }
     }
@@ -469,27 +532,27 @@ pub(crate) struct DebandPlanes {
 #[derive(Clone, Debug)]
 pub(crate) struct FusedUnpack {
     pub target_layout: wgpu::BindGroupLayout,
-    pub rgb: [ShaderPass; 3],
+    pub rgb: [ShaderPass; 4],
 }
 
 struct FusedUnpackDescriptor<'a> {
     label: &'a str,
     target_entries: &'a [wgpu::BindGroupLayoutEntry],
-    shaders: [&'a str; 3],
+    shaders: [&'a str; 4],
     constants: &'a [(&'a str, f64)],
 }
 
 impl FusedUnpack {
     fn new(
         device: &wgpu::Device,
-        inputs: [&wgpu::BindGroupLayout; 3],
+        inputs: [&wgpu::BindGroupLayout; 4],
         layouts: [&wgpu::BindGroupLayout; 4],
         descriptor: &FusedUnpackDescriptor<'_>,
     ) -> Self {
         let [source_layout, _, _, table_layout] = layouts;
         let target_layout = layout(device, descriptor.label, descriptor.target_entries);
 
-        let rgb = [0, 1, 2].map(|index| {
+        let rgb = [0, 1, 2, 3].map(|index| {
             compute_pipeline(
                 device,
                 descriptor.label,
@@ -934,20 +997,41 @@ fn unpack_passes(device: &wgpu::Device, layouts: [&wgpu::BindGroupLayout; 3]) ->
             UNPACK_DEBANDED_RGB_SHADER,
         ],
     );
+    let (normalized_chroma, normalized_rgb) = unpack_pair(
+        device,
+        "rusplay-unpack-normalized",
+        &debanded_layout,
+        layouts,
+        [
+            UNPACK_NORMALIZED_CHROMA_SHADER,
+            UNPACK_NORMALIZED_CHROMA_POLAR_SHADER,
+            UNPACK_NORMALIZED_RGB_SHADER,
+        ],
+    );
     let (lut, chain) = fused_unpacks(
         device,
-        [&input_layout, &planes_layout, &debanded_layout],
+        [
+            &input_layout,
+            &planes_layout,
+            &debanded_layout,
+            &debanded_layout,
+        ],
         layouts,
     );
-    let deband = DebandPasses::new(device, &input_layout, &planes_layout);
+    let deband = DebandPasses::new(device, &input_layout, &planes_layout, &debanded_layout);
 
     UnpackPasses {
         input_layout,
         planes_layout,
         debanded_layout,
         table_layout,
-        chroma: [buffer_chroma, planes_chroma, debanded_chroma],
-        rgb: [buffer_rgb, planes_rgb, debanded_rgb],
+        chroma: [
+            buffer_chroma,
+            planes_chroma,
+            debanded_chroma,
+            normalized_chroma,
+        ],
+        rgb: [buffer_rgb, planes_rgb, debanded_rgb, normalized_rgb],
         lut,
         chain,
         deband,
@@ -956,7 +1040,7 @@ fn unpack_passes(device: &wgpu::Device, layouts: [&wgpu::BindGroupLayout; 3]) ->
 
 fn fused_unpacks(
     device: &wgpu::Device,
-    inputs: [&wgpu::BindGroupLayout; 3],
+    inputs: [&wgpu::BindGroupLayout; 4],
     layouts: [&wgpu::BindGroupLayout; 4],
 ) -> (FusedUnpack, FusedUnpack) {
     let lut = FusedUnpack::new(
@@ -974,6 +1058,7 @@ fn fused_unpacks(
                 UNPACK_RGB_LUT_SHADER,
                 UNPACK_PLANES_RGB_LUT_SHADER,
                 UNPACK_DEBANDED_RGB_LUT_SHADER,
+                UNPACK_NORMALIZED_RGB_LUT_SHADER,
             ],
             constants: &[],
         },
@@ -995,6 +1080,7 @@ fn fused_unpacks(
                 UNPACK_RGB_CHAIN_SHADER,
                 UNPACK_PLANES_RGB_CHAIN_SHADER,
                 UNPACK_DEBANDED_RGB_CHAIN_SHADER,
+                UNPACK_NORMALIZED_RGB_CHAIN_SHADER,
             ],
             constants: &gamut_constants(),
         },

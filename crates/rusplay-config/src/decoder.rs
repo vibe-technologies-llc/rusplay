@@ -2,7 +2,7 @@ use std::{num::NonZeroU32, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::ConfigError;
+use crate::{ConfigError, MediaFoundationAdapter};
 
 const MAX_SOFTWARE_DECODER_THREADS: u32 = 256;
 
@@ -12,6 +12,7 @@ pub enum VideoDecoderConfig {
     Auto(AutoDecoderConfig),
     Vaapi(VaapiDecoderConfig),
     Nvdec(NvdecDecoderConfig),
+    MediaFoundation(MediaFoundationDecoderConfig),
     Software(SoftwareDecoderConfig),
 }
 
@@ -29,7 +30,11 @@ impl VideoDecoderConfig {
             }) if threads.get() > MAX_SOFTWARE_DECODER_THREADS => {
                 Err(ConfigError::DecoderThreadsOutOfRange(threads.get()))
             }
-            Self::Auto(_) | Self::Vaapi(_) | Self::Nvdec(_) | Self::Software(_) => Ok(()),
+            Self::Auto(_)
+            | Self::Vaapi(_)
+            | Self::Nvdec(_)
+            | Self::MediaFoundation(_)
+            | Self::Software(_) => Ok(()),
         }
     }
 }
@@ -58,6 +63,12 @@ impl Default for VaapiDecoderConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct NvdecDecoderConfig {
     pub gpu_index: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MediaFoundationDecoderConfig {
+    pub adapter: MediaFoundationAdapter,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -104,6 +115,33 @@ mod tests {
             })
         );
         assert!(parsed.validate().is_ok());
+    }
+
+    #[test]
+    fn media_foundation_decoder_section_round_trips() {
+        let parsed: Config = toml::from_str(
+            r#"
+            [video.decoder]
+            backend = "media-foundation"
+            adapter = "luid:0000000100002a3f"
+            "#,
+        )
+        .unwrap();
+        let encoded = toml::to_string(&parsed).unwrap();
+        let restored: Config = toml::from_str(&encoded).unwrap();
+
+        assert_eq!(
+            parsed.video.decoder,
+            VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig {
+                adapter: MediaFoundationAdapter::Luid(0x0000_0001_0000_2a3f),
+            })
+        );
+        assert_eq!(restored.video.decoder, parsed.video.decoder);
+        assert!(parsed.validate().is_ok());
+        assert_eq!(
+            MediaFoundationDecoderConfig::default().adapter,
+            MediaFoundationAdapter::Auto
+        );
     }
 
     #[test]

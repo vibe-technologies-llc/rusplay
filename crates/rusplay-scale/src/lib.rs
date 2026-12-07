@@ -5,12 +5,14 @@ mod bench;
 mod bessel;
 mod color;
 mod convert;
+#[cfg(windows)]
+mod d3d12;
 mod deband;
 mod device;
 #[cfg(target_os = "linux")]
 mod dmabuf;
 mod error;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod export;
 mod fault;
 mod gpu;
@@ -22,6 +24,7 @@ mod polar;
 #[cfg(test)]
 mod reference;
 mod scaler;
+mod scrgb;
 mod shaping;
 mod sigmoid;
 mod table;
@@ -32,8 +35,15 @@ mod testing;
 pub mod udmabuf;
 mod unpack;
 
+#[cfg(windows)]
+pub use crate::d3d12::{
+    SharedPlanarFormat, SharedPlanes, SharedTexture, SharedTextureFormat, SharedTextureImporter,
+    adapter_luid,
+};
 #[cfg(not(target_os = "linux"))]
 pub use crate::device::request_fence_wait_device;
+#[cfg(any(target_os = "linux", windows))]
+pub use crate::export::{ExportedFrame, MemoryHandle, can_export};
 pub use crate::{
     color::{
         ColorChain, ColorChainSettings, ColorLut, ColorLutSettings, ColorMapSettings, ColorMapper,
@@ -52,10 +62,11 @@ pub use crate::{
     kernel::{Geometry, Kernel},
     linearise::{ChannelOrder, LineariseSettings, Lineariser, SourceChannels, TexelPacking},
     scaler::{Reconfigured, ScaleSettings, Scaler},
+    scrgb::{SCRGB_UNIT_NITS, ScrgbEncoder, scrgb_to_bt2020_nits},
     sigmoid::Sigmoid,
     table::TapTable,
     taps::Taps,
-    unpack::{OutputLight, RgbConvertSettings, RgbConverter},
+    unpack::{NormalizedPlanes, OutputLight, RgbConvertSettings, RgbConverter},
 };
 #[cfg(target_os = "linux")]
 pub use crate::{
@@ -64,5 +75,4 @@ pub use crate::{
         DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane, DmaBufTexture, GpuFenceWait,
         GpuFenceWaiter, WriteFence, request_fence_wait_device, wait_for_writes,
     },
-    export::{ExportedFrame, MemoryHandle, can_export},
 };

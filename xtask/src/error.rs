@@ -49,6 +49,18 @@ pub enum XtaskError {
         #[source]
         source: io::Error,
     },
+    #[error("could not write {}", path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not build the archive {}", path.display())]
+    Archive {
+        path: PathBuf,
+        #[source]
+        source: zip::result::ZipError,
+    },
     #[error("could not create a scratch file")]
     ScratchFile(#[source] io::Error),
     #[error("{count} comment(s) found, and comments are banned (.claude/rules/style.md)")]

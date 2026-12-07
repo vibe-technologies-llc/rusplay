@@ -2,11 +2,8 @@ use rusplay_config::{GamepadPersonality, InputConfig};
 
 use crate::{
     GamepadEvent, InputError, PadFeedback,
-    gamepad::{
-        pool::{GamepadDevice, GamepadFactory, GamepadPool},
-        uhid::UhidGamepad,
-        uinput::UinputGamepad,
-    },
+    gamepad::{uhid::UhidGamepad, uinput::UinputGamepad},
+    pool::{GamepadDevice, GamepadFactory, GamepadPool},
 };
 
 pub enum VirtualGamepad {

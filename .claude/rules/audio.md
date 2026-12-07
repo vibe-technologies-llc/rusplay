@@ -150,5 +150,58 @@ paths:
   converts when it differs, as with PipeWire). The output callback renders into a scratch buffer
   preallocated for 8192 frames. A device change, an xrun or a refused realtime request is not
   fatal; any other stream error is recorded and returned by the next `submit` or `read_frame`.
-  The virtual microphone source (`PlaybackTarget::VirtualSource`) is PipeWire-only, since hosting
-  is Linux-only.
+- The cpal backend's `PlaybackTarget` mirrors PipeWire's: `AudioPlayback::start_to(config,
+  PlaybackTarget::VirtualSource)` is the host's virtual microphone on Windows (and macOS). Neither
+  OS lets a program publish a capture device, so it plays into the render endpoint of a virtual
+  audio cable, whose other end games record from. The endpoint is the first output device whose
+  name contains `audio.microphone.output_device` (case-insensitive, `OutputDeviceNotFound`
+  otherwise); unset, it is the first device matching `KNOWN_VIRTUAL_CABLES` in that order
+  (VB-Audio `CABLE Input`, `CABLE-A Input`, `CABLE-B Input`, VoiceMeeter `Input` and
+  `Aux Input`, `Virtual Audio Cable`, `BlackHole`), and `VirtualMicrophoneMissing`, whose message
+  says to install a cable or name one, when none is found. A cable endpoint usually mixes in
+  stereo, so when it has no float format at the microphone's mono, the stream opens at the
+  endpoint's channel count and the callback copies each mono sample to every channel
+  (`spread_frames`). The microphone config is `microphone_stream()`, which keeps the
+  `microphone` section, so the factory the host calls sees the device name.
+- WASAPI loopback (`LoopbackCapture`, feature `wasapi`, Windows only, `wasapi.rs`) is the host's
+  system-audio capture on Windows: `start(&AudioConfig)`, `read_frame`, `try_read_frame`,
+  `overruns`, `native_rate` and `reopens`, and it implements `AudioInput`, the same shape as the
+  PipeWire `AudioCapture`. cpal can open a render device as an input, but it neither fills silence
+  nor follows the default device, so this goes to COM directly through the `windows` crate. One
+  thread (`rusplay-audio-loopback`) enters the MTA, registers with MMCSS as `Pro Audio` (a refusal
+  is ignored), opens the default render endpoint (`eRender`, `eConsole`) in shared mode with
+  `AUDCLNT_STREAMFLAGS_LOOPBACK | EVENTCALLBACK` and a 100 ms buffer in the endpoint's own mix
+  format, and waits on the event with a 10 ms timeout, so it also drains on systems that never
+  signal the event in loopback. Startup waits up to 5 s and fails with a specific error
+  (`RenderEndpointMissing`, `EndpointActivate`, `MixFormat`, `MixFormatUnsupported`,
+  `LoopbackInit`, ...).
+- The loopback thread converts on its side of the ring, so the ring and `SampleSource` carry the
+  configured rate and layout and a device change never touches the consumer. `mixdown.rs` decodes
+  any shared-mode mix format (32/64-bit float, 8-bit unsigned, 16/24/32-bit integer, plain
+  `WAVEFORMATEX` or `WAVEFORMATEXTENSIBLE`) to `f32` and mixes it with a `ChannelMatrix` built from
+  the channel mask (a zero mask takes the usual layout for the count, channels beyond the mask are
+  dropped) into the configured `ChannelLayout` in PipeWire order; `PcmResampler` then converts a
+  mix rate that differs. The matrix rules: a speaker the output has passes at unity; LFE is
+  dropped when the output has none; a centre missing from the output goes to front left and right
+  at -3 dB; a back speaker goes to the same side's back, else side, else front at -3 dB, and a
+  side speaker to side, else back, else front at -3 dB (so Windows 5.1's back pair lands on
+  Rusplay's side pair); back centre to the back pair, else the side pair at -3 dB, else the front
+  pair at -6 dB; front-of-centre and top-front speakers to their front side; to mono, centre at
+  unity and everything else through the stereo fold at half gain each. Rows are not normalised
+  (ITU-style downmix), so a loud surround mix can exceed full scale in the float stream.
+- Loopback delivers no packets while nothing plays, so after 30 ms without a packet the thread
+  writes silence for the whole gap since the last one and then keeps the cadence on each wake
+  (`SilenceFill`), which keeps the host's encoder producing one frame per period like PipeWire's
+  monitor does. `AUDCLNT_BUFFERFLAGS_SILENT` packets are written as zeros. Every 500 ms the thread
+  compares the default render endpoint's id with the one it captures, and any read error
+  (`AUDCLNT_E_DEVICE_INVALIDATED` when the device goes away) drops the stream: the next check
+  reopens the new default with its own format, counted in `reopens`, and silence fills the gap,
+  including while no output exists at all, so neither a device switch nor a removal ends the
+  stream. Only a failed wait on the event is fatal (`LoopbackWait`).
+- Windows live tests run on the Windows target, under Wine on Linux with
+  `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine WINEDEBUG=-all cargo xwin test --target
+  x86_64-pc-windows-msvc -p rusplay-audio --features wasapi,cpal,flac`: loopback at the default
+  and at 96 kHz 5.1 (skipping visibly without a render endpoint, `src/hardware.rs`), a named
+  output that does not exist, and the virtual source playing mono into the default output by
+  name. `a_tone_played_on_the_default_output_comes_back` is `#[ignore]`d because it plays a
+  -60 dBFS tone; run it with `-- --ignored tone`.

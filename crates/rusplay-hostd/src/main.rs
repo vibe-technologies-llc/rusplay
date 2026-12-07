@@ -3,6 +3,7 @@ mod config;
 mod control;
 mod control_server;
 mod discovery;
+mod endpoint;
 mod peers;
 mod pin_file;
 mod stats;

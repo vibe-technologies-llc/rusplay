@@ -1,6 +1,6 @@
 use rusplay_config::{DisplayOutputConfig, DitherMode, OutputColorSpace, OutputFormat};
 use rusplay_core::{ColorPrimaries, HdrLevels, TransferFunction};
-use rusplay_scale::ColorVolume;
+use rusplay_scale::{ColorVolume, SCRGB_UNIT_NITS};
 
 use crate::ClientError;
 
@@ -36,13 +36,41 @@ impl Display {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SignalLevels {
+    Relative,
+    Absolute,
+}
+
+impl SignalLevels {
+    pub(crate) const PLATFORM: Self = if cfg!(windows) {
+        Self::Absolute
+    } else {
+        Self::Relative
+    };
+
+    fn extended_scale(self, white_nits: f64) -> f64 {
+        match self {
+            Self::Relative => 1.0,
+            Self::Absolute => white_nits / SCRGB_UNIT_NITS,
+        }
+    }
+
+    fn pq_white_nits(self, white_nits: f64) -> f64 {
+        match self {
+            Self::Relative => PQ_SIGNAL_REFERENCE_NITS,
+            Self::Absolute => white_nits,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Signal {
     Linear,
     Srgb,
     Bt709,
     Gamma22,
-    ExtendedLinear,
+    ExtendedLinear { scale: f64 },
     Pq { white_nits: f64 },
     Hlg { white_nits: f64, peak_nits: f64 },
 }
@@ -150,7 +178,12 @@ impl Space {
         }
     }
 
-    fn encoding(self, display: &Display, dither: Option<Dither>) -> DisplayEncoding {
+    fn encoding(
+        self,
+        display: &Display,
+        dither: Option<Dither>,
+        levels: SignalLevels,
+    ) -> DisplayEncoding {
         let volume = display.volume();
         let white = volume.reference_white_nits;
 
@@ -173,14 +206,16 @@ impl Space {
             (Self::ExtendedLinear, _) => DisplayEncoding {
                 target: *volume,
                 primaries: ColorPrimaries::Bt709,
-                signal: Signal::ExtendedLinear,
+                signal: Signal::ExtendedLinear {
+                    scale: levels.extended_scale(white),
+                },
                 dither,
             },
             (Self::Pq, _) => DisplayEncoding {
                 target: hdr_volume(volume),
                 primaries: ColorPrimaries::Bt2020,
                 signal: Signal::Pq {
-                    white_nits: PQ_SIGNAL_REFERENCE_NITS,
+                    white_nits: levels.pq_white_nits(white),
                 },
                 dither,
             },
@@ -257,6 +292,15 @@ impl SurfaceOutput {
         display: &Display,
         config: DisplayOutputConfig,
     ) -> Result<Self, ClientError> {
+        Self::choose_with(SignalLevels::PLATFORM, capabilities, display, config)
+    }
+
+    pub(crate) fn choose_with(
+        levels: SignalLevels,
+        capabilities: &[wgpu::SurfaceFormatCapabilities],
+        display: &Display,
+        config: DisplayOutputConfig,
+    ) -> Result<Self, ClientError> {
         Space::candidates(config.color_space, display)
             .into_iter()
             .find_map(|space| {
@@ -267,7 +311,11 @@ impl SurfaceOutput {
                     .map(|format| Self {
                         format,
                         color_space: space.surface(),
-                        encoding: space.encoding(display, dither_for(config.dither, format)),
+                        encoding: space.encoding(
+                            display,
+                            dither_for(config.dither, format),
+                            levels,
+                        ),
                     })
             })
             .ok_or(ClientError::SurfaceOutputUnsupported {
@@ -280,6 +328,14 @@ impl SurfaceOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn relative(
+        capabilities: &[wgpu::SurfaceFormatCapabilities],
+        display: &Display,
+        config: DisplayOutputConfig,
+    ) -> Result<SurfaceOutput, ClientError> {
+        SurfaceOutput::choose_with(SignalLevels::Relative, capabilities, display, config)
+    }
 
     fn offered(
         entries: &[(wgpu::TextureFormat, wgpu::SurfaceColorSpaces)],
@@ -340,8 +396,8 @@ mod tests {
         let display = Display::Managed(ColorVolume::srgb_display());
         let config = DisplayOutputConfig::default();
 
-        let deep = SurfaceOutput::choose(&managed_surface(), &display, config).unwrap();
-        let plain = SurfaceOutput::choose(&plain_surface(), &display, config).unwrap();
+        let deep = relative(&managed_surface(), &display, config).unwrap();
+        let plain = relative(&plain_surface(), &display, config).unwrap();
 
         assert_eq!(deep.format, wgpu::TextureFormat::Rgb10a2Unorm);
         assert_eq!(deep.color_space, wgpu::SurfaceColorSpace::Srgb);
@@ -367,9 +423,9 @@ mod tests {
             wgpu::SurfaceColorSpaces::SRGB | wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
         )]);
 
-        let pq = SurfaceOutput::choose(&managed_surface(), &display, config).unwrap();
-        let scrgb = SurfaceOutput::choose(&without_pq, &display, config).unwrap();
-        let sdr = SurfaceOutput::choose(&plain_surface(), &display, config).unwrap();
+        let pq = relative(&managed_surface(), &display, config).unwrap();
+        let scrgb = relative(&without_pq, &display, config).unwrap();
+        let sdr = relative(&plain_surface(), &display, config).unwrap();
 
         assert_eq!(pq.format, wgpu::TextureFormat::Rgb10a2Unorm);
         assert_eq!(pq.color_space, wgpu::SurfaceColorSpace::Bt2100Pq);
@@ -385,7 +441,7 @@ mod tests {
             scrgb.color_space,
             wgpu::SurfaceColorSpace::ExtendedSrgbLinear
         );
-        assert_eq!(scrgb.encoding.signal, Signal::ExtendedLinear);
+        assert_eq!(scrgb.encoding.signal, Signal::ExtendedLinear { scale: 1.0 });
         assert_eq!(scrgb.encoding.primaries, ColorPrimaries::Bt709);
         assert_eq!(scrgb.encoding.target, hdr_display());
         assert_eq!(scrgb.encoding.dither, None);
@@ -397,12 +453,51 @@ mod tests {
     }
 
     #[test]
+    fn absolute_levels_put_pq_and_scrgb_at_the_displays_own_white() {
+        let display = Display::Managed(hdr_display());
+        let config = DisplayOutputConfig::default();
+        let without_pq = offered(&[(
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::SurfaceColorSpaces::SRGB | wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
+        )]);
+
+        let pq = SurfaceOutput::choose_with(
+            SignalLevels::Absolute,
+            &managed_surface(),
+            &display,
+            config,
+        )
+        .unwrap();
+        let scrgb =
+            SurfaceOutput::choose_with(SignalLevels::Absolute, &without_pq, &display, config)
+                .unwrap();
+
+        assert_eq!(pq.color_space, wgpu::SurfaceColorSpace::Bt2100Pq);
+        assert_eq!(pq.encoding.signal, Signal::Pq { white_nits: 250.0 });
+        assert_eq!(pq.encoding.target, hdr_display());
+        assert_eq!(
+            scrgb.encoding.signal,
+            Signal::ExtendedLinear {
+                scale: 250.0 / SCRGB_UNIT_NITS
+            }
+        );
+        assert_eq!(scrgb.encoding.target, hdr_display());
+    }
+
+    #[test]
+    fn the_platform_levels_are_absolute_only_on_windows() {
+        assert_eq!(
+            SignalLevels::PLATFORM == SignalLevels::Absolute,
+            cfg!(windows)
+        );
+    }
+
+    #[test]
     fn a_wide_gamut_sdr_display_gets_display_p3() {
         let display = Display::Managed(sdr_volume(ColorPrimaries::DisplayP3, 203.0));
 
         let output =
-            SurfaceOutput::choose(&managed_surface(), &display, DisplayOutputConfig::default())
-                .unwrap();
+            relative(&managed_surface(), &display, DisplayOutputConfig::default()).unwrap();
 
         assert_eq!(output.color_space, wgpu::SurfaceColorSpace::DisplayP3);
         assert_eq!(output.format, wgpu::TextureFormat::Rgb10a2Unorm);
@@ -415,8 +510,7 @@ mod tests {
         let display = Display::Unmanaged(hdr_display());
 
         let output =
-            SurfaceOutput::choose(&managed_surface(), &display, DisplayOutputConfig::default())
-                .unwrap();
+            relative(&managed_surface(), &display, DisplayOutputConfig::default()).unwrap();
 
         assert_eq!(output.color_space, wgpu::SurfaceColorSpace::Srgb);
         assert_eq!(output.encoding.target, hdr_display());
@@ -438,10 +532,10 @@ mod tests {
             ..DisplayOutputConfig::default()
         };
 
-        let forced = SurfaceOutput::choose(&managed_surface(), &display, float).unwrap();
+        let forced = relative(&managed_surface(), &display, float).unwrap();
 
         assert!(matches!(
-            SurfaceOutput::choose(&managed_surface(), &display, config),
+            relative(&managed_surface(), &display, config),
             Err(ClientError::SurfaceOutputUnsupported {
                 color_space: OutputColorSpace::Pq,
                 format: OutputFormat::Rgba8,

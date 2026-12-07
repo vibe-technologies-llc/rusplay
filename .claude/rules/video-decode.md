@@ -8,13 +8,13 @@ paths:
 - `VideoDecoder` is the backend-neutral trait: one `EncodedFrame` (a whole access unit / temporal
   unit; its `data` is a `FrameBytes` that derefs to the payload and may skip a leading prefix of
   its allocation, so decoders read it as `&[u8]`) in, at most one `DecodedFrame` out, plus `flush` for the frames a reordering stream
-  still holds. Backends are VAAPI, NVDEC and software. VAAPI and NVDEC each have their own cargo
-  feature. The software backend is compiled by `software` (rav1d AV1), `ffmpeg` (libavcodec H.264
+  still holds. Backends are VAAPI, NVDEC, Media Foundation (Windows) and software. VAAPI, NVDEC and
+  Media Foundation (`mediafoundation`, inert off Windows) each have their own cargo feature. The software backend is compiled by `software` (rav1d AV1), `ffmpeg` (libavcodec H.264
   and HEVC), or both; with both off, `open` returns `BackendNotCompiled`.
   `rusplay_decode::open(codec, &VideoDecoderConfig)` dispatches on the config's backend and returns
   `BackendNotCompiled` when that backend is not compiled and `CodecUnsupported` when it cannot
-  decode the codec. The backend types (`VaapiDecoder`, `NvdecDecoder`, `Rav1dDecoder`,
-  `FfmpegDecoder`) are public too. Decoders are not `Send`: a decoder lives on the thread that
+  decode the codec. The backend types (`VaapiDecoder`, `NvdecDecoder`, `MediaFoundationDecoder`,
+  `Rav1dDecoder`, `FfmpegDecoder`) are public too. Decoders are not `Send`: a decoder lives on the thread that
   created it.
 - `rusplay_decode::capabilities(&VideoDecoderConfig)` returns `Capabilities` (backend and a
   `FormatSet`), the formats the client announces in its `Hello`. Software: every AV1 chroma and
@@ -27,7 +27,10 @@ paths:
   4:4:4 and Profile 2 for 4:2:2 or 12-bit. NVDEC loads the driver, opens `gpu_index` and keeps a
   format when `cuvidGetDecoderCaps` reports it supported with its output surface in the mask
   (`format::decodes`, unit tested); a missing library or device is the same specific error as
-  `NvdecDecoder::new`. A backend that is not compiled is `BackendNotCompiled`.
+  `NvdecDecoder::new`. Media Foundation keeps a format when both the D3D11 video device of its
+  adapter has the DXVA profile with that output surface (`CheckVideoDecoderFormat`) and a
+  D3D11-aware decoder transform exists for the codec (below). A backend that is not compiled is
+  `BackendNotCompiled`.
 - `video.decoder.copy_output` (VAAPI only, default false) reads the completed decoder output
   through a libva image and uploads planar CPU frames, bypassing Vulkan DMA-BUF import. It is a
   compatibility path for drivers with corrupt shared-surface output and costs a GPU readback and
@@ -35,7 +38,7 @@ paths:
   NV12/P010/P012 into three planes with high-depth samples shifted to the low bits. The hardware
   pixel test compares copied HEVC 8-bit and 10-bit luma and chroma to native libva readback.
 - The decoder backend and its options are `video.decoder` in `rusplay-config`
-  (`VideoDecoderConfig`, tagged by `backend`: `vaapi`, `nvdec`, `software`).
+  (`VideoDecoderConfig`, tagged by `backend`: `vaapi`, `nvdec`, `media-foundation`, `software`).
 - `DecodedFrame` carries the display `resolution`, the `PixelFormat` (chroma and bit depth) the
   stream was coded in, the `color` the bitstream signals (`SignalledColor`, see below), the input
   `timestamp` and a `DecodedBuffer`:
@@ -46,6 +49,10 @@ paths:
     what `VK_EXT_image_drm_format_modifier` import needs. The `DmaBufFrame` is a lease: the
     buffer is not reused by the decoder until it is dropped, so it must outlive the GPU work
     that reads it. Importers dup the fd if the API takes ownership.
+  - `DecodedBuffer::SharedTexture(SharedTextureFrame)` from Media Foundation (Windows only): an
+    NT handle to a shared D3D11 `NV12` or `P010` texture and its allocation id, the key
+    `rusplay-scale`'s `SharedTextureImporter::import_planes` caches the D3D12 import under. It is
+    a lease too: the decoder does not write that texture again until the frame is dropped.
   - `DecodedBuffer::Cpu(CpuFrame)` from the software decoder (three planes, Y, U, V, borrowed
     from the decoder's own picture without a copy: a rav1d picture for AV1, an `AVFrame` for
     H.264 and HEVC) and from NVDEC (the same three planes in a
@@ -364,7 +371,7 @@ paths:
   pool that frames return to on drop. The client presents it like a software frame; zero-copy
   hand-off is `decode-nvdec-zero-copy` in `docs/PERFORMANCE.md`.
 - Colour does not come from `CUVIDEOFORMAT::video_signal_description`, which cannot say whether
-  the bitstream signalled anything. `src/nvdec/color.rs` runs the same `cros-codecs` header
+  the bitstream signalled anything. `src/color.rs` (shared with Media Foundation) runs the same `cros-codecs` header
   parsing and `HdrTracker` as VAAPI over each packet before it goes to the parser: the SPS of
   the first slice's PPS (H.264, HEVC first slice segment) or the sequence header (AV1, with
   `ref_frame_update` after each frame header so later headers parse), with IDR, IRAP or key frame
@@ -375,6 +382,51 @@ paths:
   deinterleaving and shifting, buffer recycling, colour from the fixtures and an injected HEVC
   mastering SEI, and the missing-library error. Everything that talks to the driver is unverified
   until `decode-nvdec-hardware` in `docs/FEATURES.md`.
+
+## Media Foundation (`mediafoundation` feature, Windows)
+
+- The feature is `all(feature = "mediafoundation", windows)` throughout and pulls the `windows`
+  crate from the Windows target table, so `--all-features` on Linux and macOS compiles nothing of
+  it. `MediaFoundationDecoder::new(codec, &MediaFoundationDecoderConfig)` opens
+  `video.decoder.adapter` (a `MediaFoundationAdapter`, `auto`, an index or `luid:<hex>`, the type
+  the Media Foundation encoder uses; `auto` is adapter 0 here and the presenting adapter in the
+  client, `client.md`), creates a D3D11 device on it with `D3D11_CREATE_DEVICE_VIDEO_SUPPORT` and
+  multithread protection, and wraps it in an `IMFDXGIDeviceManager`. The DXVA profile list of that
+  device decides `CodecUnsupported`, as for the other hardware backends. COM (multithreaded, or the
+  thread's existing apartment) and `MFStartup` are held for the decoder's life.
+- The transform is a synchronous video decoder from `MFTEnumEx` (`SYNCMFT | LOCALMFT |
+  SORTANDFILTER`): the inbox H.264 decoder and the HEVC and AV1 Video Extensions, which run on
+  DXVA when given a device manager. The first one whose attributes carry `MF_SA_D3D11_AWARE` is
+  used (`MediaFoundationTransformMissing`, `MediaFoundationNotD3d11Aware` otherwise). It gets
+  `MF_LOW_LATENCY`, the device manager, a progressive input type of the codec and the first output
+  type that is `NV12` or `P010`, renegotiated on `MF_E_TRANSFORM_STREAM_CHANGE` (at most four in a
+  row, else `MediaFoundationStreamChangeLoop`). The output stream must provide its own samples.
+- Per packet: the colour reader runs first, then one memory-buffer sample (time in 100 ns units
+  from the capture microseconds, `dxva::sample_time`) goes to `ProcessInput`; on
+  `MF_E_NOTACCEPTING` the waiting outputs are pulled and the input is retried once. Every output
+  is pulled until `MF_E_TRANSFORM_NEED_MORE_INPUT` and the newest wins. `flush` sends
+  `MFT_MESSAGE_COMMAND_DRAIN` and returns every remaining picture.
+- An output sample's buffer is an `IMFDXGIBuffer` naming a subresource of the decoder's texture
+  array. It is copied (`CopySubresourceRegion`, the visible size rounded up to even and clamped
+  to the decoder texture, `dxva::copy_extent`) into a pooled shared texture (`BIND_SHADER_RESOURCE`,
+  `MISC_SHARED | MISC_SHARED_NTHANDLE`, read-only NT handle), then a `D3D11_QUERY_EVENT` is spun
+  on until the copy is done (one second, else `SharedTextureCopyTimeout`), since D3D12 does not
+  wait on D3D11 work. The decoder's own surfaces are never leased. A pool slot is free when only
+  the pool holds its handle `Arc`; the pool grows to 8 (`OUTPUT_FRAMES_IN_FLIGHT`) and then fails
+  with `SurfacePoolExhausted`, and a new size or format replaces it.
+- The visible size is `MF_MT_MINIMUM_DISPLAY_APERTURE` over `MF_MT_FRAME_SIZE` (`dxva::visible_size`);
+  an aperture with a left or top offset is `CropOriginUnsupported`. Output is 4:2:0 only: 8-bit
+  `NV12`, 10-bit `P010`, never 4:2:2, 4:4:4 or 12-bit, which DXVA's standard profiles do not
+  decode (H.264 VLD no-FGT 8-bit, HEVC Main and Main10, AV1 Profile 0 8 and 10-bit).
+- Colour comes from `src/color.rs`, the `ColorReader` NVDEC uses (moved out of `nvdec/` to be
+  shared), so `DecodedFrame::color` is the bitstream's, never the media type's.
+- `src/dxva.rs` holds everything pure (profile GUIDs, the format table, the frame-size and
+  aperture arithmetic, sample time, LUID packing) and is unit tested on every platform; a
+  compile-time assertion keeps its subtype GUIDs equal to the `windows` crate's. Failed calls are
+  `DecodeError::MediaFoundation { call: MediaFoundationCall, source }`, a missing adapter
+  `AdapterMissing`. `tests/media_foundation.rs` decodes the 8-bit H.264 and HEVC, 10-bit HEVC and
+  8 and 10-bit AV1 fixtures on Windows and skips visibly without a device; nothing has run on
+  Windows hardware yet (`client-windows-decode-live-check` in `docs/FEATURES.md`).
 
 ## Fuzzing
 

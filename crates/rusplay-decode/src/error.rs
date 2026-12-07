@@ -1,11 +1,15 @@
 use std::{fmt, io};
 
+#[cfg(all(feature = "mediafoundation", windows))]
+use rusplay_config::MediaFoundationAdapter;
 use rusplay_core::{ChromaSubsampling, Codec};
 #[cfg(feature = "nvdec")]
 use rusplay_cuda::{CudaError, CudaStatus};
 #[cfg(all(feature = "vaapi", target_os = "linux"))]
 use rusplay_va::VaError;
 use thiserror::Error;
+#[cfg(all(feature = "mediafoundation", windows))]
+use windows::core::Error as WindowsError;
 
 use crate::Backend;
 
@@ -125,6 +129,42 @@ pub enum DecodeError {
     #[cfg(feature = "nvdec")]
     #[error("{call} failed with {status}")]
     Cuvid { call: CuvidCall, status: CudaStatus },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("{call} failed")]
+    MediaFoundation {
+        call: MediaFoundationCall,
+        #[source]
+        source: WindowsError,
+    },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("{call} succeeded without returning its object")]
+    MediaFoundationNoObject { call: MediaFoundationCall },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("a {bytes} byte packet does not fit a media foundation buffer")]
+    MediaFoundationPacketTooLarge { bytes: usize },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("there is no display adapter {adapter}")]
+    AdapterMissing { adapter: MediaFoundationAdapter },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("no media foundation transform decodes {codec}")]
+    MediaFoundationTransformMissing { codec: Codec },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("no media foundation {codec} decoder outputs d3d11 textures")]
+    MediaFoundationNotD3d11Aware { codec: Codec },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the media foundation {codec} decoder offers neither nv12 nor p010 output")]
+    MediaFoundationOutputTypeMissing { codec: Codec },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the media foundation {codec} decoder output a sample without a d3d11 texture")]
+    MediaFoundationOutputNotTexture { codec: Codec },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error(
+        "the media foundation {codec} decoder changed its output format {changes} times in a row"
+    )]
+    MediaFoundationStreamChangeLoop { codec: Codec, changes: u32 },
+    #[cfg(all(feature = "mediafoundation", windows))]
+    #[error("the gpu did not finish copying a decoded {codec} picture within {waited_ms} ms")]
+    SharedTextureCopyTimeout { codec: Codec, waited_ms: u64 },
     #[error("the {backend} decoder cannot decode {codec} at {width}x{height}")]
     ResolutionUnsupported {
         backend: Backend,
@@ -268,6 +308,100 @@ impl fmt::Display for CuvidCall {
             Self::ParseVideoData => "cuvidParseVideoData",
         })
     }
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaFoundationCall {
+    InitializeCom,
+    Startup,
+    CreateDxgiFactory,
+    EnumAdapters,
+    AdapterDescription,
+    CreateDevice,
+    DeviceInterface,
+    CreateDeviceManager,
+    ResetDevice,
+    DecoderProfile,
+    EnumTransforms,
+    ActivateTransform,
+    TransformAttributes,
+    SetLowLatency,
+    SetD3dManager,
+    CreateMediaType,
+    SetMediaTypeAttribute,
+    SetInputType,
+    OutputAvailableType,
+    SetOutputType,
+    OutputCurrentType,
+    OutputTypeAttribute,
+    OutputStreamInfo,
+    BeginStreaming,
+    CreateSample,
+    CreateBuffer,
+    LockBuffer,
+    ProcessInput,
+    ProcessOutput,
+    Drain,
+    SampleBuffer,
+    TextureOfBuffer,
+    CreateTexture,
+    CreateSharedHandle,
+    CreateQuery,
+    QueryData,
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+impl fmt::Display for MediaFoundationCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InitializeCom => "CoInitializeEx",
+            Self::Startup => "MFStartup",
+            Self::CreateDxgiFactory => "CreateDXGIFactory1",
+            Self::EnumAdapters => "IDXGIFactory1::EnumAdapters1",
+            Self::AdapterDescription => "IDXGIAdapter1::GetDesc1",
+            Self::CreateDevice => "D3D11CreateDevice",
+            Self::DeviceInterface => "ID3D11Device::QueryInterface",
+            Self::CreateDeviceManager => "MFCreateDXGIDeviceManager",
+            Self::ResetDevice => "IMFDXGIDeviceManager::ResetDevice",
+            Self::DecoderProfile => "ID3D11VideoDevice::GetVideoDecoderProfile",
+            Self::EnumTransforms => "MFTEnumEx",
+            Self::ActivateTransform => "IMFActivate::ActivateObject",
+            Self::TransformAttributes => "IMFTransform::GetAttributes",
+            Self::SetLowLatency => "IMFAttributes::SetUINT32(MF_LOW_LATENCY)",
+            Self::SetD3dManager => "IMFTransform::ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER)",
+            Self::CreateMediaType => "MFCreateMediaType",
+            Self::SetMediaTypeAttribute => "IMFMediaType::SetGUID",
+            Self::SetInputType => "IMFTransform::SetInputType",
+            Self::OutputAvailableType => "IMFTransform::GetOutputAvailableType",
+            Self::SetOutputType => "IMFTransform::SetOutputType",
+            Self::OutputCurrentType => "IMFTransform::GetOutputCurrentType",
+            Self::OutputTypeAttribute => "IMFMediaType::GetUINT64(MF_MT_FRAME_SIZE)",
+            Self::OutputStreamInfo => "IMFTransform::GetOutputStreamInfo",
+            Self::BeginStreaming => {
+                "IMFTransform::ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING)"
+            }
+            Self::CreateSample => "MFCreateSample",
+            Self::CreateBuffer => "MFCreateMemoryBuffer",
+            Self::LockBuffer => "IMFMediaBuffer::Lock",
+            Self::ProcessInput => "IMFTransform::ProcessInput",
+            Self::ProcessOutput => "IMFTransform::ProcessOutput",
+            Self::Drain => "IMFTransform::ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN)",
+            Self::SampleBuffer => "IMFSample::GetBufferByIndex",
+            Self::TextureOfBuffer => "IMFDXGIBuffer::GetResource",
+            Self::CreateTexture => "ID3D11Device::CreateTexture2D",
+            Self::CreateSharedHandle => "IDXGIResource1::CreateSharedHandle",
+            Self::CreateQuery => "ID3D11Device::CreateQuery",
+            Self::QueryData => "ID3D11DeviceContext::GetData",
+        })
+    }
+}
+
+#[cfg(all(feature = "mediafoundation", windows))]
+pub(crate) fn media_foundation(
+    call: MediaFoundationCall,
+) -> impl FnOnce(WindowsError) -> DecodeError {
+    move |source| DecodeError::MediaFoundation { call, source }
 }
 
 #[cfg(test)]

@@ -23,6 +23,9 @@ Commands:
                          cargo +nightly fuzz run in fuzz/, with -O for the decode_* targets
   xpsnr-reference <DIR>  Write the XPSNR reference sequences to DIR and print FFmpeg's scores
   overlay-fonts          Regenerate the stream overlay's font subsets with fontTools
+  package-windows        Build rusplay.exe and rusplay-hostd.exe for x86_64-pc-windows-msvc
+                         (through cargo-xwin off Windows) and zip them with the licences into
+                         target/package/
   help                   Print this help
 ";
 
@@ -49,6 +52,7 @@ pub enum Command {
         directory: PathBuf,
     },
     OverlayFonts,
+    PackageWindows,
     Help,
 }
 
@@ -72,6 +76,7 @@ where
         "lint" => Command::Lint,
         "nested" => Command::Nested,
         "overlay-fonts" => Command::OverlayFonts,
+        "package-windows" => Command::PackageWindows,
         "fmt" => parse_format(&mut parser)?,
         "comments" => Command::Comments {
             files: values(&mut parser)?
@@ -87,7 +92,12 @@ where
 
     if matches!(
         command,
-        Command::Help | Command::Check | Command::Lint | Command::Nested | Command::OverlayFonts
+        Command::Help
+            | Command::Check
+            | Command::Lint
+            | Command::Nested
+            | Command::OverlayFonts
+            | Command::PackageWindows
     ) {
         reject_rest(&mut parser)?;
     }

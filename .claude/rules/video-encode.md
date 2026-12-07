@@ -9,8 +9,9 @@ paths:
   thread). `rusplay_encode::open` picks the backend from `VideoEncoderConfig` and returns
   `BackendNotCompiled` for a backend whose cargo feature is off. `reads_planes` says whether the
   encoder takes `encode_planes(&YuvFrame, timestamp)`, a borrowed view of planar samples with
-  their own strides that it reads in place (VAAPI, whose `pack` is the only copy; the host's
-  readback uses it so no intermediate `Frame` is filled); the others return `PlanesUnsupported`
+  their own strides that it reads in place (VAAPI, whose `pack` is the only copy, and Media
+  Foundation, which packs into its input buffer; the host's readback uses it so no intermediate
+  `Frame` is filled); the others return `PlanesUnsupported`
   and take a `Frame`.
 - Backend matrix:
 
@@ -18,6 +19,7 @@ paths:
   |---|---|---|---|
   | VAAPI | H.264, HEVC, AV1 | 4:2:0; 4:2:2/4:4:4 HEVC and 4:4:4 AV1 where the driver exposes it; 10-bit HEVC/AV1, 12-bit HEVC | DMA-BUF import, zero copy; CPU frames uploaded |
   | NVENC | H.264, HEVC, AV1 | 4:2:0; 4:2:2 and 4:4:4 H.264/HEVC (8/10-bit) where the GPU reports it (4:2:2 and 10-bit H.264 on Blackwell); 10-bit HEVC/AV1; no 12-bit, no AV1 above 4:2:0 (SDK 13.0) | linear DMA-BUF or opaque Vulkan fd as CUDA external memory, zero copy; CPU frames uploaded |
+  | Media Foundation (Windows) | H.264, HEVC, AV1 | 4:2:0 only; H.264 8-bit (High), HEVC Main/Main10, AV1 Main 8/10-bit where a hardware transform accepts it | CPU frames packed into NV12/P010 memory buffers |
   | x264 | H.264 | 4:2:0, 4:2:2, 4:4:4 (High 4:2:2 / High 4:4:4 Predictive), 8/10-bit | CPU |
   | x265 | HEVC | 4:2:0, 4:2:2, 4:4:4 (RExt), 8/10/12-bit | CPU |
   | SVT-AV1 | AV1 | 4:2:0 (Main profile) | CPU |
@@ -29,7 +31,9 @@ paths:
   stream format with the client. It walks every codec, chroma and depth: VAAPI opens
   `encoder.device` and runs the same profile, entry point and RT format queries as `open`
   (`select` in `src/vaapi/mod.rs`); NVENC loads the driver, opens a CUDA context and encode session
-  on `encoder.gpu_index` and runs the same `Probe` as `open` (`src/nvenc/mod.rs`); x265 asks `x265_api_query` for each depth; x264 and SVT-AV1
+  on `encoder.gpu_index` and runs the same `Probe` as `open` (`src/nvenc/mod.rs`); Media
+  Foundation enumerates and configures the adapter's hardware transforms with the same `select` as
+  `open` (`src/mediafoundation/mod.rs`); x265 asks `x265_api_query` for each depth; x264 and SVT-AV1
   answer from the same `supports` predicates their `open` checks. A backend whose feature is off
   is `BackendNotCompiled`. Tests hold `capabilities` and `open` to the same answer for every pair.
   `Capabilities::format_set` is the same answer as a `FormatSet`, which the host session
@@ -668,14 +672,108 @@ paths:
   first-frame resolution, AV1 HDR10 through rav1d) skip visibly without the driver (a failure under `RUSPLAY_REQUIRE_HW=1`); none has run
   on NVIDIA hardware yet (`encode-nvenc-hardware` in `docs/FEATURES.md`).
 
+## Media Foundation (`mediafoundation` feature)
+
+- Windows only: the module compiles under `all(feature = "mediafoundation", windows)`, and the
+  feature is inert elsewhere. `rusplay-host`, `rusplay-hostd` and `rusplay-app` forward it like
+  `nvenc`. Config: `[video.encoder] backend = "media-foundation"` with `adapter` (`"auto"`, a DXGI
+  enumeration index such as `"1"`, or `"luid:<16 hex digits>"`; LUIDs change across reboots, so a
+  hand-written config uses the index), `rate_control` and `params`.
+- COM lifetime (`src/mediafoundation/com.rs`): every entry point (`new`, `capabilities`, `encode`,
+  `encode_planes`, `set_bitrate`, `Drop`) joins the multithreaded apartment with
+  `CoInitializeEx(COINIT_MULTITHREADED)` for its duration (`Apartment`, which leaves without
+  `CoUninitialize` when the thread already sits in a single-threaded apartment), and the encoder
+  holds an `MFStartup(MF_VERSION, MFSTARTUP_LITE)` reference (`Runtime`, `MFShutdown` on drop;
+  both are reference counted by the system). The transform is dropped before the runtime. Hardware
+  transforms are free-threaded objects created in the MTA and only ever called from an MTA thread,
+  which is why `MediaFoundationEncoder` is `Send` by an `unsafe impl` although the `windows`
+  interface types are not. All `unsafe` is the COM calls inside `com.rs`'s small wrappers
+  (`Transform`, `Locked` buffer, the sample builders); the rest of the module is safe.
+- Adapter: `auto` is the first non-software DXGI adapter (`IDXGIFactory1::EnumAdapters1`), which
+  is the primary display adapter, or no filter at all when DXGI cannot list; an index or LUID must
+  name a listed adapter (`AdapterMissing`, DXGI failures are `AdapterEnumeration`). The LUID goes
+  to `MFTEnum2` as `MFT_ENUM_ADAPTER_LUID` (8 bytes, low part first), with
+  `MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER` and the codec subtype as the output
+  type. `resolve` fills an `auto` adapter with the host's `Gpu::luid` (`auto.md`).
+- Selection (`select`, shared by `capabilities` and `open`): a pair counts only at 4:2:0 and at a
+  depth the module has a profile for (H.264 High 8-bit, HEVC Main/Main10, AV1 Main 8/10-bit),
+  otherwise `ChromaUnsupported`/`BitDepthUnsupported` before any COM call. Then every hardware
+  transform of the codec is tried in the order `MFTEnum2` sorted them: activate, check
+  `MF_TRANSFORM_ASYNC` (`MftNotAsync`), set `MF_TRANSFORM_ASYNC_UNLOCK` and `MF_LOW_LATENCY`, take
+  `ICodecAPI` and `IMFMediaEventGenerator`, and configure (below). The first that accepts wins; a
+  transform that refuses is shut down and the next is tried. No transform for the codec is
+  `CodecUnsupported`, a refused media type at 10 bits is `BitDepthUnsupported`, otherwise the last
+  refusal is returned. `capabilities` probes every pair at 1280x720 with the default video config
+  and the configured adapter, rate control and params, so the hardware tests hold it equal to
+  `open` (`capabilities_match_what_opens`).
+- Configuration order: the `ICodecAPI` values from `codec_api::stream_settings` (low latency, no
+  B-frames, an infinite GOP, then the user's `params`, then the rate control), the output type
+  (codec subtype, size, frame rate, square pixels, progressive, `MF_MT_AVG_BITRATE`, the profile
+  in `MF_MT_MPEG2_PROFILE`, primaries, transfer, matrix, nominal range and chroma siting, and
+  `MF_MT_MAX_MASTERING_LUMINANCE`, `MF_MT_MIN_MASTERING_LUMINANCE` (0.0001 cd/m², the
+  `Luminance` unit), `MF_MT_MAX_LUMINANCE_LEVEL` and `MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL` from
+  `video.color.hdr`), then the input type (the transform's own NV12 or P010 offer with the same
+  size, rate and colour laid over it, or a type built from scratch when it lists none; an offer
+  without that subtype is `MediaTypeRejected`), then `MFT_MESSAGE_NOTIFY_BEGIN_STREAMING` and
+  `START_OF_STREAM`. Display P3 and custom primaries have no `MFVideoPrimaries` code and fail at
+  open with `ColorPrimariesUnsignalable`. Media Foundation has no attribute for the mastering
+  display primaries, so the ST 2086 primaries are not signalled (`encode-mf-hdr-primaries`).
+- `ICodecAPI` values and their refusal: the low-latency three (`CODECAPI_AVLowLatencyMode`,
+  `CODECAPI_AVEncMPVDefaultBPictureCount` 0, `CODECAPI_AVEncMPVGOPSize` `u32::MAX`) are skipped
+  when refused; the rate-control mode (`Cbr` is `eAVEncCommonRateControlMode_CBR`, `Vbr`
+  `PeakConstrainedVBR` with the maximum as `CODECAPI_AVEncCommonMaxBitRate`, `ConstantQuality`
+  `Quality` with `CODECAPI_AVEncVideoEncodeQP`, AV1 `qp * 5` up to 255) is
+  `RateControlUnsupported` when refused; `CODECAPI_AVEncCommonMeanBitRate` (bits per second) is
+  `CodecApiValue`; the buffer size (`video.vbv_frames` frames at the peak rate, `src/rate.rs`) is
+  skipped when refused. Every value is set without asking `IsSupported` first, which some vendors
+  do not implement.
+- `params` keys, all `u32`: `quality-vs-speed` (`CODECAPI_AVEncCommonQualityVsSpeed`, 0 to 100),
+  `gop-size`, `min-qp`, `max-qp` (`CODECAPI_AVEncVideoMinQP`/`MaxQP`). Another key is
+  `UnknownParameter`, a bad value `InvalidParameterValue`, both at open before COM; a value the
+  transform refuses is `DriverParameterUnsupported` naming the key.
+- Input follows the CPU input contract: `reads_planes` is true, and `encode_planes` packs the
+  `YuvFrame` straight into a new `MFCreateMemoryBuffer` per frame (`pack.rs`: NV12, or P010 with
+  the samples in the top 10 bits, little-endian; rows of the width rounded up to even, the odd
+  column repeated; chroma after the luma), so there is one copy. `encode(&Frame)` takes a
+  `FrameBuffer::Shm` through `YuvFrame::from_frame`; anything else is `CpuFrameRequired`. The
+  sample time is the capture timestamp in 100 ns units and the duration one frame at the stream
+  rate. Zero-copy D3D11 input is `host-windows-encode-d3d11` in `docs/FEATURES.md`.
+- Events (`Session::exchange`): `METransformNeedInput` grants one input credit, and a frame is
+  submitted with `ProcessInput` only against a credit, so one frame is in flight;
+  `METransformHaveOutput` calls `ProcessOutput` once (with a sample the module allocates, of the
+  stream's `cbSize` or the raw frame size, unless the transform provides its own);
+  `MF_E_TRANSFORM_STREAM_CHANGE` renegotiates the output type from the transform's first offer;
+  `MEError` or a failed event status is `MftFailed`. The call waits on `GetEvent` until its frame's
+  output arrives. A transform that asks for the next input before it emits the current output
+  (pipelined) makes the wait switch to polling (`MF_EVENT_FLAG_NO_WAIT` every 250 µs) for at most
+  50 ms, after which `encode` returns `None` and the output comes out of a later call; outputs are
+  queued and returned one per call in order.
+- Output: the sample is read with `ConvertToContiguousBuffer` into a `FramePool` buffer through
+  `AccessUnit` (an AV1 temporal delimiter is prepended when missing), the timestamp is the
+  output's sample time (else the oldest submitted one), and `keyframe` is
+  `MFSampleExtension_CleanPoint` or, failing that, the bitstream (`stream.rs`: an H.264 IDR slice,
+  an HEVC IRAP, an AV1 sequence header). `request_keyframe` sets
+  `CODECAPI_AVEncVideoForceKeyFrame` before the next input; `set_bitrate` sets
+  `CODECAPI_AVEncCommonMeanBitRate` on the running transform (a no-op under constant QP, and
+  stored for a session not yet open). With `video.resolution` unset, `new` validates the choice at
+  1280x720 and the session opens on the first frame; a later size is `FrameResolutionMismatch`.
+- Tests (`src/mediafoundation/tests.rs` and each module's own): the codec API mapping, params,
+  media type attributes (colour codes, profiles, HDR levels), packing, keyframe detection, adapter
+  choice, refusals and time units are pure and run under Wine
+  (`CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine WINEDEBUG=-all cargo xwin test --target
+  x86_64-pc-windows-msvc -p rusplay-encode --features mediafoundation`); `capabilities` against
+  `open`, keyframes on start and on request, every rate control and first-frame resolution need a
+  hardware transform and skip visibly without one (failing under `RUSPLAY_REQUIRE_HW=1`). None has
+  run on Windows hardware yet (`host-windows-encode` in `docs/FEATURES.md`).
+
 ## Device input
 
 - `rusplay_encode::device` says what GPU memory a hardware backend takes, always compiled so the
   host can plan without the backend feature: `device_input(backend, format)` gives the
   `DeviceMemory` (`DmaBuf` for VAAPI, `OpaqueFd` for NVENC), the `DevicePlanes` (`SemiPlanar` for
   4:2:0, `Planar` for NVENC 4:4:4; samples above 8 bits sit in the high bits in both) and the
-  fourcc, or `None` (software backends, VAAPI above 4:2:0, whose DMA-BUF formats are packed, and
-  NVENC 12-bit). NVENC 4:2:2 is `SemiPlanar` `NV16`/`P210`. `check_device_layout` checks a plane layout against it: the plane
+  fourcc, or `None` (software backends, Media Foundation, which takes CPU frames only, VAAPI above
+  4:2:0, whose DMA-BUF formats are packed, and NVENC 12-bit). NVENC 4:2:2 is `SemiPlanar` `NV16`/`P210`. `check_device_layout` checks a plane layout against it: the plane
   count for VAAPI, `nvenc::layout::dma_buf_layout` for NVENC (`BackendNotCompiled` without the
   feature). Tests hold both tables to `vaapi::format` and `nvenc::layout`.
 

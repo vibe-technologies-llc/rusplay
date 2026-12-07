@@ -159,9 +159,21 @@ paths:
     `wl_surface` pointers off gpui's `Window`.
   - `unicode-segmentation` (pure Rust) gives the text field grapheme boundaries.
 - **OS bindings off Linux** are the pure-Rust binding crates, each in a target table of the
-  crate that needs it: `windows-sys` (Win32, with only the API features used) on Windows, `libc`
+  crate that needs it: `windows-sys` (Win32, with only the API features used) on Windows, and
+  `windows` where COM is needed (`rusplay-audio/wasapi`: `IMMDeviceEnumerator`, `IAudioClient`;
+  `rusplay-encode/mediafoundation`: the Media Foundation transforms, `ICodecAPI` and DXGI adapter
+  listing, with `Win32_System_Ole` because `VARIANT` needs it; `rusplay-decode/mediafoundation`:
+  the decoder transforms, `IMFDXGIDeviceManager`, D3D11 and its video device; `rusplay-client`:
+  DXGI output description and DisplayConfig for the display query; kept at wgpu-hal's version,
+  0.62, `default-features = false` through the workspace entry), `libc`
   for the few unix calls macOS needs (`gethostname`, `pthread_set_qos_class_self_np`), and the
   `objc2` family (`objc2`, `objc2-foundation`, `objc2-app-kit`, `objc2-quartz-core`,
   `objc2-core-graphics`, with `block2` and `dispatch2`) for AppKit on macOS. `gilrs` (gamepads), `socket2` (socket options) and
   `getrandom` (randomness) are the portable crates that replace Linux-only code. None of them
   builds C.
+- **ViGEmBus** is spoken by hand over `DeviceIoControl` (`rusplay-input/src/win32/vigem/`), not
+  through the `vigem-client` crate or the ViGEmClient C library: the IOCTL codes and the
+  `#[repr(C)]` request layouts are transcribed from ViGEmClient's `include/ViGEm/km/BusShared.h`
+  and `Common.h` at master commit `b66d02d` (2023-09-08), the interface of bus release v1.22.0
+  (`COMMON_VERSION` 1, `VIGEM_PLUGIN_TARGET` and the DS4 `_EX` submit included). The tests assert
+  every code, size and offset, so a later header that moves one fails there first.

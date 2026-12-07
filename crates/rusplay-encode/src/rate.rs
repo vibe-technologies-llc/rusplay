@@ -2,7 +2,8 @@
     feature = "x264",
     feature = "x265",
     all(feature = "vaapi", target_os = "linux"),
-    feature = "nvenc"
+    feature = "nvenc",
+    all(feature = "mediafoundation", windows)
 ))]
 pub fn vbv_buffer_kbit(
     bitrate_kbps: u32,
@@ -22,7 +23,8 @@ pub fn vbv_buffer_kbit(
         feature = "x264",
         feature = "x265",
         all(feature = "vaapi", target_os = "linux"),
-        feature = "nvenc"
+        feature = "nvenc",
+        all(feature = "mediafoundation", windows)
     )
 ))]
 mod tests {

@@ -3,13 +3,15 @@ mod sample;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    os::fd::{AsFd, BorrowedFd},
-    sync::mpsc,
-    time::Duration,
-};
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsFd, BorrowedFd};
+#[cfg(windows)]
+use std::os::windows::io::{AsHandle, BorrowedHandle};
+use std::{sync::mpsc, time::Duration};
 
-use rusplay_capture::{Frame, FrameBuffer, OutputRequest, Plane, ShmFallback};
+#[cfg(target_os = "linux")]
+use rusplay_capture::Plane;
+use rusplay_capture::{Frame, FrameBuffer, OutputRequest, SCRGB_FOURCC, ShmFallback};
 use rusplay_config::{Config, StreamColorMode};
 use rusplay_core::{
     ChromaSiting, Codec, CodecFormat, ColorSpace, EncodedFrame, FormatSet, FrameRate, PixelFormat,
@@ -17,11 +19,16 @@ use rusplay_core::{
 };
 use rusplay_encode::{OutputIndex, Recovery, VideoEncoder, input::fourcc_for};
 use rusplay_protocol::StreamDescription;
+#[cfg(windows)]
+use rusplay_scale::SharedTextureImporter;
 use rusplay_scale::{
-    ColorConverter, ColorMapSettings, ColorMapper, ConvertSettings, DmaBuf, DmaBufImporter,
-    DmaBufPlane, ExportedFrame, GpuFenceWait, GpuFenceWaiter, InputLight, LineariseSettings,
-    Lineariser, PlaneLayout, ScaleError, ScalePipelines, ScaleSettings, Scaler, SourceChannels,
-    WriteFence, YuvFrame, can_export, wait_for_writes,
+    ColorConverter, ColorMapSettings, ColorMapper, ConvertSettings, ExportedFrame, InputLight,
+    LineariseSettings, Lineariser, PlaneLayout, ScaleError, ScalePipelines, ScaleSettings, Scaler,
+    ScrgbEncoder, SourceChannels, YuvFrame, can_export,
+};
+#[cfg(target_os = "linux")]
+use rusplay_scale::{
+    DmaBuf, DmaBufImporter, DmaBufPlane, GpuFenceWait, GpuFenceWaiter, WriteFence, wait_for_writes,
 };
 
 use self::place::{Canvas, Placer};
@@ -45,6 +52,9 @@ const CANVAS_UPLOAD: UploadFormat = UploadFormat {
 };
 const CONSECUTIVE_IMPORT_FAILURES: u32 = 60;
 const GPU_FENCE_POLL_ALLOWANCE: Duration = Duration::from_millis(500);
+
+#[cfg(not(target_os = "linux"))]
+enum GpuFenceWait {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StreamFormat {
@@ -230,8 +240,14 @@ pub(crate) struct GpuPipeline {
     configured_resolution: Option<Resolution>,
     pipelines: ScalePipelines,
     fallback: Option<ShmFallback>,
+    #[cfg(target_os = "linux")]
     importer: Option<DmaBufImporter>,
+    #[cfg(target_os = "linux")]
     fence_waiter: Option<GpuFenceWaiter>,
+    #[cfg(windows)]
+    shared_importer: Option<SharedTextureImporter>,
+    scrgb: Option<ScrgbEncoder>,
+    scrgb_targets: Vec<Option<Linear>>,
     uploads: Vec<Option<Upload>>,
     route: Option<(RouteKey, Route)>,
     composite_route: Option<(RouteKey, Route)>,
@@ -332,6 +348,7 @@ impl GpuPipeline {
         fallback: Option<ShmFallback>,
         pipelines: ScalePipelines,
     ) -> Self {
+        #[cfg(target_os = "linux")]
         let fence_waiter = config
             .capture
             .dmabuf_gpu_fence_wait
@@ -347,8 +364,14 @@ impl GpuPipeline {
             config,
             pipelines,
             fallback,
+            #[cfg(target_os = "linux")]
             importer: None,
+            #[cfg(target_os = "linux")]
             fence_waiter,
+            #[cfg(windows)]
+            shared_importer: None,
+            scrgb: None,
+            scrgb_targets: Vec::new(),
             uploads: Vec::new(),
             route: None,
             composite_route: None,
@@ -381,7 +404,7 @@ impl GpuPipeline {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn hands_off(&self) -> bool {
         self.handoff.active().is_some()
     }
@@ -391,19 +414,40 @@ impl GpuPipeline {
             FrameBuffer::Shm { data, stride } => {
                 self.upload_shm(slot, frame, data, *stride).map(Some)
             }
+            #[cfg(target_os = "linux")]
             FrameBuffer::DmaBuf {
                 fd,
                 modifier,
                 planes,
                 ..
-            } => match self.import(frame, fd.as_fd(), *modifier, planes) {
-                Ok(source) => {
-                    self.import_failures = 0;
-                    Ok(Some(source))
-                }
-                Err(error) => self.import_failed(error),
-            },
+            } => {
+                let imported = self.import(frame, fd.as_fd(), *modifier, planes);
+                self.imported(imported)
+            }
+            #[cfg(target_os = "linux")]
             FrameBuffer::OpaqueFd { .. } => Err(HostError::CaptureOpaqueFd),
+            #[cfg(windows)]
+            FrameBuffer::SharedTexture {
+                handle, allocation, ..
+            } => {
+                let imported = self.import_shared(slot, frame, handle.as_handle(), *allocation);
+                self.imported(imported)
+            }
+            #[cfg(windows)]
+            FrameBuffer::SharedMemory { .. } => Err(HostError::CaptureSharedMemory),
+        }
+    }
+
+    fn imported(
+        &mut self,
+        imported: Result<Source, HostError>,
+    ) -> Result<Option<Source>, HostError> {
+        match imported {
+            Ok(source) => {
+                self.import_failures = 0;
+                Ok(Some(source))
+            }
+            Err(error) => self.import_failed(error),
         }
     }
 
@@ -436,12 +480,7 @@ impl GpuPipeline {
         data: &[u8],
         stride: u32,
     ) -> Result<Source, HostError> {
-        check_shm_frame(
-            data,
-            stride,
-            frame.resolution.width,
-            frame.resolution.height,
-        )?;
+        check_shm_frame(data, stride, frame.format, frame.resolution)?;
 
         let format = upload_format_for(frame.format)?;
 
@@ -467,6 +506,21 @@ impl GpuPipeline {
             extent(frame.resolution),
         );
 
+        if frame.format == SCRGB_FOURCC {
+            let mut commands =
+                self.gpu
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("rusplay-host-scrgb"),
+                    });
+            let view = upload.view.clone();
+
+            let source = self.encode_scrgb(slot, frame, &view, &mut commands);
+
+            self.gpu.queue.submit([commands.finish()]);
+            return Ok(source);
+        }
+
         Ok(Source {
             key: RouteKey {
                 upload: format,
@@ -481,6 +535,126 @@ impl GpuPipeline {
         })
     }
 
+    fn encode_scrgb(
+        &mut self,
+        slot: usize,
+        frame: &Frame,
+        view: &wgpu::TextureView,
+        commands: &mut wgpu::CommandEncoder,
+    ) -> Source {
+        let device = &self.gpu.device;
+        let pass = self.scrgb.get_or_insert_with(|| ScrgbEncoder::new(device));
+
+        if self.scrgb_targets.len() <= slot {
+            self.scrgb_targets.resize_with(slot + 1, || None);
+        }
+
+        let target = ensure_linear(
+            device,
+            &mut self.scrgb_targets[slot],
+            frame.resolution,
+            "rusplay-host-scrgb",
+        );
+
+        pass.encode(device, commands, view, &target.view);
+
+        Source {
+            key: RouteKey {
+                upload: CANVAS_UPLOAD,
+                color: frame.color,
+                capture: frame.resolution,
+            },
+            view: target.view.clone(),
+            srgb_view: None,
+            fence: None,
+            linear: false,
+            fenced_upstream: false,
+        }
+    }
+
+    #[cfg(windows)]
+    fn import_shared(
+        &mut self,
+        slot: usize,
+        frame: &Frame,
+        handle: BorrowedHandle<'_>,
+        allocation: u64,
+    ) -> Result<Source, HostError> {
+        let importer = match &mut self.shared_importer {
+            Some(importer) => importer,
+            None => self
+                .shared_importer
+                .insert(SharedTextureImporter::new(&self.gpu.device)?),
+        };
+        let shared = importer.import(handle, allocation)?;
+        let (Some(texture), Some(view)) = (shared.texture(0), shared.view(0)) else {
+            return Err(HostError::CaptureFormatUnsupported {
+                fourcc: frame.format,
+            });
+        };
+        let size = shared.resolution();
+
+        if size.width < frame.resolution.width || size.height < frame.resolution.height {
+            return Err(HostError::CaptureSharedTextureTooSmall {
+                found: size,
+                needed: frame.resolution,
+            });
+        }
+
+        let mut commands =
+            self.gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("rusplay-host-shared-import"),
+                });
+
+        let source = if frame.format == SCRGB_FOURCC {
+            self.encode_scrgb(slot, frame, view, &mut commands)
+        } else {
+            let format = shared.format();
+            let upload_format = UploadFormat {
+                texture: format.texture_format(),
+                srgb_view: format.linear_format(),
+                channels: format.channels(),
+            };
+
+            if self.uploads.len() <= slot {
+                self.uploads.resize_with(slot + 1, || None);
+            }
+
+            let upload = ensure_upload(
+                &self.gpu.device,
+                &mut self.uploads[slot],
+                frame.resolution,
+                upload_format,
+            );
+
+            commands.copy_texture_to_texture(
+                texture.as_image_copy(),
+                upload.texture.as_image_copy(),
+                extent(frame.resolution),
+            );
+
+            Source {
+                key: RouteKey {
+                    upload: upload_format,
+                    color: frame.color,
+                    capture: frame.resolution,
+                },
+                view: upload.view.clone(),
+                srgb_view: upload.srgb_view.clone(),
+                fence: None,
+                linear: false,
+                fenced_upstream: false,
+            }
+        };
+
+        shared.release(&mut commands);
+        self.gpu.queue.submit([commands.finish()]);
+        Ok(source)
+    }
+
+    #[cfg(target_os = "linux")]
     fn import(
         &mut self,
         frame: &Frame,
@@ -539,6 +713,7 @@ impl GpuPipeline {
         })
     }
 
+    #[cfg(target_os = "linux")]
     fn gate_on_writes(&self, fd: BorrowedFd<'_>) -> Result<Option<GpuFenceWait>, HostError> {
         let timeout = Duration::from_millis(u64::from(self.config.capture.dmabuf_fence_timeout_ms));
         let Some(waiter) = &self.fence_waiter else {
@@ -1290,6 +1465,24 @@ const fn is_fence_timeout(error: &HostError) -> bool {
     matches!(error, HostError::GpuFenceTimeout(_))
 }
 
+#[cfg(windows)]
+fn rejects_dmabuf(error: &HostError) -> bool {
+    match error {
+        HostError::CaptureFormatUnsupported { .. }
+        | HostError::CaptureSharedTextureTooSmall { .. } => true,
+        HostError::Scale(error) => matches!(
+            error,
+            ScaleError::SharedMemoryNeedsDx12
+                | ScaleError::SharedTextureOpen(_)
+                | ScaleError::SharedTextureMissing
+                | ScaleError::SharedTextureFormatUnsupported(_)
+                | ScaleError::SharedTextureExtentUnsupported { .. }
+        ),
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn rejects_dmabuf(error: &HostError) -> bool {
     match error {
         HostError::CaptureFormatUnsupported { .. } => true,

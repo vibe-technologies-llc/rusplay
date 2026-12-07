@@ -33,13 +33,14 @@ paths:
   `attach_window`; a window without handles is `SessionError::WindowHandleUnavailable`). Their validity is the one `unsafe` contract: the `StreamWindow` lives
   in the `StreamView` of the same window, and the root ends the stream on `Quit` and in
   `on_window_should_close`, before gpui destroys the surface.
-- Features: `cpal`, `pipewire` and `flac` are on by default (audio playback through cpal on
-  Windows and macOS or PipeWire on Linux, FLAC on the client, screen capture and audio capture on
-  the Linux host); the decoders and encoders are opt-in. `vaapi` forwards to
+- Features: `cpal`, `pipewire`, `flac` and `wasapi` are on by default (audio playback through
+  cpal on Windows and macOS or PipeWire on Linux, FLAC on the client, screen capture and audio
+  capture on the Linux host, loopback capture and the virtual microphone on the Windows host); the decoders and encoders are opt-in. `vaapi` forwards to
   `rusplay-client` and `rusplay-host` (decode and encode), `nvdec`, `software` and `software-asm`
   to the client, `ffmpeg` to the client (libavcodec H.264 and HEVC on the software decoder), and
-  `nvenc`, `software-encoders` (`x264`, `x265`, `svt-av1`) and `input` (host
-  input injection) to the host, with the names and meaning `rusplay-hostd` uses. A build that can
+  `mediafoundation` to both (the Windows hardware decoder on the client, the Media Foundation
+  encoder on the host; inert off Windows), `nvenc`, `software-encoders` (`x264`, `x265`,
+  `svt-av1`) and `input` (host input injection) to the host, with the names and meaning `rusplay-hostd` uses. A build that can
   stream and host is `cargo build --release -p rusplay-app --features vaapi,nvdec,software,ffmpeg,input`;
   a host config selecting an encoder whose feature is off fails at start with
   `BackendNotCompiled`, shown as a notice.
@@ -69,13 +70,17 @@ paths:
   app stays open on the Hosts page. `--exit-on-disconnect` quits on any `StreamEvent::Ended` (a
   failed connect included, whose message goes to stderr) and when the stream view cannot be
   opened. A usage error exits with status 2.
-- Off Linux the app is a client only: `hosting`, `host_page`, `HostJsonLog`, `Page::Hosting`,
-  the Host role of the settings page (`settings/role.rs` `ROLES`), the encoder probe
-  (`probe_encoder` answers that hosting is unavailable) and the helpers only they use are
-  `cfg(target_os = "linux")`, the clipboard opener goes straight to the focus fallback, and the
-  display defaults of the colour target rows come from `rusplay_client::current_display`, which
-  is `None` there. `cpal` is a default feature beside `flac` and `pipewire` (each inert where its
-  backend does not exist), and `gpui_platform` enables `font-kit` (macOS text) and
+- On Linux and Windows the app also hosts; on macOS it is a client only: `hosting`,
+  `host_page`, `HostJsonLog`, `Page::Hosting`, the Host role of the settings page
+  (`settings/role.rs` `ROLES`), the encoder probe (`probe_encoder` answers that hosting is
+  unavailable elsewhere) and the helpers only they use are
+  `cfg(any(target_os = "linux", windows))`, and `rusplay-host` is a dependency of those two
+  targets only. `Choose display` exists only on Linux (`SCREEN_CHOOSER`), since the Windows host
+  captures the outputs `capture.multiple_displays` selects with no chooser. The clipboard opener
+  is `Win32Clipboard` on Windows and goes straight to the focus fallback on macOS, and off Linux
+  the display defaults of the colour target rows come from `rusplay_client::current_display`, which
+  is `None` there. `cpal` is a default feature beside `flac`, `pipewire` and `wasapi` (each inert where
+  its backend does not exist), and `gpui_platform` enables `font-kit` (macOS text) and
   `runtime_shaders` (Metal shaders compiled at start, so building needs no Metal toolchain). On
   Windows `main.rs` sets `GPUI_DISABLE_DIRECT_COMPOSITION=1` before gpui starts (unless already
   set), because gpui's DirectComposition visual is topmost over child windows and would hide the
@@ -181,9 +186,10 @@ paths:
   so the host does not resize when the picture turns out to be the area below the header. Doing it
   in prepaint means the subsurface position (applied on the parent's commit) lands with the frame
   gpui is drawing.
-- Clipboard: the client library's data-control backend does the work, because gpui has no
-  clipboard change notification (only `read_from_clipboard`, which the `TextField` uses for paste).
-  `clipboard::session_opener` wraps it: where data-control cannot open (GNOME) it falls back to the
+- Clipboard: the client library's data-control backend (`Win32Clipboard` on Windows) does the
+  work, because gpui has no clipboard change notification (only `read_from_clipboard`, which the
+  `TextField` uses for paste). `clipboard::session_opener` wraps it (`native_clipboard`): where it
+  cannot open (GNOME, macOS) it falls back to the
   focus backend of `clipboard.md`, and `StreamView` reads gpui's clipboard on a window focus gain
   and writes incoming text from `poll`. After connecting, `StreamView::report_clipboard` shows an
   info notice (`clipboard::notice_text`) when `ClientStream::clipboard()` is `Unavailable` or the

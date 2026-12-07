@@ -4,7 +4,11 @@ mod framing;
 mod sequence;
 mod tiles;
 
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 pub(crate) use self::framing::{Layer, check_framing, obu_length};
 pub(crate) use self::framing::{ObuKind, Unit};
 use self::{bits::BitReader, frame::Header, sequence::Sequence, tiles::TileLayout};
@@ -270,7 +274,11 @@ impl Av1Syntax {
     }
 }
 
-#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec",
+    all(feature = "mediafoundation", windows)
+))]
 pub(crate) fn decoder_model_present(payload: &[u8]) -> Result<bool, DecodeError> {
     Ok(sequence::parse(payload)?.decoder_model.is_some())
 }

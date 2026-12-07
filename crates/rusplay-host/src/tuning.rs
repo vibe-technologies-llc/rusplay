@@ -19,7 +19,7 @@ impl TuningRefusals {
         self.0.load(Ordering::Relaxed)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn of(count: u64) -> Self {
         Self(Arc::new(AtomicU64::new(count)))
     }
@@ -32,8 +32,11 @@ mod tests {
     use rusplay_config::NetworkConfig;
 
     use super::*;
-    use crate::tests::{TEST_NICE, current_thread_nice, network_with_nice, refusals_of};
+    use crate::tests::refusals_of;
+    #[cfg(target_os = "linux")]
+    use crate::tests::{TEST_NICE, current_thread_nice, network_with_nice};
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn tuning_applies_to_the_calling_thread_and_a_granted_request_counts_nothing() {
         let refusals = TuningRefusals::default();

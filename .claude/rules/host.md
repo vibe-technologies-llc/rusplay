@@ -45,7 +45,8 @@ paths:
   pairs into.
 - `HostService` (`src/service.rs`) is the whole host as a handle, for a caller that has no loop of
   its own (the desktop app, `ui.md`, and `rusplay-hostd`, `hostd.md`). `start(Config, &Arc<RwLock<PeerStore>>)` blocks (host id file
-  next to the store, `Gpu::open`, `open_portal`, `HostSession::bind_shared`, `with_input`, the
+  next to the store, `Gpu::open`, `open_desktop` (the portal on Linux, DXGI on Windows,
+  `platform-windows-host.md`), `HostSession::bind_shared`, `with_input`, the
   discovery `Responder` carrying the busy flag) and then spawns the thread
   `rusplay-host-service`, which runs the accept and serve loop: a fresh `Pin::generate` per
   `network.pairing_timeout_ms` window, `accept_cancellable`, `serve`, then watch the stream every
@@ -471,7 +472,7 @@ paths:
     `max_texture_dimension_2d` is refused up front with `GpuFault::TextureTooLarge`. A `Gpu` built
     some other way needs its own `GpuFaults::install`.
   - `feed_from_session(session, config, gpu)`, behind both `open_portal_capture(config, gpu)` and
-    the combined input session of `open_portal`, connects every portal stream on the one PipeWire
+    the combined input session of the portal's `open` (`portal.rs`), connects every portal stream on the one PipeWire
     connection (a `DisplayEntry` and a source each, `CaptureFeed::with_displays`), keeps the capture's own format order (10-bit
     first above 8 bits) restricted to `UPLOAD_FORMATS`, and offers for each one the modifiers
     `DmaBufImporter::modifiers` says the device imports (`capture_options`, unit tested), never
@@ -621,9 +622,9 @@ paths:
   sending through the shared `ControlOutbox` channel and leaving chunks queued when the control
   window is full. A takeover resets the link's engine. `HostStream::clipboard()` is the
   `ClipboardState`; an unavailable backend becomes `HostEvent::ClipboardUnavailable` once per
-  session and the session streams on. In `portal.rs`, `open_portal` requests the portal clipboard
+  session and the session streams on. In `portal.rs`, `open` requests the portal clipboard
   on the shared RemoteDesktop session only when `input.clipboard` is on and
-  `probe_data_control` fails, and returns the matching `ClipboardOpener` in `PortalHost::clipboard`
+  `probe_data_control` fails, and returns the matching `ClipboardOpener` in `DesktopHost::clipboard`
   for `HostService::start` to install. See `clipboard.md`.
 - Input: `HostSession::with_input(Arc<InputFeed>)` turns it on; without a feed the host drops
   `StreamKind::Input` datagrams. `InputFeed` holds an `InputTarget` (`inject(InputEvent)` and
@@ -673,7 +674,9 @@ paths:
     The portal's `InputTarget::service` always polls both halves, the libei connection and the
     virtual pads' rumble, and returns the first error, so a compositor that dropped EIS never leaves
     a pad's force-feedback upload undrained.
-  - `open_portal(&Config, &Gpu)` returns a `PortalHost { feed, input, clipboard, input_unavailable }`;
+  - `open_desktop(&Config, &Gpu)` (`desktop.rs`) returns a `DesktopHost { feed, input, clipboard,
+    input_unavailable, keepalive }`; on Linux it is `portal::open`, described here, and on Windows
+    `windows::open` (`platform-windows-host.md`);
     the GPU is needed for the capture's importable modifiers, so the GPU is opened before the portal.
     The capture is always its own ScreenCast session (`open_capture_session`, the portal's screen
     chooser, remembered in the capture restore token), because a RemoteDesktop session's dialog
@@ -688,7 +691,7 @@ paths:
     fails because input permission was denied (`InputError::denies_input_permission`: a portal
     `NotAllowed`, or a failure whose text says permission), the capture is kept and `input` stays
     empty. The remote desktop session stays alive for
-    the host (`PortalHost::keepalive`, held by the serve closure) so the clipboard and the injector
+    the host (`DesktopHost::keepalive`, held by the serve closure) so the clipboard and the injector
     keep it. The absolute pointer maps onto the selected displays: `target_for` (pure, unit tested)
     gives `AbsoluteTarget::Mapping` of the selected stream's `mapping_id`, `Regions` of every
     stream's id for `All`, and `Bounds` when an id is missing; a `TargetHandle` the injector

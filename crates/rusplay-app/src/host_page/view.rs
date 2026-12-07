@@ -14,6 +14,8 @@ use crate::{
     },
 };
 
+const SCREEN_CHOOSER: bool = cfg!(target_os = "linux");
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostLaunchPreference(pub bool);
 
@@ -478,15 +480,17 @@ impl HostPageView {
                     .flex_none()
                     .items_center()
                     .gap_2()
-                    .child(
-                        button(
-                            "choose-display",
-                            "Choose display",
-                            ButtonStyle::Quiet,
-                            running,
+                    .when(SCREEN_CHOOSER, |row| {
+                        row.child(
+                            button(
+                                "choose-display",
+                                "Choose display",
+                                ButtonStyle::Quiet,
+                                running,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_display(cx))),
                         )
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_display(cx))),
-                    )
+                    })
                     .child(
                         button("toggle-hosting", label, style, enabled).on_click(cx.listener(
                             move |this, _, _, cx| {

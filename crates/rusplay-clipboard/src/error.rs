@@ -27,7 +27,10 @@ pub enum ClipboardError {
     #[cfg(all(feature = "wayland", target_os = "linux"))]
     #[error("waiting on the wayland socket failed")]
     WaylandPoll(#[source] std::io::Error),
-    #[cfg(all(feature = "wayland", target_os = "linux"))]
+    #[cfg(any(
+        all(feature = "wayland", target_os = "linux"),
+        all(feature = "win32", windows)
+    ))]
     #[error("starting the clipboard thread failed")]
     ThreadSpawn(#[source] std::io::Error),
     #[error("the compositor offers neither ext-data-control nor wlr-data-control")]
@@ -38,6 +41,13 @@ pub enum ClipboardError {
     BackendStopped,
     #[error("the clipboard backends are not compiled in")]
     NotCompiled,
+    #[cfg(all(feature = "win32", windows))]
+    #[error("the win32 call {call} failed")]
+    Win32Call {
+        call: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
     #[cfg(all(feature = "portal", target_os = "linux"))]
     #[error("the {step:?} portal call failed")]
     Portal {

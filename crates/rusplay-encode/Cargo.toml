@@ -12,6 +12,7 @@ x265 = ["dep:bindgen", "dep:pkg-config", "dep:thiserror"]
 svt-av1 = ["dep:bindgen", "dep:parking_lot", "dep:pkg-config", "dep:thiserror"]
 vaapi = ["dep:parking_lot", "dep:rusplay-va", "rusplay-va/libva"]
 nvenc = ["dep:parking_lot", "dep:rusplay-cuda"]
+mediafoundation = ["dep:parking_lot", "dep:windows"]
 
 [dependencies]
 parking_lot = { workspace = true, optional = true }
@@ -22,6 +23,20 @@ thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rusplay-va = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = {
+    workspace = true,
+    optional = true,
+    features = [
+        "Win32_Foundation",
+        "Win32_Graphics_Dxgi",
+        "Win32_Media_MediaFoundation",
+        "Win32_System_Com",
+        "Win32_System_Ole",
+        "Win32_System_Variant"
+    ]
+}
 
 [dev-dependencies]
 cros-codecs.workspace = true

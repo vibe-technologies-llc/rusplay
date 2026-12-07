@@ -70,7 +70,7 @@ impl Capabilities {
 
 pub fn capabilities(config: &VideoEncoderConfig) -> Result<Capabilities, EncodeError> {
     if matches!(config, VideoEncoderConfig::Auto(_)) {
-        let resolved = crate::resolve(config, None);
+        let resolved = crate::resolve(config, crate::PreferredGpu::default());
 
         if matches!(resolved, VideoEncoderConfig::Auto(_)) {
             return Err(EncodeError::NoEncoderAvailable);
@@ -86,6 +86,8 @@ pub fn capabilities(config: &VideoEncoderConfig) -> Result<Capabilities, EncodeE
         VideoEncoderConfig::Vaapi(vaapi) => crate::vaapi::capabilities(vaapi),
         #[cfg(feature = "nvenc")]
         VideoEncoderConfig::Nvenc(nvenc) => crate::nvenc::capabilities(nvenc),
+        #[cfg(all(feature = "mediafoundation", windows))]
+        VideoEncoderConfig::MediaFoundation(media) => crate::mediafoundation::capabilities(media),
         #[cfg(feature = "x264")]
         VideoEncoderConfig::X264(_) => Capabilities::probe(backend, |codec, format| {
             Ok(codec == Codec::H264 && crate::x264::supports(format))
@@ -101,6 +103,7 @@ pub fn capabilities(config: &VideoEncoderConfig) -> Result<Capabilities, EncodeE
         #[cfg(not(all(
             all(feature = "vaapi", target_os = "linux"),
             feature = "nvenc",
+            all(feature = "mediafoundation", windows),
             feature = "x264",
             feature = "x265",
             feature = "svt-av1"
@@ -198,6 +201,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(not(all(feature = "mediafoundation", windows)))]
+    #[test]
+    fn media_foundation_without_a_build_reports_it() {
+        let error = capabilities(&VideoEncoderConfig::MediaFoundation(
+            rusplay_config::MediaFoundationConfig::default(),
+        ))
+        .unwrap_err();
+
+        assert!(matches!(
+            error,
+            EncodeError::BackendNotCompiled {
+                backend: Backend::MediaFoundation
+            }
+        ));
     }
 
     #[cfg(not(feature = "nvenc"))]

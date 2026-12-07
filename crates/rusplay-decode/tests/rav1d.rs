@@ -211,7 +211,7 @@ fn tile_data_cut_short_is_an_error_and_the_decoder_decodes_on() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn cpu_picture(buffer: &DecodedBuffer) -> &CpuFrame {
     let DecodedBuffer::Cpu(picture) = buffer else {
         panic!("rav1d produced a non-CPU buffer: {buffer:?}");
@@ -220,7 +220,7 @@ fn cpu_picture(buffer: &DecodedBuffer) -> &CpuFrame {
     picture
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn cpu_picture(buffer: &DecodedBuffer) -> &CpuFrame {
     let DecodedBuffer::Cpu(picture) = buffer;
 

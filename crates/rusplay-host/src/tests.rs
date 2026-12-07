@@ -4,6 +4,7 @@ mod input;
 mod link_test;
 mod media;
 mod microphone;
+#[cfg(target_os = "linux")]
 mod priority;
 mod service;
 mod virtual_output;
@@ -77,9 +78,12 @@ fn network() -> NetworkConfig {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) const TEST_NICE: i8 = 7;
+#[cfg(target_os = "linux")]
 const NICE_FIELD_AFTER_COMM: usize = 16;
 
+#[cfg(target_os = "linux")]
 pub(crate) fn current_thread_nice() -> i32 {
     let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
     let after_comm = &stat[stat.rfind(')').unwrap() + 1..];

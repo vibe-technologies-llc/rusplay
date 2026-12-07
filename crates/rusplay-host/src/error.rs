@@ -134,6 +134,13 @@ pub enum HostError {
     CaptureStrideTooSmall { stride: u32, width: u32 },
     #[error("captured frames cannot arrive as opaque gpu memory")]
     CaptureOpaqueFd,
+    #[error("captured frames cannot arrive as shared gpu memory")]
+    CaptureSharedMemory,
+    #[error("a captured {found} shared texture is smaller than its {needed} frame")]
+    CaptureSharedTextureTooSmall {
+        found: rusplay_core::Resolution,
+        needed: rusplay_core::Resolution,
+    },
     #[error("screen capture needs the pipewire feature")]
     CaptureNotCompiled,
     #[error("remote input needs the input feature, or input.accept_remote turned off")]

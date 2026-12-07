@@ -1,5 +1,5 @@
 use rusplay_config::VideoDecoderConfig;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use rusplay_config::VideoEncoderConfig;
 use rusplay_core::{
     AutoDepth, BitDepth, ChromaSubsampling, Codec, CodecFormat, DepthPreference, FormatPreference,
@@ -12,12 +12,15 @@ pub struct OutlookLine {
     pub attention: bool,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn encoder_backend(config: &VideoEncoderConfig) -> String {
     match config {
         VideoEncoderConfig::Auto(_) => "automatic".to_owned(),
         VideoEncoderConfig::Vaapi(vaapi) => format!("VAAPI ({})", vaapi.device.display()),
         VideoEncoderConfig::Nvenc(nvenc) => format!("NVENC (GPU {})", nvenc.gpu_index),
+        VideoEncoderConfig::MediaFoundation(media) => {
+            format!("Media Foundation (adapter {})", media.adapter)
+        }
         VideoEncoderConfig::X264(_) => "x264".to_owned(),
         VideoEncoderConfig::X265(_) => "x265".to_owned(),
         VideoEncoderConfig::SvtAv1(_) => "SVT-AV1".to_owned(),
@@ -32,6 +35,9 @@ pub fn decoder_backend(config: &VideoDecoderConfig) -> String {
         }
         VideoDecoderConfig::Vaapi(vaapi) => format!("VAAPI ({})", vaapi.device.display()),
         VideoDecoderConfig::Nvdec(nvdec) => format!("NVDEC (GPU {})", nvdec.gpu_index),
+        VideoDecoderConfig::MediaFoundation(media) => {
+            format!("Media Foundation (adapter {})", media.adapter)
+        }
         VideoDecoderConfig::Software(_) => "software".to_owned(),
     }
 }

@@ -13,8 +13,6 @@ mod options;
 mod personality;
 #[cfg(target_os = "linux")]
 mod physical;
-#[cfg(target_os = "linux")]
-mod pool;
 #[cfg(not(target_os = "linux"))]
 mod system;
 #[cfg(target_os = "linux")]
@@ -31,8 +29,9 @@ pub use self::system::PhysicalGamepads;
 pub use self::{
     personality::{PersonalityFactory, VirtualGamepad, VirtualGamepads},
     physical::PhysicalGamepads,
-    pool::{GamepadDevice, GamepadFactory, GamepadPool},
     uhid::UhidGamepad,
     uinput::{UinputFactory, UinputGamepad},
     xbox360::{Report, Xbox360Mapper},
 };
+#[cfg(target_os = "linux")]
+pub use crate::pool::{GamepadDevice, GamepadFactory, GamepadPool};

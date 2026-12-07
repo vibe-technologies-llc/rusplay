@@ -4,9 +4,9 @@ mod app;
 mod chrome;
 mod cli;
 mod clipboard;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod host_page;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod hosting;
 mod hosts;
 mod notice;

@@ -1,8 +1,8 @@
 use std::mem::discriminant;
 
 use rusplay_config::{
-    AutoDecoderConfig, Config, HostProfile, NvdecDecoderConfig, PointerMode, PresentMode,
-    SoftwareDecoderConfig, VaapiDecoderConfig, VideoDecoderConfig,
+    AutoDecoderConfig, Config, HostProfile, MediaFoundationDecoderConfig, NvdecDecoderConfig,
+    PointerMode, PresentMode, SoftwareDecoderConfig, VaapiDecoderConfig, VideoDecoderConfig,
 };
 
 const PRESENT_MODES: [(PresentMode, &str); 3] = [
@@ -171,11 +171,12 @@ fn decoder_row(profile: &HostProfile, global: &Config) -> ProfileRow {
     }
 }
 
-fn decoder_backends(global: &VideoDecoderConfig) -> [(VideoDecoderConfig, &'static str); 4] {
+fn decoder_backends(global: &VideoDecoderConfig) -> [(VideoDecoderConfig, &'static str); 5] {
     [
         VideoDecoderConfig::Auto(AutoDecoderConfig::default()),
         VideoDecoderConfig::Vaapi(VaapiDecoderConfig::default()),
         VideoDecoderConfig::Nvdec(NvdecDecoderConfig::default()),
+        VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig::default()),
         VideoDecoderConfig::Software(SoftwareDecoderConfig::default()),
     ]
     .map(|backend| {
@@ -197,6 +198,7 @@ const fn backend_name(decoder: &VideoDecoderConfig) -> &'static str {
         VideoDecoderConfig::Auto(_) => "Auto",
         VideoDecoderConfig::Vaapi(_) => "VAAPI",
         VideoDecoderConfig::Nvdec(_) => "NVDEC",
+        VideoDecoderConfig::MediaFoundation(_) => "Media Foundation",
         VideoDecoderConfig::Software(_) => "Software",
     }
 }

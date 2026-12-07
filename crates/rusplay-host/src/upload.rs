@@ -1,4 +1,4 @@
-use rusplay_capture::DrmFourcc;
+use rusplay_capture::{DrmFourcc, SCRGB_FOURCC, bytes_per_pixel};
 use rusplay_core::{BitDepth, ChromaSubsampling, PixelFormat, Resolution};
 use rusplay_encode::input::{YuvFrame, YuvPlane};
 use rusplay_scale::{ChannelOrder, FrameLayout, SourceChannels};
@@ -36,7 +36,7 @@ const fn ten_bit(order: ChannelOrder, opaque: bool) -> UploadFormat {
     }
 }
 
-pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 8] = [
+pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 9] = [
     (
         DrmFourcc::from_code(*b"XR24"),
         eight_bit(BGRA8, wgpu::TextureFormat::Bgra8UnormSrgb, true),
@@ -69,9 +69,15 @@ pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 8] = [
         DrmFourcc::from_code(*b"AB30"),
         ten_bit(ChannelOrder::Rgba, false),
     ),
+    (
+        SCRGB_FOURCC,
+        UploadFormat {
+            texture: wgpu::TextureFormat::Rgba16Float,
+            srgb_view: None,
+            channels: SourceChannels::RGBA,
+        },
+    ),
 ];
-
-pub(crate) const UPLOAD_BYTES_PER_PIXEL: u32 = 4;
 
 pub(crate) fn source_depth(fourcc: DrmFourcc) -> BitDepth {
     match upload_format_for(fourcc) {
@@ -91,10 +97,11 @@ pub(crate) fn upload_format_for(fourcc: DrmFourcc) -> Result<UploadFormat, HostE
 pub(crate) fn check_shm_frame(
     data: &[u8],
     stride: u32,
-    width: u32,
-    height: u32,
+    fourcc: DrmFourcc,
+    resolution: Resolution,
 ) -> Result<(), HostError> {
-    let row_bytes = width as usize * UPLOAD_BYTES_PER_PIXEL as usize;
+    let Resolution { width, height } = resolution;
+    let row_bytes = width as usize * bytes_per_pixel(fourcc) as usize;
 
     if (stride as usize) < row_bytes {
         return Err(HostError::CaptureStrideTooSmall { stride, width });
@@ -313,6 +320,8 @@ mod tests {
         }
     }
 
+    const XR24: DrmFourcc = DrmFourcc::from_code(*b"XR24");
+
     #[test]
     fn eight_and_ten_bit_rgb_formats_are_uploaded() {
         let eight = upload_format_for(DrmFourcc::from_code(*b"XR24")).unwrap();
@@ -335,19 +344,35 @@ mod tests {
     #[test]
     fn short_or_narrow_shared_memory_frames_are_refused() {
         assert!(matches!(
-            check_shm_frame(&[0; 64], 12, 4, 2),
+            check_shm_frame(&[0; 64], 12, XR24, Resolution::new(4, 2)),
             Err(HostError::CaptureStrideTooSmall {
                 stride: 12,
                 width: 4
             })
         ));
         assert!(matches!(
-            check_shm_frame(&[0; 20], 16, 4, 2),
+            check_shm_frame(&[0; 20], 16, XR24, Resolution::new(4, 2)),
             Err(HostError::CaptureBufferTooShort {
                 found: 20,
                 needed: 32
             })
         ));
-        assert!(check_shm_frame(&[0; 32], 16, 4, 2).is_ok());
+        assert!(check_shm_frame(&[0; 32], 16, XR24, Resolution::new(4, 2)).is_ok());
+    }
+
+    #[test]
+    fn scrgb_frames_take_eight_bytes_a_pixel() {
+        assert!(matches!(
+            check_shm_frame(&[0; 64], 16, SCRGB_FOURCC, Resolution::new(4, 2)),
+            Err(HostError::CaptureStrideTooSmall {
+                stride: 16,
+                width: 4
+            })
+        ));
+        assert!(check_shm_frame(&[0; 64], 32, SCRGB_FOURCC, Resolution::new(4, 2)).is_ok());
+        assert_eq!(
+            upload_format_for(SCRGB_FOURCC).unwrap().texture,
+            wgpu::TextureFormat::Rgba16Float
+        );
     }
 }

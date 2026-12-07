@@ -1,9 +1,7 @@
 use std::{
     fmt::{self, Display},
-    fs,
     io::{self, BufRead, BufReader, Read, Write},
     net::Shutdown,
-    os::unix::{fs::FileTypeExt, net::UnixStream},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -11,8 +9,9 @@ use std::{
 use rusplay_config::PeersConfig;
 use thiserror::Error;
 
+use crate::endpoint;
+
 const RUNTIME_DIRECTORY: &str = "rusplay";
-const FILE_NAME: &str = "control.sock";
 pub const MAX_REQUEST_BYTES: usize = 256;
 const MAX_REPLY_BYTES: u64 = 16 * 1024;
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -22,7 +21,7 @@ const ERR: &str = "err";
 #[derive(Debug, Error)]
 pub enum ControlError {
     #[error(
-        "no control socket path: peers.control_socket_path is unset and XDG_RUNTIME_DIR is not an absolute path"
+        "no control socket path: peers.control_socket_path is unset and there is no absolute runtime directory"
     )]
     NoRuntimeDirectory,
     #[error("failed to create the control socket directory {}", path.display())]
@@ -224,7 +223,7 @@ pub fn resolve(peers: &PeersConfig, runtime_dir: Option<&Path>) -> Result<PathBu
 
     runtime_dir
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(RUNTIME_DIRECTORY).join(FILE_NAME))
+        .map(|dir| dir.join(RUNTIME_DIRECTORY).join(endpoint::FILE_NAME))
         .ok_or(ControlError::NoRuntimeDirectory)
 }
 
@@ -234,7 +233,7 @@ pub fn send(path: &Path, request: &Request) -> Result<String, ControlError> {
         source,
     };
 
-    let mut stream = UnixStream::connect(path).map_err(|source| match source.kind() {
+    let mut stream = endpoint::connect(path).map_err(|source| match source.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => ControlError::NotRunning {
             path: path.to_owned(),
         },
@@ -268,48 +267,13 @@ pub fn send(path: &Path, request: &Request) -> Result<String, ControlError> {
     }
 }
 
-pub fn remove_stale(path: &Path) -> Result<(), ControlError> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            return Err(ControlError::Io {
-                path: path.to_owned(),
-                source,
-            });
-        }
-    };
-
-    if !metadata.file_type().is_socket() {
-        return Err(ControlError::NotASocket {
-            path: path.to_owned(),
-        });
-    }
-
-    match UnixStream::connect(path) {
-        Ok(_) => Err(ControlError::AlreadyRunning {
-            path: path.to_owned(),
-        }),
-        Err(source) if source.kind() == io::ErrorKind::ConnectionRefused => fs::remove_file(path)
-            .map_err(|source| ControlError::Io {
-                path: path.to_owned(),
-                source,
-            }),
-        Err(source) => Err(ControlError::Io {
-            path: path.to_owned(),
-            source,
-        }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixListener;
-
     use tempfile::TempDir;
 
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn the_default_path_is_under_the_runtime_directory() {
         let peers = PeersConfig::default();
@@ -431,34 +395,5 @@ mod tests {
         let result = send(&path, &Request::Status);
 
         assert!(matches!(result, Err(ControlError::NotRunning { .. })));
-    }
-
-    #[test]
-    fn a_stale_socket_is_removed_and_a_live_one_or_a_file_is_refused() {
-        let directory = TempDir::new().unwrap();
-        let stale = directory.path().join("stale.sock");
-        let live = directory.path().join("live.sock");
-        let plain = directory.path().join("plain");
-
-        drop(UnixListener::bind(&stale).unwrap());
-
-        let _listener = UnixListener::bind(&live).unwrap();
-
-        fs::write(&plain, "x").unwrap();
-
-        assert!(stale.exists());
-
-        remove_stale(&stale).unwrap();
-
-        assert!(!stale.exists());
-        assert!(matches!(
-            remove_stale(&live),
-            Err(ControlError::AlreadyRunning { .. })
-        ));
-        assert!(matches!(
-            remove_stale(&plain),
-            Err(ControlError::NotASocket { .. })
-        ));
-        assert!(remove_stale(&directory.path().join("absent")).is_ok());
     }
 }

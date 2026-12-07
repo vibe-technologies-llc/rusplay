@@ -568,9 +568,11 @@ mod tests {
     use rusplay_protocol::push_input_record;
 
     use super::*;
+    #[cfg(target_os = "linux")]
+    use crate::tests::{TEST_NICE, current_thread_nice};
     use crate::{
         stats::HostStats,
-        tests::{TEST_NICE, current_thread_nice, network_with_nice, refusals_of},
+        tests::{network_with_nice, refusals_of},
     };
 
     fn untuned() -> NetworkConfig {
@@ -785,6 +787,7 @@ mod tests {
         assert!(matches!(built, Err(HostError::CaptureNotCompiled)));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_injector_thread_is_tuned_before_it_builds_its_target() {
         let (observed, building_nice) = mpsc::channel();

@@ -101,9 +101,7 @@ impl Supervisor {
                 report(&*error);
             }
             HostEvent::InputForwardingDisabled => {
-                eprintln!(
-                    "rusplay-hostd: input forwarding is off because the portal did not grant it"
-                );
+                eprintln!("rusplay-hostd: input forwarding is off because it was not granted");
             }
             HostEvent::SessionFailed(error) => {
                 self.clear_pin_file();

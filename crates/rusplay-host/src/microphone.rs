@@ -19,7 +19,10 @@ const IDLE_WAKE: Duration = Duration::from_millis(20);
 pub type MicrophoneOutputFactory =
     Arc<dyn Fn(&AudioConfig) -> Result<Box<dyn AudioOutput>, HostError> + Send + Sync>;
 
-#[cfg(feature = "pipewire")]
+#[cfg(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "wasapi", windows)
+))]
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_microphone_output() -> Option<MicrophoneOutputFactory> {
     Some(Arc::new(|config| {
@@ -30,7 +33,10 @@ pub(crate) fn default_microphone_output() -> Option<MicrophoneOutputFactory> {
     }))
 }
 
-#[cfg(not(feature = "pipewire"))]
+#[cfg(not(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "wasapi", windows)
+)))]
 pub(crate) fn default_microphone_output() -> Option<MicrophoneOutputFactory> {
     None
 }

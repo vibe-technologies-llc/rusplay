@@ -1,31 +1,8 @@
-use std::{any::Any, sync::Arc};
-
 use rusplay_config::Config;
 
-use crate::{CaptureFeed, ClipboardOpener, Gpu, HostError, InputFeed, open_portal_capture};
+use crate::{DesktopHost, Gpu, HostError, open_portal_capture};
 
-pub struct PortalHost {
-    pub feed: Arc<CaptureFeed>,
-    pub input: Option<Arc<InputFeed>>,
-    pub clipboard: Option<ClipboardOpener>,
-    pub input_unavailable: bool,
-    pub keepalive: Option<Box<dyn Any + Send>>,
-}
-
-impl std::fmt::Debug for PortalHost {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PortalHost")
-            .field("feed", &self.feed)
-            .field("input", &self.input)
-            .field("clipboard", &self.clipboard.is_some())
-            .field("input_unavailable", &self.input_unavailable)
-            .field("keepalive", &self.keepalive.is_some())
-            .finish()
-    }
-}
-
-pub fn open_portal(config: &Config, gpu: &Gpu) -> Result<PortalHost, HostError> {
+pub(crate) fn open(config: &Config, gpu: &Gpu) -> Result<DesktopHost, HostError> {
     if !config.input.accept_remote {
         return capture_only(config, gpu, false);
     }
@@ -41,14 +18,11 @@ fn capture_only(
     config: &Config,
     gpu: &Gpu,
     input_unavailable: bool,
-) -> Result<PortalHost, HostError> {
-    Ok(PortalHost {
-        feed: open_portal_capture(config, gpu)?,
-        input: None,
-        clipboard: None,
+) -> Result<DesktopHost, HostError> {
+    Ok(DesktopHost::capture_only(
+        open_portal_capture(config, gpu)?,
         input_unavailable,
-        keepalive: None,
-    })
+    ))
 }
 
 #[cfg(all(feature = "pipewire", feature = "input"))]
@@ -71,9 +45,8 @@ mod shared {
     };
     use rusplay_protocol::DisplaySelection;
 
-    use super::PortalHost;
     use crate::{
-        ClipboardOpener, Gpu, HostError, InputFeed, InputTarget,
+        ClipboardOpener, DesktopHost, Gpu, HostError, InputFeed, InputTarget,
         source::{feed_from_session, open_capture_session},
     };
 
@@ -110,7 +83,7 @@ mod shared {
         restore_token: Option<String>,
     }
 
-    pub(super) fn open(config: &Config, gpu: &Gpu) -> Result<PortalHost, HostError> {
+    pub(super) fn open(config: &Config, gpu: &Gpu) -> Result<DesktopHost, HostError> {
         let capture = open_capture_session(config)?;
         let mapping_ids: Vec<Option<String>> = capture
             .streams
@@ -126,13 +99,10 @@ mod shared {
 
         let requested = config.input.keyboard || config.input.pointer || config.input.touch;
         let Some(opened) = opened else {
-            return Ok(PortalHost {
-                feed: feed_from_session(capture, config, gpu)?,
-                input: None,
-                clipboard: None,
-                input_unavailable: requested,
-                keepalive: None,
-            });
+            return Ok(DesktopHost::capture_only(
+                feed_from_session(capture, config, gpu)?,
+                requested,
+            ));
         };
 
         let input = match opened.eis {
@@ -173,7 +143,7 @@ mod shared {
         feed.displays()
             .follow(move |selection| target.set(target_for(selection, &mapping_ids)));
 
-        Ok(PortalHost {
+        Ok(DesktopHost {
             feed,
             input,
             clipboard: opened.clipboard,
@@ -305,10 +275,9 @@ mod shared {
 mod shared {
     use rusplay_config::Config;
 
-    use super::PortalHost;
-    use crate::{Gpu, HostError};
+    use crate::{DesktopHost, Gpu, HostError};
 
-    pub(super) fn open(_config: &Config, _gpu: &Gpu) -> Result<PortalHost, HostError> {
+    pub(super) fn open(_config: &Config, _gpu: &Gpu) -> Result<DesktopHost, HostError> {
         if cfg!(feature = "pipewire") {
             Err(HostError::InputNotCompiled)
         } else {

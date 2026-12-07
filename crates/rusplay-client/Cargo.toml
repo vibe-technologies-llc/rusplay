@@ -9,6 +9,7 @@ publish.workspace = true
 cpal = ["rusplay-audio/cpal"]
 ffmpeg = ["rusplay-decode/ffmpeg"]
 flac = ["rusplay-audio/flac"]
+mediafoundation = ["rusplay-decode/mediafoundation"]
 nvdec = ["rusplay-decode/nvdec"]
 pipewire = ["rusplay-audio/pipewire"]
 software = ["rusplay-decode/software"]
@@ -28,6 +29,7 @@ window = [
     "dep:swash",
     "dep:windows-sys",
     "rusplay-clipboard/wayland",
+    "rusplay-clipboard/win32",
     "rusplay-input/wayland",
     "wayland-client/dlopen",
     "wayland-client/system"
@@ -101,6 +103,16 @@ objc2-quartz-core = {
 }
 
 [target.'cfg(windows)'.dependencies]
+windows = {
+    workspace = true,
+    features = [
+        "Win32_Devices_Display",
+        "Win32_Foundation",
+        "Win32_Graphics_Dxgi",
+        "Win32_Graphics_Dxgi_Common",
+        "Win32_Graphics_Gdi"
+    ]
+}
 windows-sys = {
     workspace = true,
     optional = true,

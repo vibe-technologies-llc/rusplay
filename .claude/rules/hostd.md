@@ -54,14 +54,16 @@ paths:
   needs no system library: `vaapi`, `nvenc`, `x264`, `x265`, `svt-av1` (each enables
   `rusplay-encode/<name>` through `rusplay-host`), `software-encoders` (the three software ones), `pipewire`
   (`rusplay-capture/pipewire` and `rusplay-audio/pipewire`), `input` (`rusplay-input/libei` and
-  `rusplay-input/gamepad`, the host-side injection) and `flac` (`rusplay-audio/flac`).
+  `rusplay-input/gamepad` on Linux, `rusplay-input/win32` on Windows, the host-side injection),
+  `flac` (`rusplay-audio/flac`) and `wasapi` (the Windows loopback capture and virtual
+  microphone output).
   `rusplay-host` carries the same names and `rusplay-hostd` forwards to them. A config selecting an
   encoder whose feature is off fails at start with `BackendNotCompiled`. `nvenc` links nothing at
   build time (the NVIDIA libraries are loaded when an encoder opens), so it is safe in any build.
 - `HostEvent::ClipboardUnavailable` is printed as `clipboard sharing is off for this session` with
   the cause chain; the session keeps streaming (`clipboard.md`).
-- `HostEvent::InputForwardingDisabled` is printed as `input forwarding is off because the portal
-  did not grant it`. The daemon keeps running with capture only (`host.md`).
+- `HostEvent::InputForwardingDisabled` is printed as `input forwarding is off because it was not
+  granted`. The daemon keeps running with capture only (`host.md`).
 - `main.rs` opens the paired-client store (`PeerStore::open_host`, shared as an
   `Arc<RwLock<PeerStore>>`), opens the pin file, and hands the config to
   `HostService::start` (`host.md`), which opens the GPU (first, because the capture offers the
@@ -89,7 +91,10 @@ paths:
   (`PartOf=graphical-session.target`, `Restart=on-failure`) expecting the binary at
   `/usr/bin/rusplay-hostd`; the portal grant already survives restarts through
   `capture.restore_token_file`.
-- `control.rs` and `control_server.rs` are the control socket. With `peers.control_socket`
+- `control.rs` and `control_server.rs` are the control socket, over `endpoint.rs`: a Unix socket
+  (`endpoint/unix.rs`) on Linux, a token-guarded loopback TCP port (`endpoint/windows.rs`,
+  `control.endpoint`, and `%LOCALAPPDATA%` as the runtime directory when `XDG_RUNTIME_DIR` is
+  unset) on Windows (`platform-windows-host.md`). With `peers.control_socket`
   (default on) the daemon binds `peers.control_socket_path`, else
   `$XDG_RUNTIME_DIR/rusplay/control.sock`, after the session has bound its port, with the
   directory created 0700 and the socket chmod 0600. A failure to bind (including no usable

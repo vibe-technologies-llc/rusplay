@@ -10,6 +10,7 @@ build = "build.rs"
 [features]
 ffmpeg = ["dep:bindgen", "dep:pkg-config", "dep:thiserror"]
 fuzzing = ["nvdec", "vaapi", "rusplay-va/detached"]
+mediafoundation = ["dep:cros-codecs", "dep:windows"]
 nvdec = ["dep:cros-codecs", "dep:rusplay-cuda"]
 software = ["dep:rav1d"]
 software-asm = ["software", "rav1d/asm"]
@@ -25,6 +26,21 @@ thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rusplay-va = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = {
+    workspace = true,
+    optional = true,
+    features = [
+        "Win32_Foundation",
+        "Win32_Graphics_Direct3D",
+        "Win32_Graphics_Direct3D11",
+        "Win32_Graphics_Dxgi",
+        "Win32_Graphics_Dxgi_Common",
+        "Win32_Media_MediaFoundation",
+        "Win32_System_Com"
+    ]
+}
 
 [dev-dependencies]
 pollster.workspace = true

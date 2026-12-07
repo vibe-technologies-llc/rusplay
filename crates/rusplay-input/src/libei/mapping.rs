@@ -8,20 +8,10 @@ use std::{
 
 use parking_lot::Mutex;
 
-use crate::{InputError, InputEvent, KeySet, TouchEvent};
+use crate::{Capability, InputError, InputEvent, KeySet, TouchEvent};
 
 const BUTTON_CODES: Range<u32> = 0x110..0x120;
 const VALUE120_PER_NOTCH: f64 = 120.0;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Capability {
-    Keyboard,
-    Pointer,
-    PointerAbsolute,
-    Button,
-    Scroll,
-    Touch,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EiRequest {

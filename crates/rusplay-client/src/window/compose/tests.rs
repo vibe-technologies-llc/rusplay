@@ -310,7 +310,7 @@ fn extended_linear_keeps_wide_gamut_colours_as_negative_bt709_values() {
             ..hdr_volume()
         },
         primaries: ColorPrimaries::Bt709,
-        signal: Signal::ExtendedLinear,
+        signal: Signal::ExtendedLinear { scale: 1.0 },
         dither: None,
     };
     let to_bt709 =
@@ -354,6 +354,38 @@ fn extended_linear_keeps_wide_gamut_colours_as_negative_bt709_values() {
     assert!(output[1][1] > 3.0);
     for (found, expected) in output[2].iter().zip([0.0, 1.0, 0.0]) {
         assert!((f64::from(*found) - expected).abs() < 4e-3);
+    }
+}
+
+#[test]
+fn absolute_extended_linear_scales_reference_white_to_80_nit_units() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+    let encoding = DisplayEncoding {
+        target: ColorVolume {
+            primaries: ColorPrimaries::Bt709,
+            ..hdr_volume()
+        },
+        primaries: ColorPrimaries::Bt709,
+        signal: Signal::ExtendedLinear { scale: 3.0 },
+        dither: None,
+    };
+    let texels = [[1.0, 1.0, 1.0, 1.0], [0.2, 4.0, 0.0, 1.0]];
+    let picture = Picture {
+        width: 2,
+        height: 1,
+        texels: &texels,
+    };
+
+    let output = testing::read_rgba16f(&gpu, &render(&gpu, &encoding, &picture, None, FLOAT));
+
+    for (texel, found) in texels.iter().zip(&output) {
+        for channel in 0..3 {
+            let expected = f64::from(texel[channel]) * 3.0;
+
+            assert!((f64::from(found[channel]) - expected).abs() < 4e-3 * expected.max(1.0));
+        }
     }
 }
 

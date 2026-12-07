@@ -1,9 +1,10 @@
 use std::net::IpAddr;
 
 use rusplay_config::{
-    AutoDecoderConfig, AutoEncoderConfig, Config, ConfigError, ConfigRole, NvdecDecoderConfig,
-    NvencConfig, RateControl, SoftwareDecoderConfig, SvtAv1Config, VaapiConfig, VaapiDecoderConfig,
-    VideoDecoderConfig, VideoEncoderConfig, X264Config, X265Config,
+    AutoDecoderConfig, AutoEncoderConfig, Config, ConfigError, ConfigRole, MediaFoundationConfig,
+    MediaFoundationDecoderConfig, NvdecDecoderConfig, NvencConfig, RateControl,
+    SoftwareDecoderConfig, SvtAv1Config, VaapiConfig, VaapiDecoderConfig, VideoDecoderConfig,
+    VideoEncoderConfig, X264Config, X265Config,
 };
 use thiserror::Error;
 use toml::{Table, Value as Toml};
@@ -354,11 +355,12 @@ fn to_table(config: &Config) -> Result<Table, ConfigError> {
     Table::try_from(config).map_err(|source| ConfigError::Serialize { source })
 }
 
-fn decoder_alternatives() -> [VideoDecoderConfig; 4] {
+fn decoder_alternatives() -> [VideoDecoderConfig; 5] {
     [
         VideoDecoderConfig::Auto(AutoDecoderConfig::default()),
         VideoDecoderConfig::Vaapi(VaapiDecoderConfig::default()),
         VideoDecoderConfig::Nvdec(NvdecDecoderConfig::default()),
+        VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig::default()),
         VideoDecoderConfig::Software(SoftwareDecoderConfig::default()),
     ]
 }
@@ -383,6 +385,10 @@ fn encoder_alternatives() -> Vec<VideoEncoderConfig> {
             VideoEncoderConfig::Nvenc(NvencConfig {
                 rate_control,
                 ..NvencConfig::default()
+            }),
+            VideoEncoderConfig::MediaFoundation(MediaFoundationConfig {
+                rate_control,
+                ..MediaFoundationConfig::default()
             }),
         ]
     });
@@ -709,7 +715,7 @@ fn pairs_value(pairs: &[Pair]) -> Result<Toml, FieldError> {
 mod tests {
     use std::{collections::BTreeSet, num::NonZeroU32};
 
-    use rusplay_config::{EncoderParams, NvencPreset, X264Tune, X265Tune};
+    use rusplay_config::{EncoderParams, MediaFoundationAdapter, NvencPreset, X264Tune, X265Tune};
     use rusplay_core::{
         Chromaticities, Chromaticity, ColorPrimaries, ContentLightLevel, FrameRate, Luminance,
         MasteringDisplay, MatrixCoefficients, Resolution, TransferFunction,
@@ -811,17 +817,26 @@ mod tests {
         custom
     }
 
-    fn populated_decoders() -> [VideoDecoderConfig; 3] {
+    fn populated_decoders() -> [VideoDecoderConfig; 4] {
         [
             VideoDecoderConfig::Vaapi(VaapiDecoderConfig {
                 device: "/dev/dri/renderD129".into(),
                 copy_output: true,
             }),
             VideoDecoderConfig::Nvdec(NvdecDecoderConfig { gpu_index: 1 }),
+            VideoDecoderConfig::MediaFoundation(MediaFoundationDecoderConfig {
+                adapter: MediaFoundationAdapter::Index(1),
+            }),
             VideoDecoderConfig::Software(SoftwareDecoderConfig {
                 threads: NonZeroU32::new(4),
             }),
         ]
+    }
+
+    fn set_audio_values(config: &mut Config) {
+        config.audio.flac.compression_level = 5;
+        config.audio.microphone.output_device =
+            Some(rusplay_config::DeviceName::new("CABLE Input").unwrap());
     }
 
     fn set_unit_values(config: &mut Config) {
@@ -832,6 +847,60 @@ mod tests {
         config.network.pacing_max_mbps = 940;
         config.network.socket_buffer_bytes = 3 * 1024 * 1024 / 2;
         config.input.clipboard_max_bytes = 100_000;
+    }
+
+    fn populated_encoders() -> [VideoEncoderConfig; 7] {
+        let params = EncoderParams::from([
+            ("aq-mode".to_owned(), "3".to_owned()),
+            ("zones".to_owned(), "0,100,crf=20".to_owned()),
+        ]);
+
+        [
+            VideoEncoderConfig::Vaapi(VaapiConfig {
+                rate_control: RateControl::Vbr {
+                    max_bitrate_kbps: 90_000,
+                },
+                low_power: false,
+                params: params.clone(),
+                ..VaapiConfig::default()
+            }),
+            VideoEncoderConfig::Vaapi(VaapiConfig {
+                rate_control: RateControl::ConstantQuality { qp: 19 },
+                ..VaapiConfig::default()
+            }),
+            VideoEncoderConfig::Nvenc(NvencConfig {
+                gpu_index: 1,
+                preset: NvencPreset::P5,
+                rate_control: RateControl::Vbr {
+                    max_bitrate_kbps: 50_000,
+                },
+                params: params.clone(),
+                ..NvencConfig::default()
+            }),
+            VideoEncoderConfig::MediaFoundation(MediaFoundationConfig {
+                adapter: MediaFoundationAdapter::Luid(0x0000_0001_0000_a5b0),
+                rate_control: RateControl::ConstantQuality { qp: 24 },
+                params: params.clone(),
+            }),
+            VideoEncoderConfig::X264(X264Config {
+                tune: vec![X264Tune::Film, X264Tune::Grain],
+                threads: NonZeroU32::new(6),
+                params: params.clone(),
+                ..X264Config::default()
+            }),
+            VideoEncoderConfig::X265(X265Config {
+                tune: Some(X265Tune::Animation),
+                threads: NonZeroU32::new(2),
+                params,
+                ..X265Config::default()
+            }),
+            VideoEncoderConfig::SvtAv1(SvtAv1Config {
+                preset: 4,
+                low_latency: false,
+                threads: NonZeroU32::new(8),
+                ..SvtAv1Config::default()
+            }),
+        ]
     }
 
     fn populated_configs() -> Vec<Config> {
@@ -858,7 +927,7 @@ mod tests {
         base.peers.client_file = Some("/tmp/rusplay-hosts".into());
         base.peers.pin_file = Some("/tmp/rusplay-pin".into());
         base.peers.control_socket_path = Some("/tmp/rusplay-control".into());
-        base.audio.flac.compression_level = 5;
+        set_audio_values(&mut base);
         set_unit_values(&mut base);
         base.video.color.matrix = Some(MatrixCoefficients::Bt601);
         base.color.target.primaries = Some(ColorPrimaries::DisplayP3);
@@ -879,52 +948,7 @@ mod tests {
             max_fall_nits: 300,
         });
 
-        let params = EncoderParams::from([
-            ("aq-mode".to_owned(), "3".to_owned()),
-            ("zones".to_owned(), "0,100,crf=20".to_owned()),
-        ]);
-
-        let encoders = [
-            VideoEncoderConfig::Vaapi(VaapiConfig {
-                rate_control: RateControl::Vbr {
-                    max_bitrate_kbps: 90_000,
-                },
-                low_power: false,
-                params: params.clone(),
-                ..VaapiConfig::default()
-            }),
-            VideoEncoderConfig::Vaapi(VaapiConfig {
-                rate_control: RateControl::ConstantQuality { qp: 19 },
-                ..VaapiConfig::default()
-            }),
-            VideoEncoderConfig::Nvenc(NvencConfig {
-                gpu_index: 1,
-                preset: NvencPreset::P5,
-                rate_control: RateControl::Vbr {
-                    max_bitrate_kbps: 50_000,
-                },
-                params: params.clone(),
-                ..NvencConfig::default()
-            }),
-            VideoEncoderConfig::X264(X264Config {
-                tune: vec![X264Tune::Film, X264Tune::Grain],
-                threads: NonZeroU32::new(6),
-                params: params.clone(),
-                ..X264Config::default()
-            }),
-            VideoEncoderConfig::X265(X265Config {
-                tune: Some(X265Tune::Animation),
-                threads: NonZeroU32::new(2),
-                params,
-                ..X265Config::default()
-            }),
-            VideoEncoderConfig::SvtAv1(SvtAv1Config {
-                preset: 4,
-                low_latency: false,
-                threads: NonZeroU32::new(8),
-                ..SvtAv1Config::default()
-            }),
-        ];
+        let encoders = populated_encoders();
 
         let decoders = populated_decoders();
 
@@ -1658,10 +1682,13 @@ mod tests {
         let backend = first_with_path("video.encoder.backend");
         let device = first_with_path("video.encoder.device");
         let gpu_index = first_with_path("video.encoder.gpu_index");
+        let adapter = first_with_path("video.encoder.adapter");
+        let mode = first_with_path("video.encoder.rate_control.mode");
         let mut model = form(&Config::default());
 
         assert!(!model.is_visible(device));
         assert!(!model.is_visible(gpu_index));
+        assert!(!model.is_visible(adapter));
 
         model.set_text(backend, "vaapi");
 
@@ -1672,6 +1699,13 @@ mod tests {
 
         assert!(!model.is_visible(device));
         assert!(model.is_visible(gpu_index));
+        assert!(!model.is_visible(adapter));
+
+        model.set_text(backend, "media-foundation");
+
+        assert!(!model.is_visible(gpu_index));
+        assert!(model.is_visible(adapter));
+        assert!(model.is_visible(mode));
     }
 
     #[test]
@@ -1957,6 +1991,10 @@ mod tests {
         let defaults = FormModel::defaults(ConfigRole::Client).unwrap();
         let mut form = client_form(&changed);
 
+        let mut client_audio = changed.audio;
+
+        client_audio.microphone.output_device = None;
+
         assert!(!form.section_matches(&defaults, Section::Scaling));
         assert!(!form.section_matches(&defaults, Section::Audio));
 
@@ -1967,7 +2005,7 @@ mod tests {
         assert!(form.section_matches(&defaults, Section::Scaling));
         assert!(!form.section_matches(&defaults, Section::Audio));
         assert_eq!(built.scaling, Config::default().scaling);
-        assert_eq!(built.audio, changed.audio);
+        assert_eq!(built.audio, client_audio);
         assert_eq!(built.video.bitrate_kbps, changed.video.bitrate_kbps);
     }
 

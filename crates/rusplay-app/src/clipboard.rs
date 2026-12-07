@@ -7,13 +7,15 @@ use rusplay_client::{
 };
 #[cfg(target_os = "linux")]
 use rusplay_client::{DataControl, DataControlOptions};
+#[cfg(windows)]
+use rusplay_client::{Win32Clipboard, Win32ClipboardOptions};
 
 use crate::notice::error_chain;
 
 pub type FocusSlot = Arc<Mutex<Option<FocusClipboardHandle>>>;
 
 pub fn session_opener(slot: FocusSlot) -> ClipboardOpener {
-    with_focus_fallback(Arc::new(data_control), slot)
+    with_focus_fallback(Arc::new(native_clipboard), slot)
 }
 
 pub fn with_focus_fallback(primary: ClipboardOpener, slot: FocusSlot) -> ClipboardOpener {
@@ -44,7 +46,7 @@ pub fn notice_text(state: &ClipboardState) -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
-fn data_control(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
+fn native_clipboard(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
     let options = DataControlOptions {
         max_bytes: policy.max_bytes,
         watch: policy.send,
@@ -53,8 +55,18 @@ fn data_control(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, Cl
     Ok(Box::new(DataControl::open(options)?))
 }
 
-#[cfg(not(target_os = "linux"))]
-fn data_control(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
+#[cfg(windows)]
+fn native_clipboard(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
+    let options = Win32ClipboardOptions {
+        max_bytes: policy.max_bytes,
+        watch: policy.send,
+    };
+
+    Ok(Box::new(Win32Clipboard::open(options)?))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn native_clipboard(policy: ClipboardPolicy) -> Result<Box<dyn ClipboardBackend>, ClipboardError> {
     let _ = policy;
 
     Err(ClipboardError::NotCompiled)

@@ -15,7 +15,8 @@ capture"); this file records only what differs on Windows and why.
 
 | File | Role |
 |---|---|
-| `win32.rs` | Re-exports, `attach_capture`/`stop_capture`, the uninhabited `Follower`, `display_image` and `start_follower` both `None` (display following and HDR on Windows are a later roadmap item) |
+| `win32.rs` | Re-exports, `attach_capture`/`stop_capture`, `display_image` (the colour description of the monitor the child window is on, `display::window_display`) and `start_follower` |
+| `win32/follow.rs` | `Follower`, the `rusplay-client-output` thread that follows the window's monitor and its advanced colour state |
 | `win32/handle.rs` | `Window` (an `HWND` that is `Send + Sync`: window handles are process-wide identifiers), DPI scale, client rectangle and cursor queries, class and message registration, `Win32Call` errors |
 | `win32/surface.rs` | `ChildSurface`, the child window the swapchain presents into |
 | `win32/subclass.rs` | `AppSubclass` on gpui's window: cursor hiding and lock state |
@@ -147,6 +148,13 @@ capture"); this file records only what differs on Windows and why.
   to its `HWND` and the DWM composes the child above it. Whether that holds on a real machine is
   part of `client-windows-macos-hardware-run`; a user value of `0` brings the occlusion back.
 - The swapchain presents with no feedback, so `latency` and `smooth` pacing degrade to
-  submit-on-arrival, and with no display query or output follower the window is
-  `Display::Unmanaged`: the output choice is made once at attach from the default display image
-  and `color.target`.
+  submit-on-arrival.
+- The display is queried and followed (`color.output.query_display`, on by default):
+  `display_image` reads the monitor the child `HWND` is on (`MonitorFromWindow`, nearest) through
+  DXGI, which makes the window `Display::Managed` (`color.md`). The follower thread re-reads it
+  every 250 ms (`MonitorFromWindow` and `IDXGIOutput6::GetDesc1` on a fresh factory, so a moved
+  window, a toggled HDR switch or a changed SDR brightness all show up) and publishes a
+  `DisplayImage` only when it differs; the presenter swaps the swapchain through `OutputChoice` as
+  on Wayland. Polling, rather than `WM_DISPLAYCHANGE` on the subclassed window, keeps the follower
+  off the app's window procedure and also sees SDR white level changes, which send no message.
+  `stop` drops its channel and joins it. Unverified on hardware: `client-windows-hdr-live-check`.

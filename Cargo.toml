@@ -99,6 +99,7 @@ wgpu = {
 }
 zbus = { version = "6.6.0", default-features = false }
 zeroize = { version = "1.9.2", default-features = false }
+zip = { version = "9.9.0", default-features = false }
 
 [patch.crates-io]
 async-task = {

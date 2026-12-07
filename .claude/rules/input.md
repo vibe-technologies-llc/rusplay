@@ -118,7 +118,7 @@ that want it (`SharedScreencast`):
    `injector.attach_session(session)` keeps the session alive for as long as the injector.
 
 `LibeiInjector::open_standalone` runs steps 1, 3 and 4 for a host that wants input without a
-ScreenCast session of its own. The host (`rusplay-host/src/portal.rs`, `open_portal`) runs the two
+ScreenCast session of its own. The host (`rusplay-host/src/portal.rs`, `open`) runs the two
 sessions apart: the capture is a plain ScreenCast session whose screen chooser decides the display
 (`host.md`), and the input is a RemoteDesktop session with `select_devices`, `start_selected` and
 `connect_to_eis`, whose restore token is stored beside the capture one as `input-restore-token`.
@@ -147,7 +147,8 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   (SDL, gilrs) onto them; unknown ids are `GamepadButtonUnknown` / `GamepadAxisUnknown`. Sticks
   are -1.0..1.0 with positive Y down, triggers 0.0..1.0, and values are clamped. The d-pad is four
   buttons that the mapper folds into the two hat axes, remembering which are held.
-- `xbox360::Xbox360Mapper` (event to evdev `Report`) and `GamepadPool` (slot bookkeeping over a
+- `xbox360::Xbox360Mapper` (event to evdev `Report`) and `GamepadPool` (`pool.rs` at the crate
+  root, shared with the Windows `ViGEmGamepads`: slot bookkeeping over a
   `GamepadFactory` of `GamepadDevice`s, which take a `GamepadEvent` themselves) are pure and tested
   with fakes; only `uinput` and `uhid` touch the kernel.
   `GamepadPool::handle` enforces the slot limit (`GamepadSlotOutOfRange`, limit
@@ -187,12 +188,13 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   (0x0224, which selects the second vibration flag). Anything else is an `EIO` reply.
 - `gamepad/model.rs` `PadModel` (`DualSense`, `DualShock4`) is everything `uhid.rs` needs to know
   about the pad it presents: name, vendor, product, version, report descriptor, the shared
-  `PadReportState` (`dualsense.rs`: the held buttons, sticks, triggers, sensors and two touch
+  `PadReportState` (`pad_report.rs`, shared with the ViGEm DS4 target: the held buttons, sticks, triggers, sensors and two touch
   contacts, with the touchpad height as its only per-model parameter), the input report builder,
   the feature report answers and the output report parser. `UhidDevice::service` takes the model
   to answer `UHID_GET_REPORT`; `descriptor_walk` (test only) sums report sizes for both
   descriptors.
-- DualShock 4 personality (`gamepad/dualshock4.rs`, pure): a USB DS4 v2 (`054c:09cc`, name `Sony
+- DualShock 4 personality (`gamepad/dualshock4.rs`, pure, with the input report builder in
+  `pad_report/dualshock4.rs` because ViGEm's DS4 target takes the same bytes): a USB DS4 v2 (`054c:09cc`, name `Sony
   Interactive Entertainment Wireless Controller`). Input report `0x01`, 64 bytes: sticks at 1 to
   4, buttons at 5 to 7 (the same bits as the DualSense: hat and face, shoulders and
   create/options/L3/R3, PS and touchpad click, with a 6-bit report counter in the top bits of byte
@@ -300,6 +302,89 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   saturated at `u16::MAX`, and `0` means "until the next command for this slot" (the kernel's
   length `0`). A command with both magnitudes `0` is a stop (`RumbleCommand::stop`). FF gain and
   autocenter requests are not forwarded.
+
+## Host injection on Windows (`win32` feature)
+
+- `rusplay_input::win32` (`all(feature = "win32", windows)`, `windows-sys` only) is the Windows
+  counterpart of `LibeiInjector` and `VirtualGamepads`: `SendInputInjector` for keyboard, pointer
+  and touch, `ViGEmGamepads` for pads, combined as `SplitSink<SendInputInjector, ViGEmGamepads>`
+  like on Linux. Neither needs a message loop, and neither is `Send` (touch injection buffers hold
+  a `HANDLE`, the bus is an `Rc`): they are built on the thread that drives them, which is what
+  `InputFeed::spawn`'s build closure does.
+- Public API: `SendInputInjector::new(&InputConfig)`, `follow_area(AbsoluteArea)`, `area()`,
+  `service()` and `InputSink`; `AbsoluteArea::new(Vec<DesktopRect>)`, `set`, `current`,
+  `generation`; `DesktopRect::new(left, top, right, bottom)`, `width`, `height`, `is_empty`,
+  `bounding`; `ViGEmGamepads::new(&InputConfig)`, `target()`, `substituted()`, `is_connected`,
+  `poll_feedback` and `InputSink`; `ViGEmTarget` (`Xbox360`, `DualShock4`,
+  `for_personality`) and `ViGEmRequest` (the request a `ViGEm` error names).
+- `input.keyboard`, `input.pointer` and `input.touch` gate the classes exactly as libei's bound
+  capabilities do: a disabled class is `DeviceUnavailable { capability }`, a gamepad event is
+  `GamepadUnsupported`, a non-finite coordinate `NonFiniteValue`.
+- `inject_batch` turns the whole batch into one `SendInput` call (lock syncs and touch frames,
+  which are other calls, flush what is staged first). Each event owns a range of the `INPUT`
+  array; when `SendInput` injects fewer than it was given (UIPI, a secure desktop), the events
+  past the count are `InjectionBlocked { code }` with `GetLastError`, the others succeed, and an
+  event that produced no input (a sub-pixel motion) succeeds.
+- Keys go out as set-1 scancodes (`KEYEVENTF_SCANCODE`, `KEYEVENTF_EXTENDEDKEY` for E0 keys), so the
+  host's layout decides the symbol, as with libei's evdev codes. The table is `scancode`, a
+  portable pure module (`key_stroke`, `evdev_code`, `Scancode`, `KeyStroke`) that the Windows
+  client capture (`win32_mapping.rs`) reads in the other direction. Pause has no scancode
+  `SendInput` can replay (E1 1D 45), so it is the `VK_PAUSE` virtual key with scan 0x45;
+  PrintScreen is E0 37 and NumLock E0 45, as Raw Input reports them. A keycode at or above
+  `KeySet::CAPACITY` is `KeycodeOutOfRange`, one with no scancode `KeycodeUnmapped`.
+- Relative motion is `MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE` in whole pixels with the
+  fraction carried to the next delta (`Accumulator`), and the pointer speed and acceleration of
+  the host apply, as they do to a real mouse. Buttons `0x110` to `0x114` are left, right, middle,
+  `XBUTTON1` and `XBUTTON2`; anything else is `ButtonOutOfRange`. Scroll is wheel units of
+  `notches * 120` (vertical negated, Windows' positive is up) with the remainder carried, so
+  fractional notches reach high-resolution wheel consumers.
+- Absolute motion maps onto the bounding box of the `AbsoluteArea`'s `DesktopRect`s (physical
+  virtual-desktop pixels, the captured displays' positions) and is sent
+  `MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` normalised over the virtual screen, at each
+  pixel's centre so either rounding Windows applies lands on it; the far edge maps just inside.
+  With an empty area it maps onto the primary monitor. The area is a shared handle with a
+  generation counter, like `TargetHandle`, so the host's display switch moves it without a round
+  trip to the injector thread. `GetSystemMetrics` runs inside a per-monitor-aware v2 DPI scope
+  (`SetThreadDpiAwarenessContext`), so a DPI-unaware host process still sees physical pixels.
+- Touch is `InitializeTouchInjection` (lazily, up to `MAX_TOUCHES` contacts) and
+  `InjectTouchInput`, with the semantics of libei's `TouchSet`: a `Down` for a held slot and a
+  motion, up or cancel for a free one are dropped. Every frame carries every held contact (down
+  `INRANGE|INCONTACT|DOWN`, held `INRANGE|INCONTACT|UPDATE`, up `UP` at its last position, cancel
+  `UP|CANCELED`), and `service` re-sends held contacts every 50 ms because Windows cancels a
+  contact that goes quiet. `ERROR_NOT_READY` is retried four times 200 microseconds apart; any
+  other failure forgets the contacts and is `TouchInjection`. When the system has no touch
+  injection, only touch events fail (`TouchInjectionUnavailable`).
+- Lock sync uses the same `LockSync` and `LOCK_SETTLE` as libei: the host's Caps and Num Lock
+  state comes from `GetKeyState` (toggle bit) on every `service` and `Locks` inject, and a tap is
+  one `SendInput` of press and release.
+- ViGEmBus (`win32/vigem/`): the bus is found through SetupAPI by its interface GUID
+  (`{96E42B22-F5E9-42F8-B043-ED0F932F014F}`) and opened overlapped, lazily on the first
+  `Connected`; its absence is `ViGEmBusMissing` (also `is_device_access_denied`), so a host
+  without the driver keeps keyboard and mouse, only `Connected` fails. `CHECK_VERSION` must accept
+  `COMMON_VERSION` 1 (`ViGEmBusVersion`). A `Connected` plugs a target (`PLUGIN_TARGET` with
+  `045e:028e` for the 360 pad or `054c:05c4` for the DS4) under a serial walked from a per-host
+  counter, waits on `WAIT_DEVICE_READY` (a pre-1.17 bus answers `ERROR_INVALID_PARAMETER`, which
+  is taken as ready) and starts its notification request; `Disconnected` and drop unplug it.
+  Failures are `ViGEm { slot, request, source }`.
+- Reports: the 360 target takes `XUSB_SUBMIT_REPORT` from `XusbState` (buttons in the XInput
+  bit order, sticks `i16` with Y up, triggers 0 to 255); motion and touchpad events are dropped.
+  The DS4 target takes `DS4_SUBMIT_REPORT_EX`, whose 63 bytes are bytes 1 to 63 of the same
+  input report the uhid DS4 builds (`pad_report::dualshock4::input_report` over
+  `PadReportState`), so gyro, accelerometer and touchpad reach games; a bus that refuses the
+  extended report gets the basic 9-byte one. The personality `dualsense` has no ViGEm target and
+  becomes a DS4 (`substituted()` says so, for the host to tell the user).
+- Feedback: one overlapped `XUSB_REQUEST_NOTIFICATION` or `DS4_REQUEST_NOTIFICATION` per pad is
+  kept in flight and polled without waiting (`GetOverlappedResult` with `bWait` false) from
+  `poll_feedback`, then reissued. The 360 answer is `PadFeedback::Rumble` (large motor strong,
+  small weak, each byte times 257, duration 0); the DS4 answer is that rumble plus
+  `PadFeedback::Lightbar` when the colour changed. A pending request is cancelled
+  (`CancelIoEx`) and waited for before its buffer is freed.
+- Every IOCTL code, struct size and field offset is asserted against the header
+  (`protocol.rs` tests, source and version in `dependencies.md`); the mappings, the pool rules,
+  the desktop mapping, touch frames and the injector's `INPUT` layouts are unit tests that run
+  under Wine. The live bus test plugs, reports and unplugs both targets and skips visibly through
+  `hardware.rs` without the driver. Nothing here has run on a real Windows machine:
+  `host-windows-input` in `docs/FEATURES.md` lists what that run has to confirm.
 
 ## Client capture
 

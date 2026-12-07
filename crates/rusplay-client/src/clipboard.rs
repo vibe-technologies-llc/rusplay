@@ -22,7 +22,22 @@ pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     }))
 }
 
-#[cfg(not(all(feature = "window", target_os = "linux")))]
+#[cfg(all(feature = "window", windows))]
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
+    use rusplay_clipboard::{Win32Clipboard, Win32ClipboardOptions};
+
+    Some(Arc::new(|policy| {
+        let options = Win32ClipboardOptions {
+            max_bytes: policy.max_bytes,
+            watch: policy.send,
+        };
+
+        Ok(Box::new(Win32Clipboard::open(options)?))
+    }))
+}
+
+#[cfg(not(all(feature = "window", any(target_os = "linux", windows))))]
 pub(crate) fn default_clipboard_opener() -> Option<ClipboardOpener> {
     None
 }

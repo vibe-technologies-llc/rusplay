@@ -1,7 +1,9 @@
 use std::{fmt, io, path::PathBuf, time::Duration};
 
 use rusplay_audio::AudioError;
-use rusplay_config::{ConfigError, OutputColorSpace, OutputFormat, PresentMode};
+use rusplay_config::{
+    ConfigError, MediaFoundationAdapter, OutputColorSpace, OutputFormat, PresentMode,
+};
 use rusplay_core::{AudioCodec, FormatSet};
 use rusplay_decode::DecodeError;
 use rusplay_input::InputError;
@@ -226,6 +228,13 @@ pub enum ClientError {
         device: PathBuf,
         decoder_pci: String,
         adapter_pci: String,
+    },
+    #[error(
+        "the media foundation decoder adapter {adapter} ({decoder_luid:#x}) cannot present the stream surface"
+    )]
+    MediaFoundationAdapterMismatch {
+        adapter: MediaFoundationAdapter,
+        decoder_luid: u64,
     },
     #[error("failed to open the gpu device for the stream")]
     WindowDevice(#[source] wgpu::RequestDeviceError),
