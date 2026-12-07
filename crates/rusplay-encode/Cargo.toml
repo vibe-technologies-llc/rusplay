@@ -7,9 +7,9 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
-x264 = ["dep:bindgen", "dep:pkg-config"]
-x265 = ["dep:bindgen", "dep:pkg-config"]
-svt-av1 = ["dep:bindgen", "dep:parking_lot", "dep:pkg-config"]
+x264 = ["dep:bindgen", "dep:pkg-config", "dep:thiserror"]
+x265 = ["dep:bindgen", "dep:pkg-config", "dep:thiserror"]
+svt-av1 = ["dep:bindgen", "dep:parking_lot", "dep:pkg-config", "dep:thiserror"]
 vaapi = ["dep:parking_lot", "dep:rusplay-va", "rusplay-va/libva"]
 nvenc = ["dep:parking_lot", "dep:rusplay-cuda"]
 
@@ -18,8 +18,10 @@ parking_lot = { workspace = true, optional = true }
 rusplay-config.workspace = true
 rusplay-core.workspace = true
 rusplay-cuda = { workspace = true, optional = true }
-rusplay-va = { workspace = true, optional = true }
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rusplay-va = { workspace = true, optional = true }
 
 [dev-dependencies]
 cros-codecs.workspace = true
@@ -28,7 +30,7 @@ rusplay-decode = { workspace = true, features = ["software", "vaapi"] }
 [build-dependencies]
 bindgen = { workspace = true, optional = true }
 pkg-config = { workspace = true, optional = true }
-thiserror.workspace = true
+thiserror = { workspace = true, optional = true }
 
 [lints]
 workspace = true

@@ -6,12 +6,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-ashpd = { workspace = true, features = ["async-io", "screencast"] }
 parking_lot.workspace = true
-pipewire = { workspace = true, optional = true, features = ["v0_3_33"] }
 rusplay-config.workspace = true
 rusplay-core.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { workspace = true, features = ["async-io", "screencast"] }
+pipewire = { workspace = true, optional = true, features = ["v0_3_33"] }
 
 [dev-dependencies]
 tempfile.workspace = true

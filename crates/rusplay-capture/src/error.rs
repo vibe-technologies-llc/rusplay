@@ -7,6 +7,7 @@ use crate::DrmFourcc;
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
+    #[cfg(target_os = "linux")]
     #[error("screencast portal request failed")]
     Portal(#[from] ashpd::Error),
     #[error("the portal returned no streams")]
@@ -15,7 +16,7 @@ pub enum CaptureError {
     SourceUnavailable { requested: SourceKind },
     #[error("the pipewire stream ended")]
     StreamEnded,
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire call failed")]
     PipeWire(#[from] pipewire::Error),
     #[error("the pipewire stream entered the error state: {message}")]

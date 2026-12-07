@@ -8,6 +8,7 @@ use crate::{
 
 const BACKEND: Backend = Backend::Nvenc;
 const PITCH_ALIGNMENT: u32 = 4;
+#[cfg(unix)]
 pub(super) const LINEAR_MODIFIER: u64 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -4,16 +4,18 @@ mod handoff;
 mod lease;
 mod modifier;
 mod output;
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod pipewire;
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod pool;
+#[cfg(target_os = "linux")]
 mod portal;
+#[cfg(target_os = "linux")]
 mod token;
 
 pub use rusplay_core::{BufferLease, DrmFourcc, Frame, FrameBuffer, Plane, ShmBytes};
 
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub use crate::pipewire::{PipeWireCapture, StreamOptions, StreamTarget, default_formats};
 pub use crate::{
     cursor::{
@@ -28,6 +30,9 @@ pub use crate::{
         choose_modifier, modifiers_for,
     },
     output::{OutputOffer, OutputRequest, SourceRefresh},
+};
+#[cfg(target_os = "linux")]
+pub use crate::{
     portal::{PortalSession, PortalStream, SharedScreencast, portal_resolution},
     token::{RestoreTokenStore, default_path as default_restore_token_path},
 };

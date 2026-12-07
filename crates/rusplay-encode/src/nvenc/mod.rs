@@ -6,16 +6,17 @@ mod params;
 #[cfg(test)]
 mod tests;
 
+#[cfg(windows)]
+use std::os::windows::io::{AsHandle, BorrowedHandle};
+use std::{ffi::c_void, ptr, rc::Rc};
+#[cfg(unix)]
 use std::{
-    ffi::c_void,
     fs::File,
     io::{Seek, SeekFrom},
     os::{
-        fd::{AsFd, BorrowedFd, OwnedFd},
+        fd::{AsFd, BorrowedFd},
         unix::fs::MetadataExt,
     },
-    ptr,
-    rc::Rc,
 };
 
 use rusplay_config::{NvencConfig, VideoConfig};
@@ -37,10 +38,7 @@ use crate::{
             InputBuffer, LibraryNames, Registration, SYSTEM_LIBRARIES,
         },
         ffi::{Guid, Plain},
-        layout::{
-            DmaBufLayout, LINEAR_MODIFIER, Layout, buffer_format, dma_buf_fourcc, dma_buf_layout,
-            pack,
-        },
+        layout::{DmaBufLayout, Layout, buffer_format, dma_buf_fourcc, dma_buf_layout, pack},
         params::NvencParams,
     },
     pool::FramePool,
@@ -223,8 +221,14 @@ impl Device {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ImportSource {
-    DmaBuf { device: u64, inode: u64 },
-    Opaque { allocation: u64 },
+    #[cfg(unix)]
+    DmaBuf {
+        device: u64,
+        inode: u64,
+    },
+    Opaque {
+        allocation: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,10 +239,34 @@ struct ImportKey {
 }
 
 #[derive(Debug)]
+enum ExternalHandle<'a> {
+    #[cfg(unix)]
+    Fd(BorrowedFd<'a>),
+    #[cfg(windows)]
+    Win32 {
+        handle: BorrowedHandle<'a>,
+        memory: OpaqueMemory,
+    },
+}
+
+#[derive(Debug)]
 struct ImportRequest<'a> {
-    fd: BorrowedFd<'a>,
+    handle: ExternalHandle<'a>,
     planes: &'a [Plane],
     opaque: Option<OpaqueMemory>,
+}
+
+#[cfg(test)]
+impl ImportRequest<'_> {
+    #[cfg_attr(windows, allow(clippy::unnecessary_wraps))]
+    fn memory(&self) -> Option<OpaqueMemory> {
+        match self.handle {
+            #[cfg(unix)]
+            ExternalHandle::Fd(_) => self.opaque,
+            #[cfg(windows)]
+            ExternalHandle::Win32 { memory, .. } => Some(memory),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,24 +281,26 @@ fn import_request(frame: &Frame, format: PixelFormat) -> Result<ImportRequest<'_
         FrameBuffer::Shm { .. } => {
             return Err(EncodeError::CpuFrameRequired { backend: BACKEND });
         }
+        #[cfg(unix)]
         FrameBuffer::DmaBuf {
             fd,
             modifier,
             planes,
             ..
         } => {
-            if *modifier != LINEAR_MODIFIER {
+            if *modifier != layout::LINEAR_MODIFIER {
                 return Err(EncodeError::DmaBufModifierUnsupported {
                     backend: BACKEND,
                     modifier: *modifier,
                 });
             }
             ImportRequest {
-                fd: fd.as_fd(),
+                handle: ExternalHandle::Fd(fd.as_fd()),
                 planes,
                 opaque: None,
             }
         }
+        #[cfg(unix)]
         FrameBuffer::OpaqueFd {
             fd,
             allocation,
@@ -278,7 +308,7 @@ fn import_request(frame: &Frame, format: PixelFormat) -> Result<ImportRequest<'_
             dedicated,
             planes,
         } => ImportRequest {
-            fd: fd.as_fd(),
+            handle: ExternalHandle::Fd(fd.as_fd()),
             planes,
             opaque: Some(OpaqueMemory {
                 allocation: *allocation,
@@ -286,6 +316,28 @@ fn import_request(frame: &Frame, format: PixelFormat) -> Result<ImportRequest<'_
                 dedicated: *dedicated,
             }),
         },
+        #[cfg(windows)]
+        FrameBuffer::SharedMemory {
+            handle,
+            allocation,
+            size,
+            planes,
+        } => ImportRequest {
+            handle: ExternalHandle::Win32 {
+                handle: handle.as_handle(),
+                memory: OpaqueMemory {
+                    allocation: *allocation,
+                    size: *size,
+                    dedicated: true,
+                },
+            },
+            planes,
+            opaque: None,
+        },
+        #[cfg(windows)]
+        FrameBuffer::SharedTexture { .. } => {
+            return Err(EncodeError::SharedTextureUnsupported { backend: BACKEND });
+        }
     };
 
     let expected = dma_buf_fourcc(format);
@@ -417,26 +469,9 @@ impl Session {
         let layout = dma_buf_layout(format, frame.resolution, request.planes)?;
         let buffer_format = buffer_format(format).ok_or_else(|| unsupported(format))?;
 
-        let mut file = File::from(
-            request
-                .fd
-                .try_clone_to_owned()
-                .map_err(EncodeError::DmaBufInspect)?,
-        );
-
-        let source = if let Some(opaque) = request.opaque {
-            ImportSource::Opaque {
-                allocation: opaque.allocation,
-            }
-        } else {
-            let metadata = file.metadata().map_err(EncodeError::DmaBufInspect)?;
-            ImportSource::DmaBuf {
-                device: metadata.dev(),
-                inode: metadata.ino(),
-            }
-        };
+        let pending = PendingImport::prepare(request.handle, request.opaque, layout)?;
         let key = ImportKey {
-            source,
+            source: pending.source,
             resolution: frame.resolution,
             planes: request.planes.to_vec(),
         };
@@ -448,30 +483,7 @@ impl Session {
             return Ok(self.imports.len() - 1);
         }
 
-        let memory = if let Some(opaque) = request.opaque {
-            check_opaque_size(opaque, layout)?;
-            ExternalMemory {
-                size: opaque.size,
-                dedicated: opaque.dedicated,
-            }
-        } else {
-            let size = file
-                .seek(SeekFrom::End(0))
-                .map_err(EncodeError::DmaBufInspect)?;
-
-            if size < layout.len {
-                return Err(EncodeError::DmaBufTooShort {
-                    needed: layout.len,
-                    actual: size,
-                });
-            }
-            ExternalMemory {
-                size,
-                dedicated: false,
-            }
-        };
-
-        let buffer = ExternalBuffer::import(&device.context, OwnedFd::from(file), memory)?;
+        let buffer = pending.import(&device.context)?;
         let registration = Registration::register(
             &device.encoder,
             DevicePlane {
@@ -493,6 +505,98 @@ impl Session {
         });
 
         Ok(self.imports.len() - 1)
+    }
+}
+
+struct PendingImport<'a> {
+    source: ImportSource,
+    handle: ExternalHandle<'a>,
+    memory: ExternalMemory,
+}
+
+impl<'a> PendingImport<'a> {
+    fn prepare(
+        handle: ExternalHandle<'a>,
+        opaque: Option<OpaqueMemory>,
+        layout: DmaBufLayout,
+    ) -> Result<Self, EncodeError> {
+        if let Some(opaque) = opaque {
+            check_opaque_size(opaque, layout)?;
+            return Ok(Self {
+                source: ImportSource::Opaque {
+                    allocation: opaque.allocation,
+                },
+                handle,
+                memory: ExternalMemory {
+                    size: opaque.size,
+                    dedicated: opaque.dedicated,
+                },
+            });
+        }
+
+        match handle {
+            #[cfg(unix)]
+            ExternalHandle::Fd(fd) => {
+                let mut file = File::from(
+                    fd.try_clone_to_owned()
+                        .map_err(EncodeError::DmaBufInspect)?,
+                );
+
+                let metadata = file.metadata().map_err(EncodeError::DmaBufInspect)?;
+                let size = file
+                    .seek(SeekFrom::End(0))
+                    .map_err(EncodeError::DmaBufInspect)?;
+
+                if size < layout.len {
+                    return Err(EncodeError::DmaBufTooShort {
+                        needed: layout.len,
+                        actual: size,
+                    });
+                }
+
+                Ok(Self {
+                    source: ImportSource::DmaBuf {
+                        device: metadata.dev(),
+                        inode: metadata.ino(),
+                    },
+                    handle,
+                    memory: ExternalMemory {
+                        size,
+                        dedicated: false,
+                    },
+                })
+            }
+            #[cfg(windows)]
+            ExternalHandle::Win32 { memory, .. } => {
+                check_opaque_size(memory, layout)?;
+                Ok(Self {
+                    source: ImportSource::Opaque {
+                        allocation: memory.allocation,
+                    },
+                    handle,
+                    memory: ExternalMemory {
+                        size: memory.size,
+                        dedicated: memory.dedicated,
+                    },
+                })
+            }
+        }
+    }
+
+    fn import(self, context: &Rc<CudaContext>) -> Result<ExternalBuffer, EncodeError> {
+        match self.handle {
+            #[cfg(unix)]
+            ExternalHandle::Fd(fd) => ExternalBuffer::import(
+                context,
+                fd.try_clone_to_owned()
+                    .map_err(EncodeError::DmaBufInspect)?,
+                self.memory,
+            ),
+            #[cfg(windows)]
+            ExternalHandle::Win32 { handle, .. } => {
+                ExternalBuffer::import_win32(context, handle, self.memory)
+            }
+        }
     }
 }
 
@@ -724,56 +828,53 @@ impl VideoEncoder for NvencEncoder {
             resolution: frame.resolution,
         };
 
-        let coded = match &frame.buffer {
-            FrameBuffer::Shm { .. } => {
-                let view = YuvFrame::from_frame(frame, BACKEND, settings.format)?;
-                let input = session.upload(&device.encoder, &view, settings.format)?;
-                let mut params = picture_params(
-                    settings.codec,
-                    picture,
-                    input,
-                    session.bitstream.pointer(),
-                    Metadata {
-                        sei: &mut sei,
-                        native,
-                    },
-                );
+        let coded = if let FrameBuffer::Shm { .. } = &frame.buffer {
+            let view = YuvFrame::from_frame(frame, BACKEND, settings.format)?;
+            let input = session.upload(&device.encoder, &view, settings.format)?;
+            let mut params = picture_params(
+                settings.codec,
+                picture,
+                input,
+                session.bitstream.pointer(),
+                Metadata {
+                    sei: &mut sei,
+                    native,
+                },
+            );
 
-                device.encoder.encode(&mut params)?;
-                session
-                    .bitstream
-                    .read(settings.codec == Codec::Av1, session.pool.take())?
-            }
-            FrameBuffer::DmaBuf { .. } | FrameBuffer::OpaqueFd { .. } => {
-                let index = session.import(device, frame, settings.format)?;
-                let import = &session.imports[index];
-                let mapped = import.registration.map()?;
+            device.encoder.encode(&mut params)?;
+            session
+                .bitstream
+                .read(settings.codec == Codec::Av1, session.pool.take())?
+        } else {
+            let index = session.import(device, frame, settings.format)?;
+            let import = &session.imports[index];
+            let mapped = import.registration.map()?;
 
-                let input = Input {
-                    buffer: mapped.input,
-                    pitch: import.pitch,
-                    format: mapped.format,
-                };
-                let mut params = picture_params(
-                    settings.codec,
-                    picture,
-                    input,
-                    session.bitstream.pointer(),
-                    Metadata {
-                        sei: &mut sei,
-                        native,
-                    },
-                );
+            let input = Input {
+                buffer: mapped.input,
+                pitch: import.pitch,
+                format: mapped.format,
+            };
+            let mut params = picture_params(
+                settings.codec,
+                picture,
+                input,
+                session.bitstream.pointer(),
+                Metadata {
+                    sei: &mut sei,
+                    native,
+                },
+            );
 
-                device.encoder.encode(&mut params)?;
+            device.encoder.encode(&mut params)?;
 
-                let coded = session
-                    .bitstream
-                    .read(settings.codec == Codec::Av1, session.pool.take())?;
+            let coded = session
+                .bitstream
+                .read(settings.codec == Codec::Av1, session.pool.take())?;
 
-                drop(mapped);
-                coded
-            }
+            drop(mapped);
+            coded
         };
 
         session.needs_keyframe = false;

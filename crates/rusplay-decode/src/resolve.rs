@@ -79,7 +79,7 @@ fn candidates(
         .collect()
 }
 
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 fn render_nodes() -> Vec<Node> {
     rusplay_va::render_nodes()
         .into_iter()
@@ -90,7 +90,7 @@ fn render_nodes() -> Vec<Node> {
         .collect()
 }
 
-#[cfg(not(feature = "vaapi"))]
+#[cfg(not(all(feature = "vaapi", target_os = "linux")))]
 fn render_nodes() -> Vec<Node> {
     Vec::new()
 }

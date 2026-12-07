@@ -1,16 +1,16 @@
 use rusplay_core::{Chromaticity, MasteringDisplay};
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 use rusplay_core::{ContentLightLevel, Luminance};
 
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 const AV1_CHROMATICITY_UNITS: u64 = 1 << 16;
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 const AV1_MAX_LUMINANCE_UNITS: u64 = 1 << 8;
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 const AV1_MIN_LUMINANCE_UNITS: u64 = 1 << 14;
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 const MASTERING_PAYLOAD_LEN: usize = 24;
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 const CONTENT_LIGHT_PAYLOAD_LEN: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ impl St2086 {
         }
     }
 
-    #[cfg(any(feature = "vaapi", feature = "nvenc"))]
+    #[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
     pub(crate) fn sei_payload(&self) -> [u8; MASTERING_PAYLOAD_LEN] {
         let mut payload = [0; MASTERING_PAYLOAD_LEN];
         let points = [self.green, self.blue, self.red, self.white];
@@ -56,7 +56,7 @@ impl St2086 {
         payload
     }
 
-    #[cfg(any(feature = "vaapi", feature = "nvenc"))]
+    #[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
     pub(crate) fn av1_fixed_point(&self) -> Self {
         let point = |[x, y]: [u16; 2]| [av1_chromaticity(x), av1_chromaticity(y)];
 
@@ -70,7 +70,7 @@ impl St2086 {
         }
     }
 
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     pub(crate) fn av1_payload(&self) -> [u8; MASTERING_PAYLOAD_LEN] {
         let fixed = self.av1_fixed_point();
         let mut payload = [0; MASTERING_PAYLOAD_LEN];
@@ -118,7 +118,7 @@ impl St2086 {
     }
 }
 
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 pub(crate) fn content_light_payload(light: ContentLightLevel) -> [u8; CONTENT_LIGHT_PAYLOAD_LEN] {
     let [cll_high, cll_low] = light.max_cll_nits.to_be_bytes();
     let [fall_high, fall_low] = light.max_fall_nits.to_be_bytes();
@@ -126,12 +126,12 @@ pub(crate) fn content_light_payload(light: ContentLightLevel) -> [u8; CONTENT_LI
     [cll_high, cll_low, fall_high, fall_low]
 }
 
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 fn rescale(value: u64, to: u64, from: u64) -> u64 {
     (value * to + from / 2) / from
 }
 
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 fn av1_chromaticity(units: u16) -> u16 {
     let scaled = rescale(
         u64::from(units),
@@ -142,7 +142,7 @@ fn av1_chromaticity(units: u16) -> u16 {
     u16::try_from(scaled).unwrap_or(u16::MAX)
 }
 
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 fn av1_luminance(units: u32, fixed_point: u64) -> u32 {
     let scaled = rescale(
         u64::from(units),
@@ -155,9 +155,12 @@ fn av1_luminance(units: u32, fixed_point: u64) -> u32 {
 
 #[cfg(test)]
 pub(crate) mod fixtures {
+    #[cfg(any(feature = "x264", feature = "x265", feature = "svt-av1"))]
     use rusplay_config::{VideoConfig, VideoEncoderConfig};
+    #[cfg(any(feature = "x264", feature = "x265", feature = "svt-av1"))]
+    use rusplay_core::Codec;
     use rusplay_core::{
-        ChromaSiting, Codec, ColorPrimaries, ColorRange, ColorSpace, ContentLightLevel, HdrLevels,
+        ChromaSiting, ColorPrimaries, ColorRange, ColorSpace, ContentLightLevel, HdrLevels,
         Luminance, MasteringDisplay, MatrixCoefficients, SignalledColor, TransferFunction,
     };
 
@@ -182,6 +185,7 @@ pub(crate) mod fixtures {
         }
     }
 
+    #[cfg(any(feature = "x264", feature = "x265", feature = "svt-av1"))]
     pub(crate) fn expected_siting(
         config: &VideoConfig,
         siting: ChromaSiting,
@@ -232,7 +236,7 @@ mod tests {
         assert_eq!(units.min_luminance, 50);
     }
 
-    #[cfg(any(feature = "vaapi", feature = "nvenc"))]
+    #[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
     #[test]
     fn sei_payload_orders_green_blue_red_white_then_luminance() {
         let payload = St2086::of(&bt2020_display()).sei_payload();
@@ -242,7 +246,7 @@ mod tests {
         assert_eq!(&payload[20..], &[0, 0, 0, 50]);
     }
 
-    #[cfg(any(feature = "vaapi", feature = "nvenc"))]
+    #[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
     #[test]
     fn av1_fixed_point_rescales_chromaticities_and_luminance() {
         let fixed = St2086::of(&bt2020_display()).av1_fixed_point();
@@ -256,7 +260,7 @@ mod tests {
         assert_eq!(fixed.min_luminance, 82);
     }
 
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     #[test]
     fn av1_payload_uses_av1_fixed_point_in_red_green_blue_order() {
         let payload = St2086::of(&bt2020_display()).av1_payload();
@@ -266,7 +270,7 @@ mod tests {
         assert_eq!(&payload[20..], &82_u32.to_be_bytes());
     }
 
-    #[cfg(any(feature = "vaapi", feature = "nvenc"))]
+    #[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
     #[test]
     fn content_light_payload_is_two_big_endian_words() {
         let light = rusplay_core::ContentLightLevel {
@@ -277,7 +281,7 @@ mod tests {
         assert_eq!(content_light_payload(light), [0x03, 0xe8, 0x01, 0x90]);
     }
 
-    #[cfg(any(feature = "vaapi", feature = "nvenc"))]
+    #[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
     #[test]
     fn av1_chromaticity_round_trips_through_st2086_units() {
         for units in [0_u16, 1, 6_550, 15_635, 35_400, 49_999] {

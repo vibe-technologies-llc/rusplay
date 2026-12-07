@@ -1,37 +1,48 @@
-#[cfg(any(feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
 mod annexb;
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 mod av1;
 mod capabilities;
 mod error;
 #[cfg(feature = "ffmpeg")]
 mod ffmpeg;
-#[cfg(all(test, any(feature = "software", feature = "vaapi", feature = "nvdec")))]
+#[cfg(all(
+    test,
+    any(
+        feature = "software",
+        all(feature = "vaapi", target_os = "linux"),
+        feature = "nvdec"
+    )
+))]
 #[path = "../tests/common/mod.rs"]
 mod fixtures;
 mod frame;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;
-#[cfg(any(feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
 mod hevc;
 #[cfg(any(
     feature = "software",
-    feature = "vaapi",
+    all(feature = "vaapi", target_os = "linux"),
     feature = "nvdec",
     feature = "ffmpeg"
 ))]
 mod metadata;
 #[cfg(feature = "nvdec")]
 mod nvdec;
-#[cfg(any(feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
 mod obu;
 mod resolve;
-#[cfg(any(feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvdec"))]
 mod signal;
 #[cfg(feature = "software")]
 mod software;
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 mod vaapi;
 
 use std::fmt;
@@ -53,7 +64,7 @@ pub use crate::frame::{DmaBufFrame, DmaBufImage, DmaBufObject, DmaBufPlane};
 pub use crate::nvdec::NvdecDecoder;
 #[cfg(feature = "software")]
 pub use crate::software::Rav1dDecoder;
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 pub use crate::vaapi::VaapiDecoder;
 pub use crate::{
     capabilities::{Capabilities, capabilities},
@@ -113,7 +124,7 @@ pub fn open(
     }
 }
 
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 fn open_vaapi(
     codec: Codec,
     config: &VaapiDecoderConfig,
@@ -121,7 +132,7 @@ fn open_vaapi(
     Ok(Box::new(VaapiDecoder::new(codec, config)?))
 }
 
-#[cfg(not(feature = "vaapi"))]
+#[cfg(not(all(feature = "vaapi", target_os = "linux")))]
 fn open_vaapi(
     _codec: Codec,
     _config: &VaapiDecoderConfig,
@@ -205,7 +216,7 @@ fn open_h26x(
     })
 }
 
-#[cfg(all(test, feature = "vaapi"))]
+#[cfg(all(test, all(feature = "vaapi", target_os = "linux")))]
 mod hardware;
 
 #[cfg(test)]
@@ -293,7 +304,7 @@ mod tests {
 
         let result = open(Codec::Av1, &config);
 
-        if cfg!(feature = "vaapi") {
+        if cfg!(all(feature = "vaapi", target_os = "linux")) {
             assert!(matches!(&result, Err(error) if crate::error::is_device_open(error)));
         } else {
             assert!(matches!(

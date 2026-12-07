@@ -4,16 +4,19 @@ use cros_codecs::codec::{
     h264::parser::{Nalu as H264Nalu, NaluType as H264NaluType},
     h265::parser::{Nalu as H265Nalu, NaluType as H265NaluType},
 };
+#[cfg(target_os = "linux")]
+use rusplay_config::VaapiDecoderConfig;
 use rusplay_config::{
-    NvencConfig, RateControl, SoftwareDecoderConfig, VaapiDecoderConfig, VideoConfig,
-    VideoEncoderConfig,
+    NvencConfig, RateControl, SoftwareDecoderConfig, VideoConfig, VideoEncoderConfig,
 };
 use rusplay_core::{
     BitDepth, ChromaSiting, ChromaSubsampling, Chromaticities, Codec, ColorPrimaries, ColorSpace,
     DrmFourcc, EncodedFrame, Frame, FrameBuffer, PixelFormat, Plane, Resolution, Timestamp,
 };
 use rusplay_cuda::CudaError;
-use rusplay_decode::{Rav1dDecoder, VaapiDecoder, VideoDecoder};
+#[cfg(target_os = "linux")]
+use rusplay_decode::VaapiDecoder;
+use rusplay_decode::{Rav1dDecoder, VideoDecoder};
 
 use crate::{
     Backend, EncodeError, VideoEncoder,
@@ -289,6 +292,7 @@ fn colour_description_and_hdr_metadata_reach_the_decoder() {
 
         let packets = encode_frames(encoder.as_mut(), format, 3);
 
+        #[cfg(target_os = "linux")]
         match VaapiDecoder::new(codec, &VaapiDecoderConfig::default()) {
             Ok(mut decoder) => {
                 for packet in &packets {
@@ -385,11 +389,19 @@ fn opaque_frame(format: PixelFormat, resolution: Resolution, size: u64) -> Frame
         format: layout::dma_buf_fourcc(format),
         color: ColorSpace::default(),
         timestamp: Timestamp::ZERO,
+        #[cfg(unix)]
         buffer: FrameBuffer::OpaqueFd {
             fd: File::open("/dev/null").unwrap().into(),
             allocation: 7,
             size,
             dedicated: true,
+            planes,
+        },
+        #[cfg(windows)]
+        buffer: FrameBuffer::SharedMemory {
+            handle: File::open("NUL").unwrap().into(),
+            allocation: 7,
+            size,
             planes,
         },
     }
@@ -421,7 +433,7 @@ fn opaque_fd_frames_are_imported_with_their_allocation() {
 
         let request = import_request(&frame, format).unwrap();
         let layout = layout::dma_buf_layout(format, RESOLUTION, request.planes).unwrap();
-        let opaque = request.opaque.unwrap();
+        let opaque = request.memory().unwrap();
 
         assert_eq!(
             opaque,
@@ -477,6 +489,26 @@ fn opaque_fd_frames_of_another_format_are_refused() {
     ));
 }
 
+#[cfg(windows)]
+#[test]
+fn shared_memory_is_imported_as_a_dedicated_d3d12_resource() {
+    let handle = ExternalMemory {
+        size: 1 << 20,
+        dedicated: true,
+    }
+    .win32_handle_desc(std::ptr::without_provenance_mut(0x40));
+
+    assert_eq!(
+        handle.handle_type,
+        ffi::CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE
+    );
+    assert_eq!(unsafe { handle.handle.win32 }[0].addr(), 0x40);
+    assert!(unsafe { handle.handle.win32 }[1].is_null());
+    assert_eq!(handle.size, 1 << 20);
+    assert_eq!(handle.flags, ffi::CUDA_EXTERNAL_MEMORY_DEDICATED);
+}
+
+#[cfg(unix)]
 #[test]
 fn dedicated_allocations_are_flagged_to_cuda() {
     let dedicated = ExternalMemory {

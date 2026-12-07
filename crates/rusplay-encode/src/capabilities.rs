@@ -82,7 +82,7 @@ pub fn capabilities(config: &VideoEncoderConfig) -> Result<Capabilities, EncodeE
 
     match config {
         VideoEncoderConfig::Auto(_) => Err(EncodeError::NoEncoderAvailable),
-        #[cfg(feature = "vaapi")]
+        #[cfg(all(feature = "vaapi", target_os = "linux"))]
         VideoEncoderConfig::Vaapi(vaapi) => crate::vaapi::capabilities(vaapi),
         #[cfg(feature = "nvenc")]
         VideoEncoderConfig::Nvenc(nvenc) => crate::nvenc::capabilities(nvenc),
@@ -99,7 +99,7 @@ pub fn capabilities(config: &VideoEncoderConfig) -> Result<Capabilities, EncodeE
             Ok(codec == Codec::Av1 && crate::svt_av1::supports(format))
         }),
         #[cfg(not(all(
-            feature = "vaapi",
+            all(feature = "vaapi", target_os = "linux"),
             feature = "nvenc",
             feature = "x264",
             feature = "x265",

@@ -52,12 +52,12 @@ pub fn capabilities(config: &VideoDecoderConfig) -> Result<Capabilities, DecodeE
     Ok(Capabilities::new(backend, formats))
 }
 
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 fn vaapi_formats(config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeError> {
     crate::vaapi::capabilities(config)
 }
 
-#[cfg(not(feature = "vaapi"))]
+#[cfg(not(all(feature = "vaapi", target_os = "linux")))]
 fn vaapi_formats(_config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeError> {
     Err(DecodeError::BackendNotCompiled {
         backend: Backend::Vaapi,
@@ -184,7 +184,7 @@ mod tests {
 
         let result = capabilities(&config);
 
-        if cfg!(feature = "vaapi") {
+        if cfg!(all(feature = "vaapi", target_os = "linux")) {
             assert!(matches!(&result, Err(error) if crate::error::is_device_open(error)));
         } else {
             assert!(matches!(

@@ -3,7 +3,7 @@ use std::{fmt, io};
 use rusplay_core::{ChromaSubsampling, Codec};
 #[cfg(feature = "nvdec")]
 use rusplay_cuda::{CudaError, CudaStatus};
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 use rusplay_va::VaError;
 use thiserror::Error;
 
@@ -73,7 +73,7 @@ pub enum DecodeError {
         stride: i32,
         height: u32,
     },
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     #[error(transparent)]
     Va(#[from] VaError),
     #[error("the vaapi driver has no decoder for {codec} profile {profile}")]
@@ -272,11 +272,11 @@ impl fmt::Display for CuvidCall {
 
 #[cfg(test)]
 pub(crate) fn is_device_open(error: &DecodeError) -> bool {
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     {
         matches!(error, DecodeError::Va(VaError::DeviceOpen { .. }))
     }
-    #[cfg(not(feature = "vaapi"))]
+    #[cfg(not(all(feature = "vaapi", target_os = "linux")))]
     {
         let _ = error;
         false

@@ -1,4 +1,4 @@
-#![cfg(feature = "vaapi")]
+#![cfg(all(feature = "vaapi", target_os = "linux"))]
 
 mod common;
 #[path = "../src/hardware.rs"]

@@ -1,7 +1,4 @@
-use rusplay_config::{
-    AutoEncoderConfig, NvencConfig, SvtAv1Config, VaapiConfig, VideoEncoderConfig, X264Config,
-    X265Config,
-};
+use rusplay_config::{AutoEncoderConfig, SvtAv1Config, VideoEncoderConfig, X264Config, X265Config};
 
 use crate::capabilities;
 
@@ -49,8 +46,10 @@ fn hardware(auto: &AutoEncoderConfig) -> Vec<Candidate> {
     candidates
 }
 
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 fn vaapi(auto: &AutoEncoderConfig) -> Vec<Candidate> {
+    use rusplay_config::VaapiConfig;
+
     rusplay_va::render_nodes()
         .into_iter()
         .map(|node| Candidate {
@@ -65,13 +64,15 @@ fn vaapi(auto: &AutoEncoderConfig) -> Vec<Candidate> {
         .collect()
 }
 
-#[cfg(not(feature = "vaapi"))]
+#[cfg(not(all(feature = "vaapi", target_os = "linux")))]
 fn vaapi(_: &AutoEncoderConfig) -> Vec<Candidate> {
     Vec::new()
 }
 
 #[cfg(feature = "nvenc")]
 fn nvenc(auto: &AutoEncoderConfig) -> Vec<Candidate> {
+    use rusplay_config::NvencConfig;
+
     let Ok(driver) = rusplay_cuda::Driver::load() else {
         return Vec::new();
     };
@@ -114,6 +115,8 @@ fn software(auto: &AutoEncoderConfig) -> [VideoEncoderConfig; 3] {
 
 #[cfg(test)]
 mod tests {
+    use rusplay_config::VaapiConfig;
+
     use super::*;
 
     fn candidate(name: &str, pci: Option<&str>) -> Candidate {

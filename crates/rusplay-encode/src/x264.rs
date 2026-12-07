@@ -922,7 +922,7 @@ mod tests {
         assert!(!contains_idr(&recovered.data));
     }
 
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     #[test]
     fn a_stream_with_dropped_packets_decodes_after_recovery_without_an_idr() {
         use crate::{
@@ -970,7 +970,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     #[test]
     fn the_same_loss_without_recovery_does_not_decode() {
         use std::panic::{AssertUnwindSafe, catch_unwind};

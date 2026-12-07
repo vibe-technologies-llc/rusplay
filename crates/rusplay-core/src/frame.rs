@@ -1,5 +1,7 @@
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
+#[cfg(windows)]
+use std::os::windows::io::OwnedHandle;
 use std::{
     fmt, mem,
     ops::{Deref, DerefMut},
@@ -41,6 +43,19 @@ pub enum FrameBuffer {
         allocation: u64,
         size: u64,
         dedicated: bool,
+        planes: Vec<Plane>,
+    },
+    #[cfg(windows)]
+    SharedTexture {
+        handle: OwnedHandle,
+        allocation: u64,
+        lease: BufferLease,
+    },
+    #[cfg(windows)]
+    SharedMemory {
+        handle: OwnedHandle,
+        allocation: u64,
+        size: u64,
         planes: Vec<Plane>,
     },
 }

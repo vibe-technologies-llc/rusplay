@@ -7,9 +7,18 @@ const UNPADDED: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum DeviceMemory {
+    #[cfg(unix)]
     DmaBuf,
+    #[cfg(unix)]
     OpaqueFd,
+    #[cfg(windows)]
+    SharedMemory,
 }
+
+#[cfg(unix)]
+const NVENC_MEMORY: DeviceMemory = DeviceMemory::OpaqueFd;
+#[cfg(windows)]
+const NVENC_MEMORY: DeviceMemory = DeviceMemory::SharedMemory;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum DevicePlanes {
@@ -61,36 +70,40 @@ pub const fn device_input(backend: Backend, format: PixelFormat) -> Option<Devic
 }
 
 const fn device_layout(backend: Backend, format: PixelFormat) -> Option<DeviceInput> {
-    use DeviceMemory::{DmaBuf, OpaqueFd};
+    #[cfg(unix)]
+    use DeviceMemory::DmaBuf;
     use DevicePlanes::{Planar, SemiPlanar};
 
     match (backend, format.chroma, format.depth) {
+        #[cfg(unix)]
         (Backend::Vaapi, ChromaSubsampling::Yuv420, BitDepth::Eight) => {
             Some(DeviceInput::new(DmaBuf, SemiPlanar, *b"NV12"))
         }
+        #[cfg(unix)]
         (Backend::Vaapi, ChromaSubsampling::Yuv420, BitDepth::Ten) => {
             Some(DeviceInput::new(DmaBuf, SemiPlanar, *b"P010"))
         }
+        #[cfg(unix)]
         (Backend::Vaapi, ChromaSubsampling::Yuv420, BitDepth::Twelve) => {
             Some(DeviceInput::new(DmaBuf, SemiPlanar, *b"P012"))
         }
         (Backend::Nvenc, ChromaSubsampling::Yuv420, BitDepth::Eight) => {
-            Some(DeviceInput::new(OpaqueFd, SemiPlanar, *b"NV12"))
+            Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"NV12"))
         }
         (Backend::Nvenc, ChromaSubsampling::Yuv420, BitDepth::Ten) => {
-            Some(DeviceInput::new(OpaqueFd, SemiPlanar, *b"P010"))
+            Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"P010"))
         }
         (Backend::Nvenc, ChromaSubsampling::Yuv422, BitDepth::Eight) => {
-            Some(DeviceInput::new(OpaqueFd, SemiPlanar, *b"NV16"))
+            Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"NV16"))
         }
         (Backend::Nvenc, ChromaSubsampling::Yuv422, BitDepth::Ten) => {
-            Some(DeviceInput::new(OpaqueFd, SemiPlanar, *b"P210"))
+            Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"P210"))
         }
         (Backend::Nvenc, ChromaSubsampling::Yuv444, BitDepth::Eight) => {
-            Some(DeviceInput::new(OpaqueFd, Planar, *b"YU24"))
+            Some(DeviceInput::new(NVENC_MEMORY, Planar, *b"YU24"))
         }
         (Backend::Nvenc, ChromaSubsampling::Yuv444, BitDepth::Ten) => {
-            Some(DeviceInput::new(OpaqueFd, Planar, *b"Q410"))
+            Some(DeviceInput::new(NVENC_MEMORY, Planar, *b"Q410"))
         }
         _ => None,
     }
@@ -170,7 +183,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     #[test]
     fn vaapi_device_input_is_its_dma_buf_format() {
         for format in formats() {
@@ -200,7 +213,7 @@ mod tests {
             };
 
             assert!(crate::nvenc::layout::buffer_format(format).is_some());
-            assert_eq!(input.memory, DeviceMemory::OpaqueFd);
+            assert_eq!(input.memory, NVENC_MEMORY);
             assert_eq!(input.fourcc, crate::nvenc::layout::dma_buf_fourcc(format));
         }
     }

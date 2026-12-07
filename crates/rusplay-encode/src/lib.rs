@@ -6,34 +6,37 @@ mod error;
     feature = "x264",
     feature = "x265",
     feature = "svt-av1",
-    feature = "vaapi",
+    all(feature = "vaapi", target_os = "linux"),
     feature = "nvenc"
 ))]
-#[cfg(all(test, any(feature = "vaapi", feature = "nvenc")))]
+#[cfg(all(
+    test,
+    any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc")
+))]
 mod hardware;
 #[cfg(any(
     feature = "x264",
     feature = "x265",
     feature = "svt-av1",
-    feature = "vaapi",
+    all(feature = "vaapi", target_os = "linux"),
     feature = "nvenc"
 ))]
 mod hdr;
 pub mod input;
-#[cfg(all(test, feature = "x264", feature = "vaapi"))]
+#[cfg(all(test, feature = "x264", all(feature = "vaapi", target_os = "linux")))]
 mod loss;
 #[cfg(feature = "nvenc")]
 mod nvenc;
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 mod obu;
-#[cfg(any(feature = "vaapi", feature = "nvenc"))]
+#[cfg(any(all(feature = "vaapi", target_os = "linux"), feature = "nvenc"))]
 mod pool;
 mod rate;
 #[cfg(any(
     feature = "x264",
     feature = "x265",
     feature = "svt-av1",
-    feature = "vaapi"
+    all(feature = "vaapi", target_os = "linux")
 ))]
 mod reconstruction;
 mod resolve;
@@ -43,7 +46,7 @@ mod software;
 mod svt_av1;
 #[cfg(all(test, any(feature = "x264", feature = "x265", feature = "svt-av1")))]
 mod testing;
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 mod vaapi;
 #[cfg(feature = "x264")]
 mod x264;
@@ -122,7 +125,7 @@ pub fn open_sited(
     config: &VideoConfig,
     #[cfg_attr(
         not(any(
-            feature = "vaapi",
+            all(feature = "vaapi", target_os = "linux"),
             feature = "nvenc",
             feature = "x264",
             feature = "x265",
@@ -161,7 +164,7 @@ pub fn open_sited(
         rusplay_config::VideoEncoderConfig::SvtAv1(svt) => {
             Ok(Box::new(svt_av1::SvtAv1Encoder::new(config, svt, siting)?))
         }
-        #[cfg(feature = "vaapi")]
+        #[cfg(all(feature = "vaapi", target_os = "linux"))]
         rusplay_config::VideoEncoderConfig::Vaapi(vaapi) => {
             Ok(Box::new(vaapi::VaapiEncoder::new(config, vaapi, siting)?))
         }
@@ -170,7 +173,7 @@ pub fn open_sited(
             Ok(Box::new(nvenc::NvencEncoder::new(config, nvenc, siting)?))
         }
         #[cfg(not(all(
-            feature = "vaapi",
+            all(feature = "vaapi", target_os = "linux"),
             feature = "nvenc",
             feature = "x264",
             feature = "x265",

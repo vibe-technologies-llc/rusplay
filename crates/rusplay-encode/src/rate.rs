@@ -1,7 +1,7 @@
 #[cfg(any(
     feature = "x264",
     feature = "x265",
-    feature = "vaapi",
+    all(feature = "vaapi", target_os = "linux"),
     feature = "nvenc"
 ))]
 pub fn vbv_buffer_kbit(
@@ -21,7 +21,7 @@ pub fn vbv_buffer_kbit(
     any(
         feature = "x264",
         feature = "x265",
-        feature = "vaapi",
+        all(feature = "vaapi", target_os = "linux"),
         feature = "nvenc"
     )
 ))]

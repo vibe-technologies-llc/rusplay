@@ -91,7 +91,10 @@ pub(super) const CHROMA_FORMAT_IDC_444: u32 = 3;
 pub(super) const AV1_COLOR_RANGE_STUDIO: u32 = 0;
 pub(super) const AV1_COLOR_RANGE_FULL: u32 = 1;
 
+#[cfg(unix)]
 pub(super) const CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD: u32 = 1;
+#[cfg(windows)]
+pub(super) const CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE: u32 = 5;
 pub(super) const CUDA_EXTERNAL_MEMORY_DEDICATED: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

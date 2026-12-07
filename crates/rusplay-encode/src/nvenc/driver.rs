@@ -1,6 +1,9 @@
+#[cfg(unix)]
+use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd, RawFd};
+#[cfg(windows)]
+use std::os::windows::io::{AsRawHandle, BorrowedHandle};
 use std::{
     ffi::{c_int, c_void},
-    os::fd::{FromRawFd, IntoRawFd, OwnedFd, RawFd},
     ptr,
     rc::Rc,
 };
@@ -25,9 +28,16 @@ pub(super) struct LibraryNames {
     pub nvenc: &'static str,
 }
 
+#[cfg(not(windows))]
 pub(super) const SYSTEM_LIBRARIES: LibraryNames = LibraryNames {
     cuda: "libcuda.so.1",
     nvenc: "libnvidia-encode.so.1",
+};
+
+#[cfg(windows)]
+pub(super) const SYSTEM_LIBRARIES: LibraryNames = LibraryNames {
+    cuda: "nvcuda.dll",
+    nvenc: "nvEncodeAPI64.dll",
 };
 
 pub(super) const REQUIRED_API: ApiVersion = ApiVersion {
@@ -539,6 +549,7 @@ pub(super) struct ExternalMemory {
 }
 
 impl ExternalMemory {
+    #[cfg(unix)]
     pub(super) fn handle_desc(self, fd: RawFd) -> ffi::ExternalMemoryHandleDesc {
         let mut handle = ffi::ExternalMemoryHandleDesc::zeroed();
 
@@ -550,9 +561,23 @@ impl ExternalMemory {
         }
         handle
     }
+
+    #[cfg(windows)]
+    pub(super) fn win32_handle_desc(self, raw: *mut c_void) -> ffi::ExternalMemoryHandleDesc {
+        let mut handle = ffi::ExternalMemoryHandleDesc::zeroed();
+
+        handle.handle_type = ffi::CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE;
+        handle.handle.win32 = [raw, ptr::null_mut()];
+        handle.size = self.size;
+        if self.dedicated {
+            handle.flags = ffi::CUDA_EXTERNAL_MEMORY_DEDICATED;
+        }
+        handle
+    }
 }
 
 impl ExternalBuffer {
+    #[cfg(unix)]
     pub(super) fn import(
         context: &Rc<CudaContext>,
         fd: OwnedFd,
@@ -575,6 +600,35 @@ impl ExternalBuffer {
             return Err(error.into());
         }
 
+        Self::map(context, memory, size)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn import_win32(
+        context: &Rc<CudaContext>,
+        handle: BorrowedHandle<'_>,
+        memory: ExternalMemory,
+    ) -> Result<Self, EncodeError> {
+        let api = &context.driver.cuda;
+        let size = memory.size;
+
+        let handle = memory.win32_handle_desc(handle.as_raw_handle());
+
+        let mut memory: ffi::CuExternalMemory = ptr::null_mut();
+
+        cuda_check(CudaCall::ImportExternalMemory, unsafe {
+            (api.import_external_memory)(&raw mut memory, &raw const handle)
+        })?;
+
+        Self::map(context, memory, size)
+    }
+
+    fn map(
+        context: &Rc<CudaContext>,
+        memory: ffi::CuExternalMemory,
+        size: u64,
+    ) -> Result<Self, EncodeError> {
+        let api = &context.driver.cuda;
         let mut buffer = ffi::ExternalMemoryBufferDesc::zeroed();
 
         buffer.size = size;

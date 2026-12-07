@@ -90,6 +90,7 @@ wayland-client = { version = "0.31.15", default-features = false }
 wayland-protocols = { version = "0.32.13", default-features = false }
 wayland-protocols-plasma = { version = "0.3.12", default-features = false }
 wayland-protocols-wlr = { version = "0.3.12", default-features = false }
+windows = { version = "0.62.2", default-features = false, features = ["std"] }
 windows-sys = { version = "0.101.0", default-features = false }
 wgpu = {
     git = "https://github.com/gfx-rs/wgpu",

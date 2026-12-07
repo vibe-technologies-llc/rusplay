@@ -21,8 +21,10 @@ rav1d = { workspace = true, optional = true, features = ["bitdepth_8", "bitdepth
 rusplay-config.workspace = true
 rusplay-core.workspace = true
 rusplay-cuda = { workspace = true, optional = true }
-rusplay-va = { workspace = true, optional = true }
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rusplay-va = { workspace = true, optional = true }
 
 [dev-dependencies]
 pollster.workspace = true

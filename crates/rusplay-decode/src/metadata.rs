@@ -2,11 +2,23 @@ use rusplay_core::{
     Chromaticities, Chromaticity, ColorPrimaries, ContentLightLevel, Luminance, MasteringDisplay,
 };
 
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 const AV1_CHROMATICITY_UNITS: u64 = 1 << 16;
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 const AV1_MAX_LUMINANCE_UNITS: u64 = 1 << 8;
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 const AV1_MIN_LUMINANCE_UNITS: u64 = 1 << 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +50,11 @@ pub(crate) fn mastering_display(
     })
 }
 
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 pub(crate) fn av1_mastering_display(
     primaries: [[u16; 2]; 3],
     white: [u16; 2],
@@ -77,17 +93,29 @@ pub(crate) const fn content_light(max_cll: u16, max_fall: u16) -> ContentLightLe
     }
 }
 
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 const fn rescale(value: u64, to: u64, from: u64) -> u64 {
     (value * to + from / 2) / from
 }
 
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 fn saturate_u16(value: u64) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
-#[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+#[cfg(any(
+    feature = "software",
+    all(feature = "vaapi", target_os = "linux"),
+    feature = "nvdec"
+))]
 fn saturate_u32(value: u64) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
@@ -96,7 +124,11 @@ fn saturate_u32(value: u64) -> u32 {
 mod tests {
     use super::*;
 
-    #[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+    #[cfg(any(
+        feature = "software",
+        all(feature = "vaapi", target_os = "linux"),
+        feature = "nvdec"
+    ))]
     #[test]
     fn av1_fixed_point_maps_onto_st2086_units() {
         let display = av1_mastering_display(
@@ -112,7 +144,11 @@ mod tests {
         assert_eq!(display.min_nits.units(), 50);
     }
 
-    #[cfg(any(feature = "software", feature = "vaapi", feature = "nvdec"))]
+    #[cfg(any(
+        feature = "software",
+        all(feature = "vaapi", target_os = "linux"),
+        feature = "nvdec"
+    ))]
     #[test]
     fn bt2020_av1_primaries_resolve_to_the_named_set() {
         let to_av1 = |units: u16| {

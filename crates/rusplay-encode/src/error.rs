@@ -6,7 +6,7 @@ use rusplay_core::{
 };
 #[cfg(feature = "nvenc")]
 use rusplay_cuda::CudaError;
-#[cfg(feature = "vaapi")]
+#[cfg(all(feature = "vaapi", target_os = "linux"))]
 use rusplay_va::VaError;
 use thiserror::Error;
 
@@ -99,7 +99,7 @@ pub enum EncodeError {
         backend: Backend,
         resolution: Resolution,
     },
-    #[cfg(feature = "vaapi")]
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
     #[error(transparent)]
     Va(#[from] VaError),
     #[error("the {backend} reconstruction could not be read")]
@@ -173,6 +173,8 @@ pub enum EncodeError {
     OpaqueFdUnsupported { backend: Backend },
     #[error("the opaque memory holds {actual} bytes but its planes need {needed}")]
     OpaqueFdTooShort { needed: u64, actual: u64 },
+    #[error("the {backend} encoder cannot read a shared texture; it takes shared memory")]
+    SharedTextureUnsupported { backend: Backend },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

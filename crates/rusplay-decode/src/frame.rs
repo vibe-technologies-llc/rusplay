@@ -150,7 +150,7 @@ impl CpuFrame {
         not(any(
             feature = "software",
             feature = "nvdec",
-            feature = "vaapi",
+            all(feature = "vaapi", target_os = "linux"),
             feature = "ffmpeg"
         )),
         allow(dead_code)
