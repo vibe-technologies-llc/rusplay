@@ -476,10 +476,23 @@ mod tests {
             .send_batch(&datagrams(2), host.local_addr().unwrap())
             .unwrap();
 
-        let count = host.recv_batch_timeout(&mut batch, Duration::ZERO).unwrap();
+        let count = receive_once_arrived(&host, &mut batch);
 
         assert!(count >= 1);
         assert_eq!(collect(&batch)[0], datagrams(1)[0]);
+    }
+
+    fn receive_once_arrived(host: &Transport, batch: &mut RecvBatch) -> usize {
+        let deadline = Instant::now() + Duration::from_secs(5);
+
+        loop {
+            let count = host.recv_batch_timeout(batch, Duration::ZERO).unwrap();
+
+            if count > 0 || Instant::now() >= deadline {
+                return count;
+            }
+            std::thread::yield_now();
+        }
     }
 
     fn arena_of(sender: &Transport, peer: SocketAddr, frame: u32, data: &[u8]) -> DatagramArena {
