@@ -12,7 +12,7 @@ use std::{
 use parking_lot::{Mutex, RwLock};
 use rusplay_config::NetworkConfig;
 use rusplay_protocol::PacketHeader;
-use socket2::SockRef;
+use socket2::{Domain, Protocol, SockRef, Socket, Type};
 
 use crate::{
     NetError,
@@ -85,9 +85,25 @@ pub(crate) fn seal_with<'a>(
     cipher.seal(datagram).map(Cow::Owned)
 }
 
+fn bind_dual_stack(addr: SocketAddr) -> Result<UdpSocket, NetError> {
+    let bind_error = |source| NetError::Bind { addr, source };
+    let socket = Socket::new(Domain::for_address(addr), Type::DGRAM, Some(Protocol::UDP))
+        .map_err(bind_error)?;
+
+    if addr.is_ipv6() {
+        socket
+            .set_only_v6(false)
+            .map_err(|source| NetError::DualStack { addr, source })?;
+    }
+
+    socket.bind(&addr.into()).map_err(bind_error)?;
+
+    Ok(socket.into())
+}
+
 impl Transport {
     pub fn bind(addr: SocketAddr, options: TransportOptions) -> Result<Self, NetError> {
-        let socket = UdpSocket::bind(addr).map_err(|source| NetError::Bind { addr, source })?;
+        let socket = bind_dual_stack(addr)?;
 
         if options.socket_buffer_bytes > 0 {
             let requested = options.socket_buffer_bytes as usize;
@@ -364,6 +380,33 @@ mod tests {
                 socket_buffer_bytes: 123_456,
             }
         );
+    }
+
+    #[test]
+    fn an_ipv6_wildcard_transport_serves_ipv4_peers() {
+        let wildcard = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
+        let transport = Transport::bind(wildcard, options(1500)).unwrap();
+        let port = transport.local_addr().unwrap().port();
+        let peer = UdpSocket::bind(LOOPBACK_V4).unwrap();
+
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        peer.send_to(b"hello", (Ipv4Addr::LOCALHOST, port)).unwrap();
+
+        let mut buf = [0; 64];
+
+        let (len, from) = transport
+            .recv_from_timeout(&mut buf, Duration::from_secs(5))
+            .unwrap()
+            .expect("the ipv4 datagram never reached the ipv6 wildcard socket");
+
+        transport.send_to(b"welcome", from).unwrap();
+
+        let (reply, replier) = peer.recv_from(&mut buf).unwrap();
+
+        assert_eq!(len, 5);
+        assert_eq!(from.port(), peer.local_addr().unwrap().port());
+        assert_eq!(&buf[..reply], b"welcome");
+        assert_eq!(replier.port(), port);
     }
 
     #[test]

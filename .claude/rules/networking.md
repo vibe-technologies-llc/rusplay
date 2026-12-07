@@ -105,8 +105,13 @@ paths:
   balanced blocks of at most `data_shards` fragments (`FecScheme::blocks`), each block with its
   own parity shards (`parity_shards` scaled to the block size, at least one), so a large keyframe
   never exceeds the codec's shard limits. Shard lengths must be even and equal within a block.
+- `Transport::bind` creates the socket through `socket2` and, for an IPv6 address, clears
+  `IPV6_V6ONLY` before binding (`DualStack` on refusal), so the default `network.bind_address`
+  `::` serves IPv4 peers (as v4-mapped addresses) on every platform. Linux defaults to dual stack
+  unless `net.ipv6.bindv6only` is set; Windows defaults to IPv6 only, where a `::` host is
+  unreachable from IPv4 clients even though discovery, on its own IPv4 socket, lists it.
 - `Transport::bind` applies `network.socket_buffer_bytes` (through `TransportOptions`) to both
-  `SO_SNDBUF` and `SO_RCVBUF` with `rustix` before any traffic flows; `0` leaves the kernel
+  `SO_SNDBUF` and `SO_RCVBUF` with `socket2` before any traffic flows; `0` leaves the kernel
   default. Linux clamps the request to `net.core.wmem_max`/`rmem_max` without an error, so
   `Transport::socket_buffers` reports the sizes actually in force for the caller to log or warn on.
 - Fragments of a frame leave in one `sendmmsg` call (`Transport::send_batch`, through rustix;

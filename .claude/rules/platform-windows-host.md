@@ -16,8 +16,9 @@ paths:
 
 The Windows host runs the same `HostService`, sessions, negotiation and stages as Linux
 (`host.md`); only the desktop source, the GPU hand-offs and the daemon's control endpoint differ.
-None of it has run on a real Windows machine yet (`host-windows-live-check` in
-`docs/FEATURES.md`); the unit tests run under Wine and the code cross-lints with `cargo xwin`.
+On a real Windows 11 machine (a VM without a GPU) only `rusplay-hostd`'s start, discovery and PIN
+pairing from a Linux client have run; the rest has not (`host-windows-live-check` in
+`docs/FEATURES.md`). The unit tests run under Wine and the code cross-lints with `cargo xwin`.
 
 ## Capture (`rusplay-capture`, `dxgi` module, `cfg(windows)`)
 

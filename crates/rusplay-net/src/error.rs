@@ -11,6 +11,8 @@ use thiserror::Error;
 pub enum NetError {
     #[error("failed to bind udp socket on {addr}")]
     Bind { addr: SocketAddr, source: io::Error },
+    #[error("failed to accept ipv4 peers on the ipv6 socket {addr}")]
+    DualStack { addr: SocketAddr, source: io::Error },
     #[error("failed to send datagram to {peer}")]
     Send { peer: SocketAddr, source: io::Error },
     #[error("failed to query the local socket address")]
