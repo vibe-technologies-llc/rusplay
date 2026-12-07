@@ -461,8 +461,8 @@ fn a_conversion_the_handoff_refuses_falls_back_to_the_readback() {
     pipeline.handoff = HandoffState::Trying(Handoff {
         backend: rusplay_encode::Backend::X264,
         input: rusplay_encode::device::device_input(
-            rusplay_encode::Backend::Vaapi,
-            (format).or_unnegotiated(),
+            rusplay_encode::Backend::Nvenc,
+            format.or_unnegotiated(),
         )
         .unwrap(),
     });

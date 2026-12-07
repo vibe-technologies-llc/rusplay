@@ -365,6 +365,7 @@ impl ShaderPass {
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(pipeline.shader)),
             });
             let bind_group_layouts: Vec<_> = pipeline.layouts.iter().map(Some).collect();
+
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(&pipeline.label),
                 bind_group_layouts: &bind_group_layouts,
