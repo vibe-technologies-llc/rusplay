@@ -19,6 +19,17 @@ const REQUIRED_EXTENSIONS: [&std::ffi::CStr; 3] = [
     ext::image_drm_format_modifier::NAME,
 ];
 
+fn has_import_extensions(enabled: &[&std::ffi::CStr]) -> bool {
+    REQUIRED_EXTENSIONS
+        .iter()
+        .all(|extension| enabled.contains(extension))
+}
+
+pub fn supports_dmabuf_import(device: &wgpu::Device) -> bool {
+    unsafe { device.as_hal::<Vulkan>() }
+        .is_some_and(|hal| has_import_extensions(hal.enabled_device_extensions()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ModifierProperties {
     pub modifier: u64,
@@ -79,20 +90,10 @@ impl fmt::Debug for VulkanImporter {
 
 impl VulkanImporter {
     pub fn new(device: &wgpu::Device) -> Result<Self, ScaleError> {
-        if !device
-            .features()
-            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
-        {
-            return Err(ScaleError::DmaBufImportUnavailable);
-        }
-
         let hal = unsafe { device.as_hal::<Vulkan>() }.ok_or(ScaleError::DmaBufNeedsVulkan)?;
         let enabled = hal.enabled_device_extensions();
 
-        if !REQUIRED_EXTENSIONS
-            .iter()
-            .all(|extension| enabled.contains(extension))
-        {
+        if !has_import_extensions(enabled) {
             return Err(ScaleError::DmaBufImportUnavailable);
         }
 
@@ -279,6 +280,7 @@ impl VulkanImporter {
             usage: hal_usage(desc.usage),
             memory_flags: hal::MemoryFlags::empty(),
             view_formats: desc.view_formats.to_vec(),
+            texture_binding_view_dimension: None,
         };
 
         let hal_texture = {

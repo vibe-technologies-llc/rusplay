@@ -29,10 +29,7 @@ fn gpu() -> Option<Gpu> {
                 .await
                 .ok()?;
 
-        device
-            .features()
-            .contains(rusplay_scale::DMABUF_FEATURES)
-            .then_some(Gpu { device, queue })
+        rusplay_scale::supports_dmabuf_import(&device).then_some(Gpu { device, queue })
     })
 }
 

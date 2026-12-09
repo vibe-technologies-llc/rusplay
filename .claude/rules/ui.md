@@ -5,13 +5,13 @@ paths:
 
 # Desktop app
 
-- The UI is gpui from the Zed repository (git dependency pinned to a `rev`), running on its
+- The UI is gpui from its standalone repository, `zed-industries/gpui` (git dependency pinned to
+  a `rev`), running on its
   Wayland backend on Linux and its own backends on Windows and macOS (`platforms.md`). The root `Cargo.toml` declares `gpui` and `gpui_platform` once at the
   same `rev` with `default-features = false`, and `rusplay-app` enables `gpui_platform/wayland`.
-  The X11 features stay off, which keeps `x11rb` and `xim` out of the tree. The root also carries
-  the `[patch.crates-io]` entries (`async-task`, `calloop`, `khronos-egl`) that Zed's own
-  workspace applies; a git dependency does not inherit them, and gpui needs the forks. Moving the
-  `rev` means re-reading Zed's `[patch.crates-io]` and `gpui_linux` features.
+  The X11 features stay off, which keeps `x11rb` and `xim` out of the tree. The gpui workspace
+  applies no `[patch.crates-io]`, so the root carries none for it; moving the `rev` means
+  re-reading its root manifest and the `gpui_platform_linux` features.
 - The app is a thin shell over `rusplay-client` and `rusplay-host`. Session logic stays in those
   crates so `rusplay-hostd` and the app behave the same. To stream, the app builds the config,
   attaches a `rusplay_client::StreamWindow` to its own window, runs `ClientSession::connect` with
@@ -25,7 +25,7 @@ paths:
   feature, `client.md`) puts a Wayland subsurface over the picture rectangle and presents into it
   with its own wgpu device, the same one the client's present stage and `rusplay-scale` use, so
   the scaled texture is composed straight into the swapchain with no copy and no wait on gpui's
-  frame loop. The workspace `wgpu` is the same git rev gpui uses, so the app links one
+  frame loop. The workspace `wgpu` is the same release gpui uses, so the app links one
   wgpu crate (`dependencies.md`); the stream's device and gpui's still share no handle.
 - The app gets the raw window and display handles from gpui's `Window` through
   `raw-window-handle` (`HasWindowHandle::window_handle` explicitly, since `Window` has an inherent

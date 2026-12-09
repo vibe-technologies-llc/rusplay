@@ -431,6 +431,7 @@ fn a_gpu_error_raised_between_frames_ends_the_next_frame_with_it() {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     }));
 
     let repeated = pipeline.repeat(Timestamp::ZERO, false);

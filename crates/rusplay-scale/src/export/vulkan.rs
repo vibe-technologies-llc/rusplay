@@ -3,7 +3,7 @@ use std::{
     os::fd::{FromRawFd, OwnedFd},
 };
 
-use ash::{khr, vk};
+use ash::{ext, khr, vk};
 use wgpu::hal::{self, api::Vulkan};
 
 use crate::{MemoryHandle, ScaleError};
@@ -49,20 +49,13 @@ impl Exporter {
     pub fn new(device: &wgpu::Device, handle: MemoryHandle) -> Result<Self, ScaleError> {
         let unavailable = ScaleError::MemoryExportUnavailable(handle);
 
-        if handle == MemoryHandle::DmaBuf
-            && !device
-                .features()
-                .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
-        {
-            return Err(unavailable);
-        }
-
         let hal =
             unsafe { device.as_hal::<Vulkan>() }.ok_or(ScaleError::MemoryExportNeedsVulkan)?;
+        let enabled = hal.enabled_device_extensions();
 
-        if !hal
-            .enabled_device_extensions()
-            .contains(&khr::external_memory_fd::NAME)
+        if !enabled.contains(&khr::external_memory_fd::NAME)
+            || (handle == MemoryHandle::DmaBuf
+                && !enabled.contains(&ext::external_memory_dma_buf::NAME))
             || hal.shared_instance().instance_api_version() < vk::API_VERSION_1_1
         {
             return Err(unavailable);

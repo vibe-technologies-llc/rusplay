@@ -96,7 +96,7 @@ fn run(launch: Launch) {
             ..WindowOptions::default()
         };
 
-        let opened = cx.open_window(options, |window, cx| {
+        let opening = cx.open_window(options, |window, cx| {
             let view =
                 cx.new(|cx| RusplayApp::new(ConfigEnvironment::from_process(), launch, window, cx));
 
@@ -104,12 +104,13 @@ fn run(launch: Launch) {
             view
         });
 
-        match opened {
-            Ok(_) => cx.activate(true),
+        cx.spawn(async move |cx| match opening.await {
+            Ok(_) => cx.update(|cx| cx.activate(true)),
             Err(error) => {
                 eprintln!("rusplay: could not open the window: {error:#}");
-                cx.quit();
+                cx.update(|cx| cx.quit());
             }
-        }
+        })
+        .detach();
     });
 }

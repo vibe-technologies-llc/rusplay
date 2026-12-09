@@ -118,6 +118,7 @@ pub(crate) fn upload(gpu: &Gpu, image: &Image) -> wgpu::Texture {
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
 
     let bytes: Vec<u8> = image
@@ -157,6 +158,7 @@ pub(crate) fn storage_target(gpu: &Gpu, width: u32, height: u32) -> wgpu::Textur
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 

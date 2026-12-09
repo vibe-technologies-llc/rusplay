@@ -199,7 +199,7 @@ fn opaque_fd_frames_hold_what_the_converter_writes() {
 }
 
 #[test]
-fn devices_without_dma_buf_features_cannot_export_them() {
+fn dma_buf_export_support_matches_what_export_accepts() {
     if testing::gpu().is_none() {
         return;
     }
@@ -221,11 +221,13 @@ fn devices_without_dma_buf_features_cannot_export_them() {
     )
     .unwrap();
 
-    let refused = converter.create_exported_frame(&plain, MemoryHandle::DmaBuf);
+    let exported = converter.create_exported_frame(&plain, MemoryHandle::DmaBuf);
 
-    assert!(!can_export(&plain, MemoryHandle::DmaBuf));
-    assert_eq!(
-        refused.unwrap_err(),
-        ScaleError::MemoryExportUnavailable(MemoryHandle::DmaBuf)
-    );
+    assert_eq!(exported.is_ok(), can_export(&plain, MemoryHandle::DmaBuf));
+    if let Err(error) = exported {
+        assert_eq!(
+            error,
+            ScaleError::MemoryExportUnavailable(MemoryHandle::DmaBuf)
+        );
+    }
 }

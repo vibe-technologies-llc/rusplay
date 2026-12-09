@@ -834,6 +834,7 @@ fn create_texture(device: &wgpu::Device, label: &str, resolution: Resolution) ->
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
@@ -929,10 +930,7 @@ mod tests {
             pollster::block_on(adapter.request_device(&rusplay_scale::device_descriptor(&adapter)))
                 .ok()?;
 
-        device
-            .features()
-            .contains(rusplay_scale::DMABUF_FEATURES)
-            .then(|| Gpu::new(device, queue))
+        rusplay_scale::supports_dmabuf_import(&device).then(|| Gpu::new(device, queue))
     }
 
     fn ivf_frames(name: &str) -> Vec<Vec<u8>> {

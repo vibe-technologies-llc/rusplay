@@ -55,14 +55,11 @@ fn gpu() -> Option<Gpu> {
             .await
             .ok()?;
 
-        device
-            .features()
-            .contains(rusplay_scale::DMABUF_FEATURES)
-            .then(|| Gpu {
-                device,
-                queue,
-                adapter: adapter.get_info(),
-            })
+        rusplay_scale::supports_dmabuf_import(&device).then(|| Gpu {
+            device,
+            queue,
+            adapter: adapter.get_info(),
+        })
     })
 }
 
@@ -134,6 +131,7 @@ fn owned_copy(device: &wgpu::Device, source: &wgpu::Texture) -> wgpu::Texture {
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 

@@ -202,6 +202,7 @@ fn packed_texture(gpu: &Gpu, words: &[u32], width: u32) -> wgpu::Texture {
         format: wgpu::TextureFormat::R32Uint,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
 

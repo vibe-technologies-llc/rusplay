@@ -80,7 +80,7 @@ paths:
   for the compositor's output colour description in `rusplay-client`, on wayland-rs's pure-Rust
   backend, `swash` (shaping and rasterizing the stream overlay's text in `rusplay-client/window`,
   default features, the version gpui's text stack already locks), `opus-rs` (Opus), `flacenc` (FLAC, `rusplay-audio/flac`),
-  `ashpd` 0.14 over zbus 6 (portals, the `async-io` feature, which is zbus's own `default-rt` runtime; `rusplay-priority` talks to rtkit with the same `zbus`, `default-rt` and `proxy` only, so rusplay's own crates share one D-Bus stack. gpui still builds ashpd 0.13 on zbus 5, so the app also carries zbus 5 until Zed moves; `rusplay-hostd` holds zbus 6 alone), `reed-solomon-simd` (FEC), `rustix` (socket options and syscalls;
+  `ashpd` 0.14 over zbus 6 (portals, the `async-io` feature, which is zbus's own `default-rt` runtime; `rusplay-priority` talks to rtkit with the same `zbus`, `default-rt` and `proxy` only, so rusplay's own crates share one D-Bus stack. gpui still builds ashpd 0.13 on zbus 5, so the app also carries zbus 5 until gpui moves; `rusplay-hostd` holds zbus 6 alone), `reed-solomon-simd` (FEC), `rustix` (socket options and syscalls;
   its `net` feature needs `time` to compile), `reis` (the EI protocol for libei input injection,
   `rusplay-input/libei`, with `rustix` for its socket polling and clock), `evdev` (uinput virtual
   gamepads on the host and physical gamepads with force feedback on the client,
@@ -139,22 +139,23 @@ paths:
   `src/codec/h264/dpb.rs` spells the elided lifetime of the four `DpbPicRefList<'_, T>` return
   types, which the current compiler warns about. The copy and its `[patch]` entries go away once
   an upstream release fixes the array.
-- gpui comes from git (the Zed repository), pinned to a `rev`, in `rusplay-app` only.
+- gpui comes from git (its standalone repository, `zed-industries/gpui`, split out of Zed),
+  pinned to a `rev`, in `rusplay-app` only.
   - Its Linux backend links C libraries through `xkbcommon` (system libxkbcommon) and
     `zed-font-kit` (`freetype-sys`, `yeslogic-fontconfig-sys`). That is accepted for gpui and
     confined to `rusplay-app`; no other crate may depend on them. It also dlopens
     `libwayland-client` at runtime.
   - `gpui` and `gpui_platform` share one `rev`, both with `default-features = false`. Only the
     Wayland backend is enabled; X11 stays off.
-  - Zed's workspace `[patch.crates-io]` entries that gpui needs are copied into the root
-    `Cargo.toml` (`async-task`, `calloop`, `khronos-egl`).
-  - The workspace `wgpu` is the git rev gpui's `gpui_wgpu` uses (`3b3506e`, the same rev Zed pins),
-    not crates.io 30.0.1: wgpu-hal 30.0.1 `expect`s that no `SurfaceTexture` still holds a
-    swapchain semaphore when the swapchain is released, which `panic = "abort"` turns into a dead
-    process on a resize or teardown (gfx-rs/wgpu#10230); the rev skips such a semaphore instead.
-    Being one source, the two are one crate in the app. Moving the gpui `rev` means moving the
-    workspace `wgpu` rev with it, and the rev must keep `ash` 0.38. The stream still presents on
-    its own subsurface and device (`ui.md`), so no handle crosses between them.
+  - The gpui repository's workspace has no `[patch.crates-io]`, so the root `Cargo.toml` carries
+    none for it. Moving the `rev` means checking that it still has none.
+  - The workspace `wgpu` is the crates.io release gpui's `gpui_renderer_wgpu` uses (31.0.1), so
+    the app links one wgpu. It must stay at least 31.0.1: wgpu-hal 30 `expect`ed that no
+    `SurfaceTexture` still held a swapchain semaphore when the swapchain was released, which
+    `panic = "abort"` turns into a dead process on a resize or teardown (gfx-rs/wgpu#10230), and
+    31 skips such a semaphore instead. Moving the gpui `rev` means moving the workspace `wgpu`
+    with it, and the release must keep `ash` 0.38. The stream still presents on its own
+    subsurface and device (`ui.md`), so no handle crosses between them.
   - `raw-window-handle` (0.6, the version gpui implements) reads the `wl_display` and
     `wl_surface` pointers off gpui's `Window`.
   - `unicode-segmentation` (pure Rust) gives the text field grapheme boundaries.

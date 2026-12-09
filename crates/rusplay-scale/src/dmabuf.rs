@@ -13,6 +13,7 @@ use self::vulkan::{EXTERNAL_STATE, ImageRequest, MemoryPlane, ModifierProperties
 pub use self::{
     fence::{WriteFence, wait_for_writes},
     gpu_fence::{GpuFenceWait, GpuFenceWaiter, request_fence_wait_device},
+    vulkan::supports_dmabuf_import,
 };
 use crate::{ChannelOrder, IMPORT_CACHE_ENTRIES, ScaleError, SourceChannels};
 
@@ -554,6 +555,7 @@ impl DmaBufImporter {
             format: spec.texture,
             usage,
             view_formats: &view_formats,
+            texture_binding_view_dimension: None,
         };
 
         let texture = self.vulkan.import(

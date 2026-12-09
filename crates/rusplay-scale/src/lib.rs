@@ -42,6 +42,11 @@ pub use crate::d3d12::{
 };
 #[cfg(not(target_os = "linux"))]
 pub use crate::device::request_fence_wait_device;
+#[cfg(target_os = "linux")]
+pub use crate::dmabuf::{
+    DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane, DmaBufTexture, GpuFenceWait, GpuFenceWaiter,
+    WriteFence, request_fence_wait_device, supports_dmabuf_import, wait_for_writes,
+};
 #[cfg(any(target_os = "linux", windows))]
 pub use crate::export::{ExportedFrame, MemoryHandle, can_export};
 pub use crate::{
@@ -67,12 +72,4 @@ pub use crate::{
     table::TapTable,
     taps::Taps,
     unpack::{NormalizedPlanes, OutputLight, RgbConvertSettings, RgbConverter},
-};
-#[cfg(target_os = "linux")]
-pub use crate::{
-    device::DMABUF_FEATURES,
-    dmabuf::{
-        DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane, DmaBufTexture, GpuFenceWait,
-        GpuFenceWaiter, WriteFence, request_fence_wait_device, wait_for_writes,
-    },
 };

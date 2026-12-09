@@ -207,6 +207,7 @@ impl SharedTextureImporter {
                 size,
                 1,
                 1,
+                None,
             )
         };
         let texture = unsafe {
@@ -221,6 +222,7 @@ impl SharedTextureImporter {
                     format: texture_format,
                     usage: PLANAR_USAGE,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::TextureUses::PRESENT,
                 true,
@@ -287,6 +289,7 @@ impl SharedTextureImporter {
                 size,
                 1,
                 1,
+                None,
             )
         };
         let texture = unsafe {
@@ -301,6 +304,7 @@ impl SharedTextureImporter {
                     format: texture_format,
                     usage: SHARED_USAGE,
                     view_formats: &view_formats,
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::TextureUses::PRESENT,
                 true,

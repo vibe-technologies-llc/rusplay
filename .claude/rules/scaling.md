@@ -272,7 +272,7 @@ paths:
 - `ColorConverter::create_exported_frame(device, MemoryHandle)` (`export.rs`, every Vulkan call in
   `export/vulkan.rs`) allocates the frame in memory another API can read: a `VkBuffer` with
   `VkExternalMemoryBufferCreateInfo` for `DMA_BUF_EXT` (`MemoryHandle::DmaBuf`, needs
-  `VULKAN_EXTERNAL_MEMORY_DMA_BUF`) or `OPAQUE_FD` (`MemoryHandle::OpaqueFd`, for CUDA), a
+  `VK_EXT_external_memory_dma_buf` enabled on the device) or `OPAQUE_FD` (`MemoryHandle::OpaqueFd`, for CUDA), a
   dedicated device-local allocation with `VkExportMemoryAllocateInfo`, `vkGetMemoryFdKHR` for the
   fd, then `hal::vulkan::Buffer::from_raw_managed` and `create_buffer_from_hal`, so wgpu frees
   buffer and memory with the last use while the fd keeps the memory alive for its importer. The
@@ -311,12 +311,14 @@ paths:
   surface while a transfer copy sees the same bytes as `vaGetImage`. The decoder surface
   lease stays alive until the whole submission completes. Device creation enables
   `VK_EXT_queue_family_foreign` when supported, otherwise the barriers use `EXTERNAL`.
-- The device needs `wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF` (`DMABUF_FEATURES`), which wgpu
-  grants only when `VK_KHR_external_memory_fd`, `VK_EXT_external_memory_dma_buf` and
-  `VK_EXT_image_drm_format_modifier` are present and then enables them. Every device that may
-  import is created with `rusplay_scale::device_descriptor(&adapter)`, which requests the feature
-  when the adapter has it. Without it `DmaBufImporter::new` fails with `DmaBufImportUnavailable`,
-  and on another backend with `DmaBufNeedsVulkan`.
+- The device needs `VK_KHR_external_memory_fd`, `VK_EXT_external_memory_dma_buf` and
+  `VK_EXT_image_drm_format_modifier` enabled. wgpu 31 has no feature flag for them: it enables
+  each whenever the adapter supports it, so any Vulkan device on such an adapter can import.
+  `rusplay_scale::supports_dmabuf_import(&device)` reads the device's enabled extensions through
+  `as_hal::<Vulkan>()`, which is the check callers and tests use. Without them
+  `DmaBufImporter::new` fails with `DmaBufImportUnavailable`, and on another backend with
+  `DmaBufNeedsVulkan`. Devices are still created with `rusplay_scale::device_descriptor(&adapter)`
+  for the normalized plane formats.
 - Formats (`DmaBufFormat`): `XR24`/`AR24` as `Bgra8Unorm`, `XB24`/`AB24` as `Rgba8Unorm`, both with
   an sRGB view (`DmaBufTexture::linear_view`, created with `MUTABLE_FORMAT` and a format list,
   dropped when the modifier refuses it), so the scaler gets linear light from them as from any

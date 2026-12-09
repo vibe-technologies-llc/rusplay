@@ -180,6 +180,7 @@ pub(crate) fn upload_mask(
         format: OVERLAY_FORMAT,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
 
     queue.write_texture(

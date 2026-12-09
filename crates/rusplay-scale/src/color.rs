@@ -640,6 +640,7 @@ fn boundary_texture(device: &wgpu::Device, label: &str, size: (u32, u32)) -> wgp
             format: BOUNDARY_TABLE_FORMAT,
             usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
 }

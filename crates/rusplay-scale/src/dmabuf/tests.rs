@@ -609,7 +609,7 @@ fn converters_refuse_planes_of_another_format() {
 }
 
 #[test]
-fn devices_without_dmabuf_features_cannot_import() {
+fn import_support_matches_what_the_importer_accepts() {
     if testing::gpu().is_none() {
         return;
     }
@@ -623,9 +623,12 @@ fn devices_without_dmabuf_features_cannot_import() {
     let (plain, _queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
 
-    let without = DmaBufImporter::new(&plain);
+    let importer = DmaBufImporter::new(&plain);
 
-    assert_eq!(without.unwrap_err(), ScaleError::DmaBufImportUnavailable);
+    assert_eq!(importer.is_ok(), supports_dmabuf_import(&plain));
+    if let Err(error) = importer {
+        assert_eq!(error, ScaleError::DmaBufImportUnavailable);
+    }
 }
 
 #[test]

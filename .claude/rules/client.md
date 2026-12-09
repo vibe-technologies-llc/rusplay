@@ -419,8 +419,9 @@ paths:
   overrides alone as the fallback. `tests/display.rs` has an `#[ignore]`d test against the
   running compositor.
 - DMA-BUF frames from VAAPI (`NV12`/`P010`) are imported by a `DmaBufImporter` created on the
-  first one, which needs a `Gpu` whose device came from `rusplay_scale::device_descriptor`
-  (otherwise the stage ends with `DmaBufImportUnavailable`). The planes are unpacked with
+  first one, which needs a `Gpu` whose Vulkan device has the DMA-BUF import extensions
+  (`rusplay_scale::supports_dmabuf_import`; otherwise the stage ends with
+  `DmaBufImportUnavailable`). The planes are unpacked with
   `RgbConverter::encode_planes` (`SemiPlanar` settings) with no copy, and the decoded frame, the
   surface's lease, goes to `release_after_submission` after the submit, so the decoder reuses the
   surface only once the GPU has read it. Shared-texture frames from Media Foundation (Windows,

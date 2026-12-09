@@ -760,7 +760,7 @@ impl GpuPipeline {
         Ok(route)
     }
 
-    fn convert(&mut self, source: &mut Source) -> Result<wgpu::SubmissionIndex, HostError> {
+    fn convert(&mut self, source: &mut Source) -> Result<Option<wgpu::SubmissionIndex>, HostError> {
         let route = if source.linear {
             self.linear_route(source.key)?
         } else {
@@ -885,7 +885,7 @@ impl GpuPipeline {
     fn hand_off(
         &mut self,
         handoff: Handoff,
-        submission: wgpu::SubmissionIndex,
+        submission: Option<wgpu::SubmissionIndex>,
         timestamp: Timestamp,
     ) -> Result<(), HostError> {
         let Some(Conversion {
@@ -899,7 +899,7 @@ impl GpuPipeline {
         let resolution = converter.settings().resolution;
         let frame = handoff.frame(exported, resolution, self.config.video.color, timestamp)?;
 
-        self.poll_gpu(Some(submission))?;
+        self.poll_gpu(submission)?;
         if let Some(kind) = self.sampling {
             self.captured_source = Some(sample::read_exported(
                 &self.gpu,
@@ -918,7 +918,7 @@ impl GpuPipeline {
         &mut self,
         handoff: Handoff,
         source: &mut Source,
-        submission: wgpu::SubmissionIndex,
+        submission: Option<wgpu::SubmissionIndex>,
         timestamp: Timestamp,
         keyframe: bool,
     ) -> Result<Option<EncodedFrame>, HostError> {
@@ -1523,6 +1523,7 @@ fn ensure_upload<'a>(
                 format: format.texture,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: format.srgb_view.as_slice(),
+                texture_binding_view_dimension: None,
             });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let srgb_view = format.srgb_view.map(|srgb| {
@@ -1562,6 +1563,7 @@ fn ensure_linear<'a>(
                 format: LINEAR_FORMAT,
                 usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             Linear {
                 resolution,

@@ -39,13 +39,13 @@ dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 evdev = { version = "0.13.2", default-features = false }
 flacenc = { version = "0.5.1", default-features = false }
 gpui = {
-    git = "https://github.com/zed-industries/zed",
-    rev = "a5c4ca8bf6c4717a328a4a61b42d6d1d38949bcc",
+    git = "https://github.com/zed-industries/gpui",
+    rev = "1595841379ee08c06aa439d4351b5d327e0c0c1e",
     default-features = false
 }
 gpui_platform = {
-    git = "https://github.com/zed-industries/zed",
-    rev = "a5c4ca8bf6c4717a328a4a61b42d6d1d38949bcc",
+    git = "https://github.com/zed-industries/gpui",
+    rev = "1595841379ee08c06aa439d4351b5d327e0c0c1e",
     default-features = false
 }
 getrandom = { version = "0.4.4", default-features = false }
@@ -92,28 +92,12 @@ wayland-protocols-plasma = { version = "0.3.12", default-features = false }
 wayland-protocols-wlr = { version = "0.3.12", default-features = false }
 windows = { version = "0.62.2", default-features = false, features = ["std"] }
 windows-sys = { version = "0.101.0", default-features = false }
-wgpu = {
-    git = "https://github.com/gfx-rs/wgpu",
-    rev = "3b3506ea31154edc04de64debda0e780cba2639c",
-    default-features = false
-}
+wgpu = { version = "31.0.1", default-features = false }
 zbus = { version = "6.6.0", default-features = false }
 zeroize = { version = "1.9.2", default-features = false }
 zip = { version = "9.9.0", default-features = false }
 
 [patch.crates-io]
-async-task = {
-    git = "https://github.com/zed-industries/async-task.git",
-    rev = "015845a19fc31752c02367567d3b8900a406f9da"
-}
-calloop = {
-    git = "https://github.com/zed-industries/calloop",
-    rev = "3759371fee14c40066d64777e2a36b6ffcc22590"
-}
-khronos-egl = {
-    git = "https://github.com/zed-industries/khronos-egl",
-    rev = "42214b36347b108fd9630ca6254b96dde59e04fe"
-}
 cros-codecs.path = "vendor/cros-codecs"
 rav1d.path = "vendor/rav1d"
 

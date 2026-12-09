@@ -63,7 +63,7 @@ impl Exporter {
         let shared = unsafe { OwnedHandle::from_raw_handle(raw_handle.0) };
         let allocation_size = unsafe { self.raw.GetResourceAllocationInfo(0, &[desc]) }.SizeInBytes;
 
-        let hal_buffer = unsafe { dx12::Device::buffer_from_raw(resource, size) };
+        let hal_buffer = unsafe { dx12::Device::buffer_from_raw(resource, size, None) };
         let buffer = unsafe {
             device.create_buffer_from_hal::<Dx12>(
                 hal_buffer,
