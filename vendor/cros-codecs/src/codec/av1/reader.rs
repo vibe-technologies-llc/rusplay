@@ -2,11 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use crate::bitstream_utils::BitReader;
-
-use crate::codec::av1::helpers;
-
 use super::parser::AnnexBState;
+use crate::{bitstream_utils::BitReader, codec::av1::helpers};
 
 pub(crate) struct Reader<'a>(pub BitReader<'a>);
 
@@ -19,6 +16,7 @@ impl<'a> Reader<'a> {
     /// directly in the bitstream. See 4.10.3
     pub fn read_uvlc(&mut self) -> Result<u32, String> {
         let mut leading_zeroes = 0;
+
         loop {
             let done = self.0.read_bit()?;
 
@@ -44,6 +42,7 @@ impl<'a> Reader<'a> {
 
         for i in 0..8 {
             let byte = u64::from(self.0.read_bits_aligned::<u32>(8)?);
+
             value |= (byte & 0x7f) << (i * 7);
 
             if byte & 0x80 == 0 {
@@ -167,6 +166,7 @@ impl<'a> Reader<'a> {
     /// Implements 5.3.4.
     pub fn read_trailing_bits(&mut self, mut num_bits: u64) -> Result<(), String> {
         let trailing_one_bit = self.0.read_bit()?;
+
         num_bits -= 1;
 
         if !trailing_one_bit {
@@ -175,6 +175,7 @@ impl<'a> Reader<'a> {
 
         while num_bits > 0 {
             let trailing_zero_bit = self.0.read_bit()?;
+
             if trailing_zero_bit {
                 return Err("bad padding: trailing_zero_bit is set".into());
             }
@@ -195,6 +196,7 @@ impl<'a> Reader<'a> {
             if num_syms <= mk + 3 * a {
                 let num_bits = num_syms - mk;
                 let subexp_final_bits = self.read_ns(num_bits as usize)?;
+
                 return Ok(subexp_final_bits);
             } else {
                 let subexp_more_bits = self.0.read_bit()?;
@@ -204,6 +206,7 @@ impl<'a> Reader<'a> {
                 } else {
                     let num_bits = b2 as usize;
                     let subexp_bits = self.0.read_bits::<u32>(num_bits)?;
+
                     return Ok(subexp_bits + mk as u32);
                 }
             }

@@ -2,11 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::borrow::Cow;
-use std::fmt::Debug;
-use std::io::Cursor;
-use std::io::Seek;
-use std::io::SeekFrom;
+use std::{
+    borrow::Cow,
+    fmt::Debug,
+    io::{Cursor, Seek, SeekFrom},
+};
 
 #[allow(clippy::len_without_is_empty)]
 pub trait Header: Sized {

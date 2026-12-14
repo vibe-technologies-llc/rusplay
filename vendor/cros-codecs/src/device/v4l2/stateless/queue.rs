@@ -2,54 +2,35 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+use std::{cell::RefCell, convert::Infallible, rc::Rc, sync::Arc};
+
 use anyhow::anyhow;
-use std::cell::RefCell;
-use std::convert::Infallible;
-use std::rc::Rc;
-use std::sync::Arc;
 use thiserror::Error;
+use v4l2r::{
+    bindings::v4l2_format,
+    device::{
+        queue::{
+            direction,
+            direction::{Capture, Output},
+            dqbuf::DqBuffer,
+            qbuf::QBuffer,
+            BuffersAllocated, CaptureQueueable, CreateQueueError, GetFreeBufferError,
+            GetFreeCaptureBuffer, GetFreeOutputBuffer, Queue, QueueInit, RequestBuffersError,
+        },
+        AllocatedQueue, Device, Stream, TryDequeue,
+    },
+    ioctl::{GFmtError, IoctlConvertError, QBufIoctlError, SFmtError, StreamOnError},
+    memory::{BufferHandles, Memory, MemoryType, MmapHandle, PlaneHandle},
+    nix::sys::time::TimeVal,
+    Format, PlaneLayout,
+};
 
-use v4l2r::bindings::v4l2_format;
-use v4l2r::device::queue::direction;
-use v4l2r::device::queue::direction::Capture;
-use v4l2r::device::queue::direction::Output;
-use v4l2r::device::queue::dqbuf::DqBuffer;
-use v4l2r::device::queue::qbuf::QBuffer;
-use v4l2r::device::queue::BuffersAllocated;
-use v4l2r::device::queue::CaptureQueueable;
-use v4l2r::device::queue::CreateQueueError;
-use v4l2r::device::queue::GetFreeBufferError;
-use v4l2r::device::queue::GetFreeCaptureBuffer;
-use v4l2r::device::queue::GetFreeOutputBuffer;
-use v4l2r::device::queue::Queue;
-use v4l2r::device::queue::QueueInit;
-use v4l2r::device::queue::RequestBuffersError;
-use v4l2r::device::AllocatedQueue;
-use v4l2r::device::Device;
-use v4l2r::device::Stream;
-use v4l2r::device::TryDequeue;
-use v4l2r::ioctl::GFmtError;
-use v4l2r::ioctl::IoctlConvertError;
-use v4l2r::ioctl::QBufIoctlError;
-use v4l2r::ioctl::SFmtError;
-use v4l2r::ioctl::StreamOnError;
-use v4l2r::memory::BufferHandles;
-use v4l2r::memory::Memory;
-use v4l2r::memory::MemoryType;
-use v4l2r::memory::MmapHandle;
-use v4l2r::memory::PlaneHandle;
-use v4l2r::nix::sys::time::TimeVal;
-use v4l2r::Format;
-use v4l2r::PlaneLayout;
-
-use crate::decoder::stateless::DecodeError;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendError;
-use crate::utils::buffer_size_for_area;
-use crate::video_frame::V4l2VideoFrame;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    decoder::stateless::{DecodeError, NewStatelessDecoderError, StatelessBackendError},
+    utils::buffer_size_for_area,
+    video_frame::{V4l2VideoFrame, VideoFrame},
+    Fourcc, Resolution,
+};
 
 //TODO: handle memory backends other than mmap
 //TODO: handle video formats other than h264
@@ -229,7 +210,9 @@ impl V4l2OutputQueue {
     pub fn new(device: Arc<Device>) -> Result<Self, NewStatelessDecoderError> {
         let handle = Queue::get_output_mplane_queue(device)
             .map_err(|_| NewStatelessDecoderError::DriverInitialization)?;
+
         log::debug!("output queue created");
+
         let handle = Rc::new(RefCell::new(V4l2OutputQueueHandle::Init(handle)));
         Ok(Self { handle })
     }
@@ -250,6 +233,7 @@ impl V4l2OutputQueue {
             }
             _ => (Err(QueueError::State), handle),
         };
+
         self.handle.replace(handle);
         ret
     }
@@ -262,6 +246,7 @@ impl V4l2OutputQueue {
         self.handle.replace(match self.handle.take() {
             V4l2OutputQueueHandle::Init(mut handle) => {
                 let (width, height) = resolution.into();
+
                 handle
                     .change_format()?
                     .set_size(width as usize, height as usize)
@@ -273,6 +258,7 @@ impl V4l2OutputQueue {
                     .apply::<v4l2_format>()?;
 
                 let format: Format = handle.get_format()?;
+
                 if format.pixelformat != fourcc.into() {
                     return Err(QueueError::UnsupportedPixelFormat(fourcc));
                 }
@@ -351,7 +337,9 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
     pub fn new(device: Arc<Device>) -> Result<Self, NewStatelessDecoderError> {
         let handle = Queue::get_capture_mplane_queue(device.clone())
             .map_err(|_| NewStatelessDecoderError::DriverInitialization)?;
+
         log::debug!("capture queue created");
+
         let handle = RefCell::new(V4l2CaptureQueueHandle::Init(handle));
         Ok(Self { handle, num_buffers: 0, format: Default::default(), device: device })
     }
@@ -372,6 +360,7 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
             }
             _ => (Err(QueueError::State), handle),
         };
+
         self.handle.replace(handle);
         ret
     }
@@ -413,6 +402,7 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
                     // TODO handle buffer dequeuing successfully, but having an error
                     // buffer.data.has_error();
                     let mut frame = buffer.take_handles().expect("Missing handle on dequeue!").0;
+
                     frame.process_dqbuf(self.device.clone(), &self.format, &buffer.data);
                     Ok(Some(V4l2CaptureBuffer::new(Arc::new(frame), buffer)))
                 }
@@ -426,9 +416,11 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
     // frame every time.
     pub fn queue_buffer(&self, frame: V) -> Result<(), QueueError> {
         let handle = &*self.handle.borrow();
+
         match handle {
             V4l2CaptureQueueHandle::Streaming(handle) => {
                 let buffer = handle.try_get_free_buffer()?;
+
                 log::debug!("capture buffer {} queued", buffer.index());
                 buffer.queue_with_handles(frame.into())?;
             }

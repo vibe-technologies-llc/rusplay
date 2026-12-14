@@ -2,10 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 //
-use crate::codec::vp9::parser::BitDepth;
-use crate::encoder::PredictionStructure;
-use crate::encoder::Tunings;
-use crate::Resolution;
+use crate::{
+    codec::vp9::parser::BitDepth,
+    encoder::{PredictionStructure, Tunings},
+    Resolution,
+};
 
 pub struct VP9;
 

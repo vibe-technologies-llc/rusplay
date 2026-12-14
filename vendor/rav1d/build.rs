@@ -2,12 +2,7 @@
 
 #[cfg(feature = "asm")]
 mod asm {
-    use std::collections::HashSet;
-    use std::env;
-    use std::fmt::Display;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::str::FromStr;
+    use std::{collections::HashSet, env, fmt::Display, fs, path::PathBuf, str::FromStr};
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Arch {
@@ -78,6 +73,7 @@ mod asm {
         let features = features.split(',').collect::<HashSet<_>>();
 
         let mut defines = Vec::new();
+
         let mut define = |define: Define| {
             defines.push(define);
         };
@@ -120,6 +116,7 @@ mod asm {
             } else {
                 4
             };
+
             define(Define::new("STACK_ALIGNMENT", stack_alignment));
         }
 
@@ -147,6 +144,7 @@ mod asm {
         let config_contents = config_lines.join("\n");
         let config_file_name = if use_nasm { "config.asm" } else { "config.h" };
         let config_path = out_dir.join(config_file_name);
+
         fs::write(&config_path, &config_contents).unwrap();
 
         // Note that avx* is never (at runtime) supported on x86.
@@ -279,6 +277,7 @@ mod asm {
                 .into_iter()
                 .flatten()
                 .collect::<PathBuf>();
+
             path.set_extension(asm_extension);
             println!("cargo:rerun-if-changed={}", path.to_str().unwrap());
             path
@@ -288,6 +287,7 @@ mod asm {
 
         if use_nasm {
             let mut nasm = nasm_rs::Build::new();
+
             nasm.min_version(2, 14, 0);
             nasm.files(asm_file_paths);
             #[cfg(debug_assertions)]
@@ -299,6 +299,7 @@ mod asm {
             });
             nasm.flag(&format!("-I{}/", out_dir.to_str().unwrap()));
             nasm.flag("-Isrc/");
+
             let obj = nasm.compile_objects().unwrap_or_else(|e| {
                 println!("cargo:warning={e}");
                 panic!("NASM build failed. Make sure you have nasm installed or disable the \"asm\" feature.\n\
@@ -307,12 +308,14 @@ mod asm {
 
             // cc is better at finding the correct archiver
             let mut cc = cc::Build::new();
+
             for o in obj {
                 cc.object(o);
             }
             cc.compile(rav1dasm);
         } else {
             let mut cc = cc::Build::new();
+
             if arch == Arch::Arm(ArchArm::Arm64) {
                 if cfg!(feature = "asm_arm64_sve2") {
                     cc.flag("-march=armv8.6-a+sve2")

@@ -1,12 +1,11 @@
-use crate::src::assume::assume;
-use crate::src::const_fn::const_for;
-use crate::src::enum_map::DefaultValue;
-use std::fmt;
-use std::fmt::Debug;
-use std::fmt::Display;
-use std::fmt::Formatter;
+use std::{
+    fmt,
+    fmt::{Debug, Display, Formatter},
+};
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+use crate::src::{assume::assume, const_fn::const_for, enum_map::DefaultValue};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InRange<T, const MIN: u128, const MAX: u128>(T);
 
 impl<T, const MIN: u128, const MAX: u128> InRange<T, MIN, MAX>

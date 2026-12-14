@@ -2,20 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::ffi::OsStr;
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
-use std::path::PathBuf;
-use std::str::FromStr;
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 use argh::FromArgs;
+use cros_codecs::{DecodedFormat, EncodedFormat, FrameMemoryType};
 
-use cros_codecs::DecodedFormat;
-use cros_codecs::EncodedFormat;
-use cros_codecs::FrameMemoryType;
-
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Md5Computation {
     Stream,
     Frame,
@@ -103,10 +101,12 @@ pub fn golden_md5s(path: &Option<PathBuf>) -> Vec<String> {
         None => vec![],
         Some(ref path) => {
             let mut golden_file_content = String::new();
+
             File::open(path)
                 .expect("error opening golden file")
                 .read_to_string(&mut golden_file_content)
                 .expect("error reading golden file");
+
             let parsed_json: serde_json::Value =
                 serde_json::from_str(&golden_file_content).expect("error parsing golden file");
             match &parsed_json["md5_checksums"] {

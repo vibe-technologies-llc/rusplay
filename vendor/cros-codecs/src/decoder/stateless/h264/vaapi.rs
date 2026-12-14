@@ -4,43 +4,32 @@
 
 use std::rc::Rc;
 
-use anyhow::anyhow;
-use anyhow::Context as AnyhowContext;
+use anyhow::{anyhow, Context as AnyhowContext};
 use libva::{
     BufferType, Display, IQMatrix, IQMatrixBufferH264, PictureParameter,
     PictureParameterBufferH264, SliceParameter,
 };
 
-use crate::backend::vaapi::decoder::va_surface_id;
-use crate::backend::vaapi::decoder::DecodedHandle as VADecodedHandle;
-use crate::backend::vaapi::decoder::VaStreamInfo;
-use crate::backend::vaapi::decoder::VaapiBackend;
-use crate::backend::vaapi::decoder::VaapiPicture;
-use crate::codec::h264::dpb::Dpb;
-use crate::codec::h264::dpb::DpbEntry;
-use crate::codec::h264::parser::Level;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::Profile;
-use crate::codec::h264::parser::Slice;
-use crate::codec::h264::parser::SliceHeader;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::picture::Field;
-use crate::codec::h264::picture::PictureData;
-use crate::codec::h264::picture::Reference;
-use crate::decoder::stateless::h264::StatelessH264DecoderBackend;
-use crate::decoder::stateless::h264::H264;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::video_frame::VideoFrame;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::decoder::{
+        va_surface_id, DecodedHandle as VADecodedHandle, VaStreamInfo, VaapiBackend, VaapiPicture,
+    },
+    codec::h264::{
+        dpb::{Dpb, DpbEntry},
+        parser::{Level, Pps, Profile, Slice, SliceHeader, Sps},
+        picture::{Field, PictureData, Reference},
+    },
+    decoder::{
+        stateless::{
+            h264::{StatelessH264DecoderBackend, H264},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendResult,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    video_frame::VideoFrame,
+    Rect, Resolution,
+};
 
 impl VaStreamInfo for &Rc<Sps> {
     fn va_profile(&self) -> anyhow::Result<i32> {
@@ -119,6 +108,7 @@ fn fill_va_h264_pic(
     merge_other_field: bool,
 ) -> libva::PictureH264 {
     let mut flags = 0;
+
     let frame_idx = if matches!(h264_pic.reference(), Reference::LongTerm) {
         flags |= libva::VA_PICTURE_H264_LONG_TERM_REFERENCE;
         h264_pic.long_term_frame_idx
@@ -220,7 +210,9 @@ fn build_pic_param<V: VideoFrame>(
     for handle in &refs {
         let surface_id = va_surface_id(&handle.reference);
         let ref_pic = handle.pic.borrow();
+
         let pic = fill_va_h264_pic(&ref_pic, surface_id, true);
+
         va_refs.push(pic);
     }
 
@@ -238,7 +230,9 @@ fn build_pic_param<V: VideoFrame>(
     for handle in &refs {
         let surface_id = va_surface_id(&handle.reference);
         let ref_pic = handle.pic.borrow();
+
         let pic = fill_va_h264_pic(&ref_pic, surface_id, true);
+
         va_refs.push(pic);
     }
 
@@ -317,6 +311,7 @@ fn fill_ref_pic_list<V: VideoFrame>(
         let surface_id = va_surface_id(&handle.reference);
         let ref_pic = handle.pic.borrow();
         let merge = matches!(ref_pic.field, Field::Frame);
+
         let va_pic = fill_va_h264_pic(&ref_pic, surface_id, merge);
 
         va_pics.push(va_pic);
@@ -557,16 +552,20 @@ impl<V: VideoFrame> StatelessDecoder<H264, VaapiBackend<V>> {
 mod tests {
     use libva::Display;
 
-    use crate::bitstream_utils::NalIterator;
-    use crate::codec::h264::parser::Nalu;
-    use crate::decoder::stateless::h264::H264;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use crate::{
+        bitstream_utils::NalIterator,
+        codec::h264::parser::Nalu,
+        decoder::{
+            stateless::{
+                h264::H264,
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the vaapi decoder, in both blocking and non-blocking modes.
     fn test_decoder_vaapi(
@@ -600,6 +599,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_block() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I,
             DecodedFormat::NV12,
@@ -612,6 +612,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_nonblock() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I,
             DecodedFormat::NV12,
@@ -624,6 +625,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_block() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P,
             DecodedFormat::NV12,
@@ -636,6 +638,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_nonblock() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P,
             DecodedFormat::NV12,
@@ -648,6 +651,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_b_p_block() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I_P_B_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P_B_P,
             DecodedFormat::NV12,
@@ -660,6 +664,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_b_p_nonblock() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I_P_B_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P_B_P,
             DecodedFormat::NV12,
@@ -672,6 +677,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_b_p_high_block() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I_P_B_P_HIGH;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P_B_P_HIGH,
             DecodedFormat::NV12,
@@ -684,6 +690,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_b_p_high_nonblock() {
         use crate::decoder::stateless::h264::tests::DECODE_64X64_PROGRESSIVE_I_P_B_P_HIGH;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P_B_P_HIGH,
             DecodedFormat::NV12,
@@ -696,6 +703,7 @@ mod tests {
     #[ignore]
     fn test_25fps_block() {
         use crate::decoder::stateless::h264::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::Blocking);
     }
 
@@ -704,6 +712,7 @@ mod tests {
     #[ignore]
     fn test_25fps_nonblock() {
         use crate::decoder::stateless::h264::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::NonBlocking);
     }
 
@@ -712,6 +721,7 @@ mod tests {
     #[ignore]
     fn test_25fps_interlaced_block() {
         use crate::decoder::stateless::h264::tests::DECODE_TEST_25FPS_INTERLACED;
+
         test_decoder_vaapi(
             &DECODE_TEST_25FPS_INTERLACED,
             DecodedFormat::NV12,
@@ -724,6 +734,7 @@ mod tests {
     #[ignore]
     fn test_25fps_interlaced_nonblock() {
         use crate::decoder::stateless::h264::tests::DECODE_TEST_25FPS_INTERLACED;
+
         test_decoder_vaapi(
             &DECODE_TEST_25FPS_INTERLACED,
             DecodedFormat::NV12,

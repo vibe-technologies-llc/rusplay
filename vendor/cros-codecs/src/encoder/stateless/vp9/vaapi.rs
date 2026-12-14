@@ -2,54 +2,38 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::any::Any;
-use std::borrow::Borrow;
-use std::rc::Rc;
+use std::{any::Any, borrow::Borrow, rc::Rc};
 
 use anyhow::Context;
-use libva::BufferType;
-use libva::Display;
-use libva::EncPictureParameter;
-use libva::EncPictureParameterBufferVP9;
-use libva::EncSequenceParameter;
-use libva::EncSequenceParameterBufferVP9;
-use libva::Picture;
-use libva::Surface;
-use libva::SurfaceMemoryDescriptor;
-use libva::VAProfile::VAProfileVP9Profile0;
-use libva::VAProfile::VAProfileVP9Profile2;
-use libva::VP9EncPicFlags;
-use libva::VP9EncRefFlags;
-use libva::VA_INVALID_SURFACE;
+use libva::{
+    BufferType, Display, EncPictureParameter, EncPictureParameterBufferVP9, EncSequenceParameter,
+    EncSequenceParameterBufferVP9, Picture, Surface, SurfaceMemoryDescriptor,
+    VAProfile::{VAProfileVP9Profile0, VAProfileVP9Profile2},
+    VP9EncPicFlags, VP9EncRefFlags, VA_INVALID_SURFACE,
+};
 
-use crate::backend::vaapi::encoder::tunings_to_libva_rc;
-use crate::backend::vaapi::encoder::CodedOutputPromise;
-use crate::backend::vaapi::encoder::Reconstructed;
-use crate::backend::vaapi::encoder::VaapiBackend;
-use crate::codec::vp9::parser::BitDepth;
-use crate::codec::vp9::parser::FrameType;
-use crate::codec::vp9::parser::InterpolationFilter;
-use crate::codec::vp9::parser::ALTREF_FRAME;
-use crate::codec::vp9::parser::GOLDEN_FRAME;
-use crate::codec::vp9::parser::LAST_FRAME;
-use crate::codec::vp9::parser::NUM_REF_FRAMES;
-use crate::encoder::stateless::vp9::predictor::MAX_Q_IDX;
-use crate::encoder::stateless::vp9::predictor::MIN_Q_IDX;
-use crate::encoder::stateless::vp9::BackendRequest;
-use crate::encoder::stateless::vp9::ReferenceUse;
-use crate::encoder::stateless::vp9::StatelessEncoder;
-use crate::encoder::stateless::vp9::StatelessVP9EncoderBackend;
-use crate::encoder::stateless::ReadyPromise;
-use crate::encoder::stateless::StatelessBackendResult;
-use crate::encoder::stateless::StatelessVideoEncoderBackend;
-use crate::encoder::vp9::EncoderConfig;
-use crate::encoder::vp9::VP9;
-use crate::encoder::EncodeResult;
-use crate::encoder::RateControl;
-use crate::video_frame::VideoFrame;
-use crate::BlockingMode;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::encoder::{
+        tunings_to_libva_rc, CodedOutputPromise, Reconstructed, VaapiBackend,
+    },
+    codec::vp9::parser::{
+        BitDepth, FrameType, InterpolationFilter, ALTREF_FRAME, GOLDEN_FRAME, LAST_FRAME,
+        NUM_REF_FRAMES,
+    },
+    encoder::{
+        stateless::{
+            vp9::{
+                predictor::{MAX_Q_IDX, MIN_Q_IDX},
+                BackendRequest, ReferenceUse, StatelessEncoder, StatelessVP9EncoderBackend,
+            },
+            ReadyPromise, StatelessBackendResult, StatelessVideoEncoderBackend,
+        },
+        vp9::{EncoderConfig, VP9},
+        EncodeResult, RateControl,
+    },
+    video_frame::VideoFrame,
+    BlockingMode, Fourcc, Resolution,
+};
 
 impl<M, Handle> StatelessVideoEncoderBackend<VP9> for VaapiBackend<M, Handle>
 where
@@ -284,33 +268,33 @@ impl<V: VideoFrame> StatelessEncoder<V, VaapiBackend<V::MemDescriptor, Surface<V
 pub(super) mod tests {
     use std::rc::Rc;
 
-    use libva::Display;
-    use libva::UsageHint;
-    use libva::VAEntrypoint::VAEntrypointEncSliceLP;
-    use libva::VA_RT_FORMAT_YUV420;
-    use libva::VA_RT_FORMAT_YUV420_10;
+    use libva::{
+        Display, UsageHint, VAEntrypoint::VAEntrypointEncSliceLP, VA_RT_FORMAT_YUV420,
+        VA_RT_FORMAT_YUV420_10,
+    };
 
     use super::*;
-    use crate::backend::vaapi::encoder::tests::upload_test_frame_nv12;
-    use crate::backend::vaapi::encoder::tests::TestFrameGenerator;
-    use crate::backend::vaapi::encoder::VaapiBackend;
-    use crate::backend::vaapi::surface_pool::PooledVaSurface;
-    use crate::backend::vaapi::surface_pool::VaSurfacePool;
-    use crate::bitstream_utils::IvfFileHeader;
-    use crate::bitstream_utils::IvfFrameHeader;
-    use crate::codec::vp9::parser::Header;
-    use crate::decoder::FramePool;
-    use crate::encoder::simple_encode_loop;
-    use crate::encoder::stateless::vp9::BackendRequest;
-    use crate::encoder::stateless::vp9::EncoderConfig;
-    use crate::encoder::stateless::vp9::StatelessEncoder;
-    use crate::encoder::stateless::BackendPromise;
-    use crate::encoder::stateless::StatelessEncoderBackendImport;
-    use crate::encoder::FrameMetadata;
-    use crate::encoder::Tunings;
-    use crate::FrameLayout;
-    use crate::PlaneLayout;
-    use crate::Resolution;
+    use crate::{
+        backend::vaapi::{
+            encoder::{
+                tests::{upload_test_frame_nv12, TestFrameGenerator},
+                VaapiBackend,
+            },
+            surface_pool::{PooledVaSurface, VaSurfacePool},
+        },
+        bitstream_utils::{IvfFileHeader, IvfFrameHeader},
+        codec::vp9::parser::Header,
+        decoder::FramePool,
+        encoder::{
+            simple_encode_loop,
+            stateless::{
+                vp9::{BackendRequest, EncoderConfig, StatelessEncoder},
+                BackendPromise, StatelessEncoderBackendImport,
+            },
+            FrameMetadata, Tunings,
+        },
+        FrameLayout, PlaneLayout, Resolution,
+    };
 
     #[test]
     // Ignore this test by default as it requires libva-compatible hardware.
@@ -320,6 +304,7 @@ pub(super) mod tests {
         type Surface = libva::Surface<Descriptor>;
         const WIDTH: u32 = 256;
         const HEIGHT: u32 = 256;
+
         let fourcc = b"NV12".into();
 
         let frame_layout = FrameLayout {
@@ -504,7 +489,9 @@ pub(super) mod tests {
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
         if write_to_file {
             use std::io::Write;
+
             let mut out = std::fs::File::create("test_vaapi_encoder.vp9.ivf").unwrap();
+
             out.write_all(&bitstream).unwrap();
             out.flush().unwrap();
         }
@@ -594,7 +581,9 @@ pub(super) mod tests {
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
         if write_to_file {
             use std::io::Write;
+
             let mut out = std::fs::File::create("test_vaapi_encoder_p010.vp9.ivf").unwrap();
+
             out.write_all(&bitstream).unwrap();
             out.flush().unwrap();
         }

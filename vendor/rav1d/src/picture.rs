@@ -1,45 +1,41 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::dav1d::common::Rav1dDataProps;
-use crate::include::dav1d::dav1d::Rav1dEventFlags;
-use crate::include::dav1d::headers::DRav1d;
-use crate::include::dav1d::headers::Dav1dFrameHeader;
-use crate::include::dav1d::headers::Dav1dITUTT35;
-use crate::include::dav1d::headers::Dav1dSequenceHeader;
-use crate::include::dav1d::headers::Rav1dContentLightLevel;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::include::dav1d::headers::Rav1dITUTT35;
-use crate::include::dav1d::headers::Rav1dMasteringDisplay;
-use crate::include::dav1d::headers::Rav1dPixelLayout;
-use crate::include::dav1d::headers::Rav1dSequenceHeader;
-use crate::include::dav1d::picture::Dav1dPicture;
-use crate::include::dav1d::picture::Rav1dPicAllocator;
-use crate::include::dav1d::picture::Rav1dPicture;
-use crate::include::dav1d::picture::Rav1dPictureParameters;
-use crate::include::dav1d::picture::RAV1D_PICTURE_ALIGNMENT;
-use crate::src::error::Dav1dResult;
-use crate::src::error::Rav1dError::EGeneric;
-use crate::src::error::Rav1dResult;
-use crate::src::internal::Rav1dFrameContext;
-use crate::src::internal::Rav1dFrameData;
-use crate::src::log::Rav1dLog as _;
-use crate::src::log::Rav1dLogger;
-use crate::src::mem::MemPool;
-use crate::src::send_sync_non_null::SendSyncNonNull;
+use std::{
+    ffi::{c_int, c_void},
+    mem, ptr,
+    ptr::{fn_addr_eq, NonNull},
+    sync::{atomic::AtomicU32, Arc},
+};
+
 use bitflags::bitflags;
 use libc::ptrdiff_t;
 use parking_lot::Mutex;
-use std::ffi::c_int;
-use std::ffi::c_void;
-use std::mem;
-use std::ptr;
-use std::ptr::fn_addr_eq;
-use std::ptr::NonNull;
-use std::sync::atomic::AtomicU32;
-use std::sync::Arc;
 use to_method::To as _;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+use crate::{
+    include::dav1d::{
+        common::Rav1dDataProps,
+        dav1d::Rav1dEventFlags,
+        headers::{
+            DRav1d, Dav1dFrameHeader, Dav1dITUTT35, Dav1dSequenceHeader, Rav1dContentLightLevel,
+            Rav1dFrameHeader, Rav1dITUTT35, Rav1dMasteringDisplay, Rav1dPixelLayout,
+            Rav1dSequenceHeader,
+        },
+        picture::{
+            Dav1dPicture, Rav1dPicAllocator, Rav1dPicture, Rav1dPictureParameters,
+            RAV1D_PICTURE_ALIGNMENT,
+        },
+    },
+    src::{
+        error::{Dav1dResult, Rav1dError::EGeneric, Rav1dResult},
+        internal::{Rav1dFrameContext, Rav1dFrameData},
+        log::{Rav1dLog as _, Rav1dLogger},
+        mem::MemPool,
+        send_sync_non_null::SendSyncNonNull,
+    },
+};
+
+#[derive(Clone, Copy, Default, Hash, PartialEq, Eq)]
 pub struct PictureFlags(u8);
 
 bitflags! {
@@ -91,6 +87,7 @@ impl Rav1dPictureParameters {
         let ss_ver = (self.layout == Rav1dPixelLayout::I420) as u8;
         let aligned_h = self.h as usize + 127 & !127;
         let y_sz = y_stride.unsigned_abs() * aligned_h;
+
         let uv_sz = uv_stride.unsigned_abs() * (aligned_h >> ss_ver);
         [y_sz, uv_sz]
     }
@@ -110,16 +107,21 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
     let aligned_w = p.p.w + 127 & !127;
     let has_chroma = p.p.layout != Rav1dPixelLayout::I400;
     let ss_hor = (p.p.layout != Rav1dPixelLayout::I444) as c_int;
+
     let mut y_stride = (aligned_w << hbd) as ptrdiff_t;
+
     let mut uv_stride = if has_chroma { y_stride >> ss_hor } else { 0 };
+
     if y_stride & 1023 == 0 {
         y_stride += RAV1D_PICTURE_ALIGNMENT as isize;
     }
     if uv_stride & 1023 == 0 && has_chroma {
         uv_stride += RAV1D_PICTURE_ALIGNMENT as isize;
     }
+
     let stride = [y_stride, uv_stride];
     let [y_sz, uv_sz] = p.p.pic_len(stride);
+
     let pic_size = y_sz + 2 * uv_sz;
 
     let pool = cookie.unwrap().cast::<Arc<MemPool<u8>>>();
@@ -131,6 +133,7 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
     let buf = pool.pop_init(pic_cap, 0);
     // We have to `Box` this because `Dav1dPicture::allocator_data` is only 8 bytes.
     let mut buf = Box::new(MemPoolBuf { pool, buf });
+
     let data = &mut buf.buf[..pic_cap];
     // SAFETY: `Rav1dPicAllocator::alloc_picture_callback` requires that these are `RAV1D_PICTURE_ALIGNMENT`-aligned.
     let align_offset = data.as_ptr().align_offset(RAV1D_PICTURE_ALIGNMENT);
@@ -151,6 +154,7 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
 
     // SAFETY: Guaranteed by safety preconditions.
     let p_c = unsafe { &mut *p_c };
+
     p_c.stride = stride;
     p_c.data = data.map(NonNull::new);
     p_c.allocator_data = Some(SendSyncNonNull::from_box(buf).cast::<c_void>());
@@ -175,6 +179,7 @@ unsafe extern "C" fn dav1d_default_picture_release(
     // and `(Rav1dPicAllocator::release_picture_callback == dav1d_default_picture_release) == (Rav1dPicAllocator::alloc_picture_callback == dav1d_default_picture_alloc)`.
     let buf = unsafe { buf.into_box() };
     let MemPoolBuf { pool, buf } = *buf;
+
     pool.push(buf);
 }
 
@@ -210,6 +215,7 @@ impl Rav1dPicAllocator {
             dav1d_default_picture_release
                 as unsafe extern "C" fn(*mut Dav1dPicture, Option<SendSyncNonNull<c_void>>),
         );
+
         assert!(alloc == release); // This should be impossible since these `fn`s are private.
         alloc && release
     }
@@ -229,8 +235,11 @@ fn picture_alloc_with_edges(
         writeln!(logger, "Picture already allocated!",);
         return Err(EGeneric);
     }
+
     assert!(bpc > 0 && bpc <= 16);
+
     let pic = p_allocator.alloc_picture_data(w, h, seq_hdr.unwrap(), frame_hdr)?;
+
     *p = pic;
 
     Ok(())
@@ -267,6 +276,7 @@ pub(crate) fn rav1d_thread_picture_alloc(
     let p = &mut f.sr_cur;
     let have_frame_mt = fc.len() > 1;
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
     picture_alloc_with_edges(
         logger,
         &mut p.p,
@@ -295,6 +305,7 @@ pub(crate) fn rav1d_thread_picture_alloc(
     } else {
         PictureFlags::NEW_SEQUENCE | PictureFlags::NEW_OP_PARAMS_INFO
     };
+
     p.flags = *frame_flags;
     *frame_flags &= flags_mask;
     p.visible = frame_hdr.show_frame != 0;

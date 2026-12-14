@@ -1,7 +1,6 @@
 use strum::EnumCount;
 
-use crate::src::const_fn::const_for;
-use crate::src::levels::TxfmSize;
+use crate::src::{const_fn::const_for, levels::TxfmSize};
 
 static qm_tbl_32x16: [[[u8; 32 * 16]; 2]; 15] = [
     [
@@ -1670,6 +1669,7 @@ const fn subsampled<const N: usize, const M: usize>(
 ) -> [u8; M] {
     assert!(N == h * 32);
     assert!(M * hstep * vstep == h * 32);
+
     let mut dst = [0; M];
     let mut i = 0;
     let src_offset = (vstep - 1) / 2 * 32 + (hstep - 1) / 2;
@@ -1687,6 +1687,7 @@ const fn subsampled<const N: usize, const M: usize>(
 const fn transposed<const N: usize, const M: usize>(src: &[u8; N], w: usize, h: usize) -> [u8; M] {
     assert!(w * h == N);
     assert!(w * h == M);
+
     let mut dst = [0; M];
 
     const_for!(y in 0..h => {
@@ -1701,10 +1702,12 @@ const fn transposed<const N: usize, const M: usize>(src: &[u8; N], w: usize, h: 
 const fn untriangled<const N: usize, const M: usize>(src: &[u8; N], sz: usize) -> [u8; M] {
     assert!((sz * (sz + 1)) / 2 == N); // triangular
     assert!(sz * sz == M);
+
     let mut dst = [0; M];
 
     let mut dst_offset = 0;
     let mut src_offset = 0;
+
     const_for!(y in 0..sz => {
         const_for!(x in 0..y + 1 => {
             dst[dst_offset + x] = src[src_offset + x];
@@ -1754,6 +1757,7 @@ static qm_tbl_32x32: [[[u8; 32 * 32]; 2]; 15] = generate_table!(untriangled, qm_
 
 pub static dav1d_qm_tbl: [[[Option<&'static [u8]>; TxfmSize::COUNT]; 2]; 16] = {
     let mut table = [[[None; TxfmSize::COUNT]; 2]; 16];
+
     const_for!(i in 0..table.len() - 1 => {
         // last row is empty
         const_for!(j in 0..table[i].len() => {

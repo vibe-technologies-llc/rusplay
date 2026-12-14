@@ -1,181 +1,104 @@
-use crate::include::common::attributes::ctz;
-use crate::include::common::bitdepth::BPC;
-use crate::include::common::intops::apply_sign64;
-use crate::include::common::intops::clip;
-use crate::include::common::intops::clip_u8;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::common::Rav1dDataProps;
-use crate::include::dav1d::headers::Rav1dFilterMode;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::include::dav1d::headers::Rav1dFrameHeaderTiling;
-use crate::include::dav1d::headers::Rav1dPixelLayout;
-use crate::include::dav1d::headers::Rav1dRestorationType;
-use crate::include::dav1d::headers::Rav1dSequenceHeader;
-use crate::include::dav1d::headers::Rav1dTxfmMode;
-use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
-use crate::include::dav1d::headers::Rav1dWarpedMotionType;
-use crate::include::dav1d::headers::SgrIdx;
-use crate::include::dav1d::headers::RAV1D_PRIMARY_REF_NONE;
-use crate::include::dav1d::picture::Rav1dPicture;
-use crate::src::align::Align16;
-use crate::src::align::AlignedVec64;
-use crate::src::c_arc::CArc;
-use crate::src::cdf::rav1d_cdf_thread_alloc;
-use crate::src::cdf::rav1d_cdf_thread_copy;
-use crate::src::cdf::rav1d_cdf_thread_init_static;
-use crate::src::cdf::rav1d_cdf_thread_update;
-use crate::src::cdf::CdfMvComponent;
-use crate::src::cdf::CdfThreadContext;
-use crate::src::ctx::CaseSet;
-use crate::src::dequant_tables::dav1d_dq_tbl;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::disjoint_mut::DisjointMutSlice;
-use crate::src::enum_map::enum_map;
-use crate::src::enum_map::enum_map_ty;
-use crate::src::enum_map::DefaultValue;
-use crate::src::env::av1_get_bwd_ref_1_ctx;
-use crate::src::env::av1_get_bwd_ref_ctx;
-use crate::src::env::av1_get_fwd_ref_1_ctx;
-use crate::src::env::av1_get_fwd_ref_2_ctx;
-use crate::src::env::av1_get_fwd_ref_ctx;
-use crate::src::env::av1_get_ref_ctx;
-use crate::src::env::av1_get_uni_p1_ctx;
-use crate::src::env::fix_mv_precision;
-use crate::src::env::gather_left_partition_prob;
-use crate::src::env::gather_top_partition_prob;
-use crate::src::env::get_comp_ctx;
-use crate::src::env::get_comp_dir_ctx;
-use crate::src::env::get_cur_frame_segid;
-use crate::src::env::get_drl_context;
-use crate::src::env::get_filter_ctx;
-use crate::src::env::get_gmv_2d;
-use crate::src::env::get_intra_ctx;
-use crate::src::env::get_jnt_comp_ctx;
-use crate::src::env::get_mask_comp_ctx;
-use crate::src::env::get_partition_ctx;
-use crate::src::env::get_poc_diff;
-use crate::src::env::get_tx_ctx;
-use crate::src::env::BlockContext;
-use crate::src::error::Rav1dError::EINVAL;
-use crate::src::error::Rav1dError::ENOPROTOOPT;
-use crate::src::error::Rav1dResult;
-use crate::src::extensions::OptionError as _;
-use crate::src::internal::Bxy;
-use crate::src::internal::Rav1dBitDepthDSPContext;
-use crate::src::internal::Rav1dContext;
-use crate::src::internal::Rav1dContextTaskType;
-use crate::src::internal::Rav1dFrameContext;
-use crate::src::internal::Rav1dFrameContextFrameThread;
-use crate::src::internal::Rav1dFrameContextLf;
-use crate::src::internal::Rav1dFrameData;
-use crate::src::internal::Rav1dState;
-use crate::src::internal::Rav1dTaskContext;
-use crate::src::internal::Rav1dTileState;
-use crate::src::internal::Rav1dTileStateContext;
-use crate::src::internal::ScalableMotionParams;
-use crate::src::internal::ScratchPal;
-use crate::src::internal::TileStateRef;
-use crate::src::intra_edge::EdgeFlags;
-use crate::src::intra_edge::EdgeIndex;
-use crate::src::intra_edge::IntraEdges;
-use crate::src::levels::Av1Block;
-use crate::src::levels::Av1BlockInter;
-use crate::src::levels::Av1BlockInter1d;
-use crate::src::levels::Av1BlockInter2d;
-use crate::src::levels::Av1BlockInterNd;
-use crate::src::levels::Av1BlockIntra;
-use crate::src::levels::Av1BlockIntraInter;
-use crate::src::levels::BlockLevel;
-use crate::src::levels::BlockPartition;
-use crate::src::levels::BlockSize;
-use crate::src::levels::CompInterType;
-use crate::src::levels::DrlProximity;
-use crate::src::levels::Filter2d;
-use crate::src::levels::InterIntraPredMode;
-use crate::src::levels::InterIntraType;
-use crate::src::levels::MVJoint;
-use crate::src::levels::MotionMode;
-use crate::src::levels::Mv;
-use crate::src::levels::SegmentId;
-use crate::src::levels::TxfmSize;
-use crate::src::levels::CFL_PRED;
-use crate::src::levels::DC_PRED;
-use crate::src::levels::FILTER_PRED;
-use crate::src::levels::GLOBALMV;
-use crate::src::levels::GLOBALMV_GLOBALMV;
-use crate::src::levels::NEARESTMV;
-use crate::src::levels::NEARESTMV_NEARESTMV;
-use crate::src::levels::NEARMV;
-use crate::src::levels::NEWMV;
-use crate::src::levels::NEWMV_NEWMV;
-use crate::src::levels::N_COMP_INTER_PRED_MODES;
-use crate::src::levels::N_INTRA_PRED_MODES;
-use crate::src::levels::N_UV_INTRA_PRED_MODES;
-use crate::src::levels::VERT_LEFT_PRED;
-use crate::src::levels::VERT_PRED;
-use crate::src::lf_mask::rav1d_calc_eih;
-use crate::src::lf_mask::rav1d_calc_lf_values;
-use crate::src::lf_mask::rav1d_create_lf_mask_inter;
-use crate::src::lf_mask::rav1d_create_lf_mask_intra;
-use crate::src::lf_mask::Av1RestorationUnit;
-use crate::src::log::Rav1dLog as _;
-use crate::src::lr_apply::LrRestorePlanes;
-use crate::src::msac::rav1d_msac_decode_bool;
-use crate::src::msac::rav1d_msac_decode_bool_adapt;
-use crate::src::msac::rav1d_msac_decode_bool_equi;
-use crate::src::msac::rav1d_msac_decode_bools;
-use crate::src::msac::rav1d_msac_decode_subexp;
-use crate::src::msac::rav1d_msac_decode_symbol_adapt16;
-use crate::src::msac::rav1d_msac_decode_symbol_adapt4;
-use crate::src::msac::rav1d_msac_decode_symbol_adapt8;
-use crate::src::msac::rav1d_msac_decode_uniform;
-use crate::src::msac::MsacContext;
-use crate::src::pal::Rav1dPalDSPContext;
-use crate::src::picture::rav1d_picture_alloc_copy;
-use crate::src::picture::rav1d_thread_picture_alloc;
-use crate::src::picture::Rav1dThreadPicture;
-use crate::src::qm::dav1d_qm_tbl;
-use crate::src::recon::debug_block_info;
-use crate::src::refmvs::rav1d_refmvs_find;
-use crate::src::refmvs::rav1d_refmvs_init_frame;
-use crate::src::refmvs::rav1d_refmvs_tile_sbrow_init;
-use crate::src::refmvs::RefMvsBlock;
-use crate::src::refmvs::RefMvsFrame;
-use crate::src::refmvs::RefMvsMvPair;
-use crate::src::refmvs::RefMvsRefPair;
-use crate::src::relaxed_atomic::RelaxedAtomic;
-use crate::src::tables::cfl_allowed_mask;
-use crate::src::tables::dav1d_al_part_ctx;
-use crate::src::tables::dav1d_block_sizes;
-use crate::src::tables::dav1d_comp_inter_pred_modes;
-use crate::src::tables::dav1d_filter_2d;
-use crate::src::tables::dav1d_filter_dir;
-use crate::src::tables::dav1d_intra_mode_context;
-use crate::src::tables::dav1d_max_txfm_size_for_bs;
-use crate::src::tables::dav1d_partition_type_count;
-use crate::src::tables::dav1d_sgr_params;
-use crate::src::tables::dav1d_txfm_dimensions;
-use crate::src::tables::dav1d_wedge_ctx_lut;
-use crate::src::tables::dav1d_ymode_size_context;
-use crate::src::tables::interintra_allowed_mask;
-use crate::src::tables::wedge_allowed_mask;
-use crate::src::thread_task::rav1d_task_create_tile_sbrow;
-use crate::src::thread_task::rav1d_task_frame_init;
-use crate::src::thread_task::FRAME_ERROR;
-use crate::src::thread_task::TILE_ERROR;
-use crate::src::warpmv::rav1d_find_affine_int;
-use crate::src::warpmv::rav1d_get_shear_params;
-use crate::src::warpmv::rav1d_set_affine_mv2d;
+use std::{
+    array, cmp,
+    ffi::{c_int, c_uint},
+    iter, mem,
+    sync::atomic::{AtomicI32, Ordering},
+};
+
 use libc::ptrdiff_t;
-use std::array;
-use std::cmp;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::iter;
-use std::mem;
-use std::sync::atomic::AtomicI32;
-use std::sync::atomic::Ordering;
 use strum::EnumCount;
+
+use crate::{
+    include::{
+        common::{
+            attributes::ctz,
+            bitdepth::BPC,
+            intops::{apply_sign64, clip, clip_u8, iclip},
+        },
+        dav1d::{
+            common::Rav1dDataProps,
+            headers::{
+                Rav1dFilterMode, Rav1dFrameHeader, Rav1dFrameHeaderTiling, Rav1dPixelLayout,
+                Rav1dRestorationType, Rav1dSequenceHeader, Rav1dTxfmMode, Rav1dWarpedMotionParams,
+                Rav1dWarpedMotionType, SgrIdx, RAV1D_PRIMARY_REF_NONE,
+            },
+            picture::Rav1dPicture,
+        },
+    },
+    src::{
+        align::{Align16, AlignedVec64},
+        c_arc::CArc,
+        cdf::{
+            rav1d_cdf_thread_alloc, rav1d_cdf_thread_copy, rav1d_cdf_thread_init_static,
+            rav1d_cdf_thread_update, CdfMvComponent, CdfThreadContext,
+        },
+        ctx::CaseSet,
+        dequant_tables::dav1d_dq_tbl,
+        disjoint_mut::{DisjointMut, DisjointMutSlice},
+        enum_map::{enum_map, enum_map_ty, DefaultValue},
+        env::{
+            av1_get_bwd_ref_1_ctx, av1_get_bwd_ref_ctx, av1_get_fwd_ref_1_ctx,
+            av1_get_fwd_ref_2_ctx, av1_get_fwd_ref_ctx, av1_get_ref_ctx, av1_get_uni_p1_ctx,
+            fix_mv_precision, gather_left_partition_prob, gather_top_partition_prob, get_comp_ctx,
+            get_comp_dir_ctx, get_cur_frame_segid, get_drl_context, get_filter_ctx, get_gmv_2d,
+            get_intra_ctx, get_jnt_comp_ctx, get_mask_comp_ctx, get_partition_ctx, get_poc_diff,
+            get_tx_ctx, BlockContext,
+        },
+        error::{
+            Rav1dError::{EINVAL, ENOPROTOOPT},
+            Rav1dResult,
+        },
+        extensions::OptionError as _,
+        internal::{
+            Bxy, Rav1dBitDepthDSPContext, Rav1dContext, Rav1dContextTaskType, Rav1dFrameContext,
+            Rav1dFrameContextFrameThread, Rav1dFrameContextLf, Rav1dFrameData, Rav1dState,
+            Rav1dTaskContext, Rav1dTileState, Rav1dTileStateContext, ScalableMotionParams,
+            ScratchPal, TileStateRef,
+        },
+        intra_edge::{EdgeFlags, EdgeIndex, IntraEdges},
+        levels::{
+            Av1Block, Av1BlockInter, Av1BlockInter1d, Av1BlockInter2d, Av1BlockInterNd,
+            Av1BlockIntra, Av1BlockIntraInter, BlockLevel, BlockPartition, BlockSize,
+            CompInterType, DrlProximity, Filter2d, InterIntraPredMode, InterIntraType, MVJoint,
+            MotionMode, Mv, SegmentId, TxfmSize, CFL_PRED, DC_PRED, FILTER_PRED, GLOBALMV,
+            GLOBALMV_GLOBALMV, NEARESTMV, NEARESTMV_NEARESTMV, NEARMV, NEWMV, NEWMV_NEWMV,
+            N_COMP_INTER_PRED_MODES, N_INTRA_PRED_MODES, N_UV_INTRA_PRED_MODES, VERT_LEFT_PRED,
+            VERT_PRED,
+        },
+        lf_mask::{
+            rav1d_calc_eih, rav1d_calc_lf_values, rav1d_create_lf_mask_inter,
+            rav1d_create_lf_mask_intra, Av1RestorationUnit,
+        },
+        log::Rav1dLog as _,
+        lr_apply::LrRestorePlanes,
+        msac::{
+            rav1d_msac_decode_bool, rav1d_msac_decode_bool_adapt, rav1d_msac_decode_bool_equi,
+            rav1d_msac_decode_bools, rav1d_msac_decode_subexp, rav1d_msac_decode_symbol_adapt16,
+            rav1d_msac_decode_symbol_adapt4, rav1d_msac_decode_symbol_adapt8,
+            rav1d_msac_decode_uniform, MsacContext,
+        },
+        pal::Rav1dPalDSPContext,
+        picture::{rav1d_picture_alloc_copy, rav1d_thread_picture_alloc, Rav1dThreadPicture},
+        qm::dav1d_qm_tbl,
+        recon::debug_block_info,
+        refmvs::{
+            rav1d_refmvs_find, rav1d_refmvs_init_frame, rav1d_refmvs_tile_sbrow_init, RefMvsBlock,
+            RefMvsFrame, RefMvsMvPair, RefMvsRefPair,
+        },
+        relaxed_atomic::RelaxedAtomic,
+        tables::{
+            cfl_allowed_mask, dav1d_al_part_ctx, dav1d_block_sizes, dav1d_comp_inter_pred_modes,
+            dav1d_filter_2d, dav1d_filter_dir, dav1d_intra_mode_context,
+            dav1d_max_txfm_size_for_bs, dav1d_partition_type_count, dav1d_sgr_params,
+            dav1d_txfm_dimensions, dav1d_wedge_ctx_lut, dav1d_ymode_size_context,
+            interintra_allowed_mask, wedge_allowed_mask,
+        },
+        thread_task::{
+            rav1d_task_create_tile_sbrow, rav1d_task_frame_init, FRAME_ERROR, TILE_ERROR,
+        },
+        warpmv::{rav1d_find_affine_int, rav1d_get_shear_params, rav1d_set_affine_mv2d},
+    },
+};
 
 fn init_quant_tables(
     seq_hdr: &Rav1dSequenceHeader,
@@ -204,6 +127,7 @@ fn init_quant_tables(
         let vdc = clip_u8(yac + frame_hdr.quant.vdc_delta as i16);
 
         let dq = &dq[i];
+
         dq[0][0].set(tbl[ydc as usize][0]);
         dq[0][1].set(tbl[yac as usize][1]);
         dq[1][0].set(tbl[udc as usize][0]);
@@ -249,6 +173,7 @@ fn read_mv_component_diff(
             }
         }
     }
+
     let hp = hp as u16;
 
     let diff = ((up << 3 | (fp as u16) << 1 | hp) + 1) as c_int;
@@ -379,6 +304,7 @@ fn read_tx_tree(
                     // TODO check unwrap is optimized out
                     TxfmSize::from_repr(val as _).unwrap()
                 };
+
                 case.set_disjoint(&dir.tx, tx);
             },
         );
@@ -443,14 +369,18 @@ fn find_matching_ref(
 
     if have_top {
         let mut i = r[0] + t.b.x as usize;
+
         let r2 = *f.rf.r.index(i);
+
         if matches(r2) {
             masks[0] |= 1;
             count = 1;
         }
+
         let mut aw4 = bs(r2)[0] as c_int;
         if aw4 >= bw4 {
             let off = t.b.x & aw4 - 1;
+
             if off != 0 {
                 have_topleft = false;
             }
@@ -462,7 +392,9 @@ fn find_matching_ref(
             let mut x = aw4;
             while x < w4 {
                 i += aw4 as usize;
+
                 let r2 = *f.rf.r.index(i);
+
                 if matches(r2) {
                     masks[0] |= mask;
                     count += 1;
@@ -480,7 +412,9 @@ fn find_matching_ref(
         let get_r2 = |i: usize| *f.rf.r.index(r[i] + t.b.x as usize - 1);
 
         let mut i = 1;
+
         let r2 = get_r2(i);
+
         if matches(r2) {
             masks[1] |= 1;
             count += 1;
@@ -488,6 +422,7 @@ fn find_matching_ref(
                 return;
             }
         }
+
         let mut lh4 = bs(r2)[1] as c_int;
         if lh4 >= bh4 {
             if t.b.y & lh4 - 1 != 0 {
@@ -498,7 +433,9 @@ fn find_matching_ref(
             let mut y = lh4;
             while y < h4 {
                 i += lh4 as usize;
+
                 let r2 = get_r2(i);
+
                 if matches(r2) {
                     masks[1] |= mask;
                     count += 1;
@@ -556,12 +493,14 @@ fn derive_warpmv(
     // use masks[] to find the projectable motion vectors in the edges
     if masks[0] as u32 == 1 && masks[1] >> 32 == 0 {
         let off = t.b.x & bs(rp(-1, t.b.x))[0] as i32 - 1;
+
         np = add_sample(np, -off, 0, 1, -1, rp(-1, t.b.x));
     } else {
         let mut off = 0;
         let mut xmask = masks[0] as u32;
         while np < 8 && xmask != 0 {
             let tz = ctz(xmask);
+
             off += tz;
             xmask >>= tz;
             np = add_sample(np, off, 0, 1, -1, rp(-1, t.b.x + off));
@@ -570,12 +509,14 @@ fn derive_warpmv(
     }
     if np < 8 && masks[1] as u32 == 1 {
         let off = t.b.y & bs(rp(0, t.b.x - 1))[1] as i32 - 1;
+
         np = add_sample(np, 0, -off, -1, 1, rp(-off, t.b.x - 1));
     } else {
         let mut off = 0;
         let mut ymask = masks[1] as u32;
         while np < 8 && ymask != 0 {
             let tz = ctz(ymask);
+
             off += tz;
             ymask >>= tz;
             np = add_sample(np, 0, off, -1, 1, rp(off, t.b.x - 1));
@@ -590,12 +531,14 @@ fn derive_warpmv(
         // top/right
         np = add_sample(np, bw4, 0, 1, -1, rp(-1, t.b.x + bw4));
     }
+
     assert!(np > 0 && np <= 8);
 
     // select according to motion vector difference against a threshold
     let mut mvd = [0; 8];
     let mut ret = 0;
     let thresh = 4 * iclip(cmp::max(bw4, bh4), 4, 28);
+
     for (mvd, pts) in std::iter::zip(&mut mvd[..np], &pts[..np]) {
         *mvd = (pts[1][0] - pts[0][0] - mv.x as i32).abs()
             + (pts[1][1] - pts[0][1] - mv.y as i32).abs();
@@ -617,7 +560,9 @@ fn derive_warpmv(
             while mvd[j] == -1 {
                 j -= 1;
             }
+
             assert!(i != j);
+
             if i > j {
                 break;
             }
@@ -671,8 +616,10 @@ fn order_palette(
 
         let mut mask = 0u8;
         let mut o_idx = 0;
+
         let mut add = |v: u8| {
             assert!(v < u8::BITS as u8);
+
             order[o_idx] = v;
             o_idx += 1;
             mask |= 1 << v;
@@ -688,9 +635,11 @@ fn order_palette(
             let l = pal_idx[offset - 1];
             let t = pal_idx[offset - stride];
             let tl = pal_idx[offset - (stride + 1)];
+
             let same_t_l = t == l;
             let same_t_tl = t == tl;
             let same_l_tl = l == tl;
+
             let same_all = same_t_l & same_t_tl & same_l_tl;
 
             if same_all {
@@ -717,7 +666,9 @@ fn order_palette(
                 o_idx += 1;
             }
         }
+
         assert!(o_idx == u8::BITS as usize);
+
         have_top = true;
         offset += stride - 1;
     }
@@ -740,16 +691,20 @@ fn read_pal_indices(
     let pli = pl as usize;
 
     let stride = bw4 * 4;
+
     pal_tmp[0] = rav1d_msac_decode_uniform(&mut ts_c.msac, pal_sz as c_uint) as u8;
+
     let color_map_cdf = &mut ts_c.cdf.m.color_map[pli][pal_sz as usize - 2];
     let ScratchPal {
         pal_order: order,
         pal_ctx: ctx,
     } = scratch_pal;
+
     for i in 1..4 * (w4 + h4) - 1 {
         // top/left-to-bottom/right diagonals ("wave-front")
         let first = cmp::min(i, w4 * 4 - 1);
         let last = (i + 1).checked_sub(h4 * 4).unwrap_or(0);
+
         order_palette(pal_tmp, stride, i, first, last, order, ctx);
         for (m, j) in (last..=first).rev().enumerate() {
             let color_idx = rav1d_msac_decode_symbol_adapt8(
@@ -757,6 +712,7 @@ fn read_pal_indices(
                 &mut color_map_cdf[ctx[m] as usize],
                 pal_sz as u8 - 1,
             ) as usize;
+
             pal_tmp[(i - j) * stride + j] = order[m][color_idx];
         }
     }
@@ -766,6 +722,7 @@ fn read_pal_indices(
             let offset = y * stride + (4 * w4);
             let len = 4 * (bw4 - w4);
             let filler = pal_tmp[offset - 1];
+
             pal_tmp[offset..][..len].fill(filler);
         }
     }
@@ -803,6 +760,7 @@ fn read_vartx_tree(
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
     let txfm_mode = frame_hdr.txfm_mode;
     let uvtx;
+
     if b.skip == 0 && (frame_hdr.segmentation.lossless[b.seg_id.get()] || max_ytx == TxfmSize::S4x4)
     {
         uvtx = TxfmSize::S4x4;
@@ -826,6 +784,7 @@ fn read_vartx_tree(
                 |case, (dir, dir_index)| {
                     // TODO check unwrap is optimized out
                     let tx = TxfmSize::from_repr(b_dim[2 + dir_index] as _).unwrap();
+
                     case.set_disjoint(&dir.tx, tx);
                 },
             );
@@ -833,11 +792,14 @@ fn read_vartx_tree(
         uvtx = dav1d_max_txfm_size_for_bs[bs as usize][f.cur.p.layout as usize];
     } else {
         assert!(bw4 <= 16 || bh4 <= 16 || max_ytx == TxfmSize::S64x64);
+
         let ytx = &dav1d_txfm_dimensions[max_ytx as usize];
         let h = ytx.h as usize;
         let w = ytx.w as usize;
+
         debug_assert_eq!(bh4 % h, 0);
         debug_assert_eq!(bw4 % w, 0);
+
         for y_off in 0..bh4 / h {
             for x_off in 0..bw4 / w {
                 read_tx_tree(t, f, ts_c, max_ytx, 0, &mut tx_split, x_off, y_off);
@@ -856,7 +818,9 @@ fn read_vartx_tree(
         }
         uvtx = dav1d_max_txfm_size_for_bs[bs as usize][f.cur.p.layout as usize];
     }
+
     assert!(tx_split[0] & !0x33 == 0);
+
     let tx_split0 = tx_split[0] as u8;
     let tx_split1 = tx_split[1];
 
@@ -879,8 +843,10 @@ fn get_prev_frame_segid(
     assert!(frame_hdr.primary_ref_frame != RAV1D_PRIMARY_REF_NONE);
 
     let mut prev_seg_id = SegmentId::max();
+
     for y in 0..h4 as usize {
         let offset = (b.y as usize + y) * stride as usize + b.x as usize;
+
         prev_seg_id = ref_seg_map
             .index((offset.., ..w4 as usize))
             .iter()
@@ -940,6 +906,7 @@ fn splat_intrabc_mv(
         bs,
         mf: 0,
     });
+
     c.dsp.refmvs.splat_mv.call(rf, &t.rt, &tmpl, t.b, bw4, bh4);
 }
 
@@ -954,6 +921,7 @@ fn splat_tworef_mv(
     bh4: usize,
 ) {
     assert!(bw4 >= 2 && bh4 >= 2);
+
     let mode = inter.inter_mode;
     let tmpl = Align16(RefMvsBlock {
         mv: RefMvsMvPair {
@@ -965,6 +933,7 @@ fn splat_tworef_mv(
         bs,
         mf: (mode == GLOBALMV_GLOBALMV) as u8 | (1 << mode & 0xbc != 0) as u8 * 2,
     });
+
     c.dsp.refmvs.splat_mv.call(rf, &t.rt, &tmpl, t.b, bw4, bh4);
 }
 
@@ -985,6 +954,7 @@ fn splat_intraref(
         bs,
         mf: 0,
     });
+
     c.dsp.refmvs.splat_mv.call(rf, &t.rt, &tmpl, t.b, bw4, bh4);
 }
 
@@ -999,15 +969,21 @@ fn mc_lowest_px(
     let mvy = mvy as c_int;
 
     let v_mul = 4 >> ss_ver;
+
     if smp.scale == 0 {
         let my = mvy >> 3 + ss_ver;
         let dy = mvy & 15 >> (ss_ver == 0) as c_int;
+
         *dst = cmp::max(*dst, (by4 + bh4) * v_mul + my + 4 * (dy != 0) as c_int);
     } else {
         let mut y = (by4 * v_mul << 4) + mvy * (1 << (ss_ver == 0) as c_int);
+
         let tmp = y as i64 * smp.scale as i64 + ((smp.scale - 0x4000) * 8) as i64;
+
         y = apply_sign64((tmp.abs() + 128 >> 8) as c_int, tmp) + 32;
+
         let bottom = (y + (bh4 * v_mul - 1) * smp.step >> 10) + 1 + 4;
+
         *dst = cmp::max(*dst, bottom);
     };
 }
@@ -1023,16 +999,20 @@ fn affine_lowest_px(
 ) {
     let h_mul = 4 >> ss_hor;
     let v_mul = 4 >> ss_ver;
+
     assert!(b_dim[0] as c_int * h_mul & 7 == 0 && b_dim[1] as c_int * v_mul & 7 == 0);
+
     let mat = &wmp.matrix;
     let y = b_dim[1] as c_int * v_mul - 8;
     let src_y = t.b.y * 4 + ((y + 4) << ss_ver);
+
     let mat5_y = mat[5] as i64 * src_y as i64 + mat[1] as i64;
     let mut x = 0;
     while x < b_dim[0] as c_int * h_mul {
         let src_x = t.b.x * 4 + ((x + 4) << ss_hor);
         let mvy = mat[4] as i64 * src_x as i64 + mat5_y >> ss_ver;
         let dy = (mvy >> 16) as c_int - 4;
+
         *dst = cmp::max(*dst, dy + 4 + 8);
         x += cmp::max(8, b_dim[0] as c_int * h_mul - 8);
     }
@@ -1057,6 +1037,7 @@ fn affine_lowest_px_chroma(
     wmp: &Rav1dWarpedMotionParams,
 ) {
     assert!(layout != Rav1dPixelLayout::I400);
+
     if layout == Rav1dPixelLayout::I444 {
         affine_lowest_px_luma(t, dst, b_dim, wmp);
     } else {
@@ -1086,11 +1067,13 @@ fn obmc_lowest_px(
     h4: c_int,
 ) {
     assert!(t.b.x & 1 == 0 && t.b.y & 1 == 0);
+
     let ri = &t.rt.r[(t.b.y as usize & 31) + 5 - 1..];
     let ss_ver = (is_chroma && layout == Rav1dPixelLayout::I420) as c_int;
     let ss_hor = (is_chroma && layout != Rav1dPixelLayout::I444) as c_int;
     let h_mul = 4 >> ss_hor;
     let v_mul = 4 >> ss_ver;
+
     if t.b.y > ts.tiling.row_start
         && (!is_chroma || b_dim[0] as c_int * h_mul + b_dim[1] as c_int * v_mul >= 16)
     {
@@ -1099,8 +1082,10 @@ fn obmc_lowest_px(
         while x < w4 && i < cmp::min(b_dim[2] as c_int, 4) {
             let a_r = *r.index(ri[0] + t.b.x as usize + x as usize + 1);
             let a_b_dim = a_r.bs.dimensions();
+
             if a_r.r#ref.r#ref[0] as c_int > 0 {
                 let oh4 = cmp::min(b_dim[1] as c_int, 16) >> 1;
+
                 mc_lowest_px(
                     &mut dst[a_r.r#ref.r#ref[0] as usize - 1][is_chroma as usize],
                     t.b.y,
@@ -1120,8 +1105,10 @@ fn obmc_lowest_px(
         while y < h4 && i < cmp::min(b_dim[3] as c_int, 4) {
             let l_r = *r.index(ri[y as usize + 1 + 1] + t.b.x as usize - 1);
             let l_b_dim = l_r.bs.dimensions();
+
             if l_r.r#ref.r#ref[0] as c_int > 0 {
                 let oh4 = iclip(l_b_dim[1] as c_int, 2, b_dim[1] as c_int);
+
                 mc_lowest_px(
                     &mut dst[l_r.r#ref.r#ref[0] as usize - 1][is_chroma as usize],
                     t.b.y + y,
@@ -1148,6 +1135,7 @@ fn decode_b(
     intra_edge_flags: EdgeFlags,
 ) -> Result<(), ()> {
     let seq_hdr = &***f.seq_hdr.as_ref().unwrap();
+
     use std::fmt;
 
     /// Helper struct for printing a number as a signed hexidecimal value.
@@ -1161,6 +1149,7 @@ fn decode_b(
     }
 
     let mut b_mem = Av1Block::default();
+
     let b = if t.frame_thread.pass != 0 {
         &mut *f
             .frame_thread
@@ -1178,6 +1167,7 @@ fn decode_b(
     let by4 = t.b.y & 31;
     let ss_ver = (f.cur.p.layout == Rav1dPixelLayout::I420) as c_int;
     let ss_hor = (f.cur.p.layout != Rav1dPixelLayout::I444) as c_int;
+
     let cbx4 = bx4 >> ss_hor;
     let cby4 = by4 >> ss_ver;
     let bw4 = b_dim[0] as c_int;
@@ -1188,6 +1178,7 @@ fn decode_b(
     let cbh4 = bh4 + ss_ver >> ss_ver;
     let have_left = t.b.x > ts.tiling.col_start;
     let have_top = t.b.y > ts.tiling.row_start;
+
     let has_chroma = f.cur.p.layout != Rav1dPixelLayout::I400
         && (bw4 > ss_hor || t.b.x & 1 != 0)
         && (bh4 > ss_ver || t.b.y & 1 != 0);
@@ -1204,6 +1195,7 @@ fn decode_b(
                 } else {
                     y_mode
                 };
+
                 CaseSet::<32, false>::many(
                     [&t.l, ta],
                     [bh4 as usize, bw4 as usize],
@@ -1216,13 +1208,16 @@ fn decode_b(
                 if frame_type.is_inter_or_switch() {
                     let ri = t.rt.r[(t.b.y as usize & 31) + 5 + bh4 as usize - 1] + t.b.x as usize;
                     let r = &mut *f.rf.r.index_mut(ri..ri + bw4 as usize);
+
                     for block in r {
                         block.r#ref.r#ref[0] = 0;
                         block.bs = bs;
                     }
+
                     let rr = &t.rt.r[(t.b.y as usize & 31) + 5..][..bh4 as usize - 1];
                     for r in rr {
                         let block = &mut f.rf.r.index_mut(r + t.b.x as usize + bw4 as usize - 1);
+
                         block.r#ref.r#ref[0] = 0;
                         block.bs = bs;
                     }
@@ -1279,6 +1274,7 @@ fn decode_b(
                 (bd_fn.recon_b_inter)(f, t, None, bs, b, inter)?;
 
                 let filter = &dav1d_filter_dir[inter.filter2d as usize];
+
                 CaseSet::<32, false>::many(
                     [&t.l, ta],
                     [bh4 as usize, bw4 as usize],
@@ -1293,14 +1289,17 @@ fn decode_b(
                 if frame_type.is_inter_or_switch() {
                     let ri = t.rt.r[(t.b.y as usize & 31) + 5 + bh4 as usize - 1] + t.b.x as usize;
                     let r = &mut *f.rf.r.index_mut(ri..ri + bw4 as usize);
+
                     for block in r {
                         block.r#ref.r#ref[0] = inter.r#ref[0] + 1;
                         block.mv.mv[0] = inter.nd.one_d.mv[0];
                         block.bs = bs;
                     }
+
                     let rr = &t.rt.r[(t.b.y as usize & 31) + 5..][..bh4 as usize - 1];
                     for r in rr {
                         let block = &mut f.rf.r.index_mut(r + t.b.x as usize + bw4 as usize - 1);
+
                         block.r#ref.r#ref[0] = inter.r#ref[0] + 1;
                         block.mv.mv[0] = inter.nd.one_d.mv[0];
                         block.bs = bs;
@@ -1337,6 +1336,7 @@ fn decode_b(
     // segment_id (if seg_feature for skip/ref/gmv is enabled)
     let mut seg_pred = false;
     let frame_hdr: &Rav1dFrameHeader = &f.frame_hdr.as_ref().unwrap();
+
     if frame_hdr.segmentation.enabled != 0 {
         if frame_hdr.segmentation.update_map == 0 {
             b.seg_id = f
@@ -1350,6 +1350,7 @@ fn decode_b(
         } else if frame_hdr.segmentation.seg_data.preskip != 0 {
             if frame_hdr.segmentation.temporal != 0 && {
                 let index = *ta.seg_pred.index(bx4 as usize) + *t.l.seg_pred.index(by4 as usize);
+
                 seg_pred = rav1d_msac_decode_bool_adapt(
                     &mut ts_c.msac,
                     &mut ts_c.cdf.mi.seg_pred.0[index as usize],
@@ -1386,8 +1387,10 @@ fn decode_b(
                 );
                 let last_active_seg_id_plus1 =
                     (frame_hdr.segmentation.seg_data.last_active_segid + 1) as u8;
+
                 let mut seg_id =
                     neg_deinterleave(diff as u8, pred_seg_id, last_active_seg_id_plus1);
+
                 if seg_id >= last_active_seg_id_plus1 {
                     seg_id = 0; // error?
                 }
@@ -1412,6 +1415,7 @@ fn decode_b(
         && cmp::min(bw4, bh4) > 1
     {
         let smctx = *ta.skip_mode.index(bx4 as usize) + *t.l.skip_mode.index(by4 as usize);
+
         b.skip_mode = rav1d_msac_decode_bool_adapt(
             &mut ts_c.msac,
             &mut ts_c.cdf.mi.skip_mode.0[smctx as usize],
@@ -1428,6 +1432,7 @@ fn decode_b(
         b.skip = 1;
     } else {
         let sctx = *ta.skip.index(bx4 as usize) + *t.l.skip.index(by4 as usize);
+
         b.skip =
             rav1d_msac_decode_bool_adapt(&mut ts_c.msac, &mut ts_c.cdf.m.skip[sctx as usize]) as u8;
         if debug_block_info!(f, t.b) {
@@ -1442,6 +1447,7 @@ fn decode_b(
     {
         if b.skip == 0 && frame_hdr.segmentation.temporal != 0 && {
             let index = *ta.seg_pred.index(bx4 as usize) + *t.l.seg_pred.index(by4 as usize);
+
             seg_pred = rav1d_msac_decode_bool_adapt(
                 &mut ts_c.msac,
                 &mut ts_c.cdf.mi.seg_pred.0[index as usize],
@@ -1464,6 +1470,7 @@ fn decode_b(
                 &f.cur_segmap.as_ref().unwrap().inner,
                 f.b4_stride as usize,
             );
+
             b.seg_id = if b.skip != 0 {
                 pred_seg_id
             } else {
@@ -1474,8 +1481,10 @@ fn decode_b(
                 );
                 let last_active_seg_id_plus1 =
                     (frame_hdr.segmentation.seg_data.last_active_segid + 1) as u8;
+
                 let mut seg_id =
                     neg_deinterleave(diff as u8, pred_seg_id, last_active_seg_id_plus1);
+
                 if seg_id >= last_active_seg_id_plus1 {
                     seg_id = 0; // error?
                 }
@@ -1501,6 +1510,7 @@ fn decode_b(
         let cur_idx = t.cur_sb_cdef_idx + idx;
         if cdef_idx[cur_idx].get() == -1 {
             let v = rav1d_msac_decode_bools(&mut ts_c.msac, frame_hdr.cdef.n_bits) as i8;
+
             cdef_idx[cur_idx].set(v);
             if bw4 > 16 {
                 cdef_idx[cur_idx + 1].set(v)
@@ -1524,6 +1534,7 @@ fn decode_b(
 
     // delta-q/lf
     let not_sb128 = (seq_hdr.sb128 == 0) as c_int;
+
     if t.b.x & (31 >> not_sb128) == 0 && t.b.y & (31 >> not_sb128) == 0 {
         let prev_qidx = ts.last_qidx.get();
         let have_delta_q = frame_hdr.delta.q.present != 0
@@ -1541,8 +1552,10 @@ fn decode_b(
             let mut delta_q =
                 rav1d_msac_decode_symbol_adapt4(&mut ts_c.msac, &mut ts_c.cdf.m.delta_q.0, 3)
                     as c_int;
+
             if delta_q == 3 {
                 let n_bits = 1 + rav1d_msac_decode_bools(&mut ts_c.msac, 3) as u8;
+
                 delta_q =
                     (rav1d_msac_decode_bools(&mut ts_c.msac, n_bits) + 1 + (1 << n_bits)) as c_int;
             }
@@ -1552,7 +1565,9 @@ fn decode_b(
                 }
                 delta_q *= 1 << frame_hdr.delta.q.res_log2;
             }
+
             let last_qidx = clip(ts.last_qidx.get() as c_int + delta_q, 1, 255);
+
             ts.last_qidx.set(last_qidx);
             if have_delta_q && debug_block_info!(f, t.b) {
                 println!(
@@ -1573,6 +1588,7 @@ fn decode_b(
                 };
 
                 let mut last_delta_lf = ts.last_delta_lf.get();
+
                 for i in 0..n_lfs as usize {
                     let delta_lf_index = i + frame_hdr.delta.lf.multi as usize;
                     let mut delta_lf = rav1d_msac_decode_symbol_adapt4(
@@ -1580,8 +1596,10 @@ fn decode_b(
                         &mut ts_c.cdf.m.delta_lf[delta_lf_index],
                         3,
                     ) as c_int;
+
                     if delta_lf == 3 {
                         let n_bits = 1 + rav1d_msac_decode_bools(&mut ts_c.msac, 3) as u8;
+
                         delta_lf = (rav1d_msac_decode_bools(&mut ts_c.msac, n_bits)
                             + 1
                             + (1 << n_bits)) as c_int;
@@ -1600,7 +1618,9 @@ fn decode_b(
                 ts.last_delta_lf.set(last_delta_lf);
             }
         }
+
         let last_qidx = ts.last_qidx.get();
+
         if last_qidx == frame_hdr.quant.yac {
             // assign frame-wide q values to this sb
             ts.dq.set(TileStateRef::Frame);
@@ -1609,6 +1629,7 @@ fn decode_b(
             init_quant_tables(seq_hdr, frame_hdr, last_qidx, &ts.dqmem);
             ts.dq.set(TileStateRef::Local);
         }
+
         let last_delta_lf = ts.last_delta_lf.get();
         if last_delta_lf == [0, 0, 0, 0] {
             // assign frame-wide lf values to this sb
@@ -1633,6 +1654,7 @@ fn decode_b(
             let ictx = get_intra_ctx(&ta, &t.l, by4, bx4, have_top, have_left);
             let intra =
                 !rav1d_msac_decode_bool_adapt(&mut ts_c.msac, &mut ts_c.cdf.mi.intra[ictx.into()]);
+
             if debug_block_info!(f, t.b) {
                 println!("Post-intra[{}]: r={}", intra, ts_c.msac.rng);
             }
@@ -1640,6 +1662,7 @@ fn decode_b(
         }
     } else if frame_hdr.allow_intrabc {
         let intra = !rav1d_msac_decode_bool_adapt(&mut ts_c.msac, &mut ts_c.cdf.m.intrabc.0);
+
         if debug_block_info!(f, t.b) {
             println!("Post-intrabcflag[{}]: r={}", intra, ts_c.msac.rng);
         }
@@ -1662,6 +1685,7 @@ fn decode_b(
             ymode_cdf,
             N_INTRA_PRED_MODES as u8 - 1,
         );
+
         if debug_block_info!(f, t.b) {
             println!("Post-ymode[{}]: r={}", y_mode, ts_c.msac.rng);
         }
@@ -1679,6 +1703,7 @@ fn decode_b(
         let uv_mode;
         let uv_angle;
         let cfl_alpha;
+
         if has_chroma {
             let cfl_allowed = if frame_hdr.segmentation.lossless[b.seg_id.get()] {
                 cbw4 == 1 && cbh4 == 1
@@ -1686,6 +1711,7 @@ fn decode_b(
                 (cfl_allowed_mask & (1 << bs as u8)) != 0
             };
             let uvmode_cdf = &mut ts_c.cdf.m.uv_mode[cfl_allowed as usize][y_mode as usize];
+
             uv_mode = rav1d_msac_decode_symbol_adapt16(
                 &mut ts_c.msac,
                 uvmode_cdf,
@@ -1700,13 +1726,18 @@ fn decode_b(
                     rav1d_msac_decode_symbol_adapt8(&mut ts_c.msac, &mut ts_c.cdf.m.cfl_sign.0, 7)
                         + 1;
                 let sign_u = (sign as u16 * 0x56 >> 8) as u8;
+
                 let sign_v = sign - sign_u * 3;
+
                 assert!(sign_u == sign / 3);
+
                 let sign_uv = [sign_u, sign_v];
+
                 cfl_alpha = array::from_fn(|i| {
                     if sign_uv[i] == 0 {
                         return 0;
                     }
+
                     let ctx = (sign_uv[i] == 2) as usize * 3 + sign_uv[1 - i] as usize;
                     let cfl_alpha = rav1d_msac_decode_symbol_adapt16(
                         &mut ts_c.msac,
@@ -1731,6 +1762,7 @@ fn decode_b(
             {
                 let acdf = &mut ts_c.cdf.m.angle_delta[uv_mode as usize - VERT_PRED as usize];
                 let angle = rav1d_msac_decode_symbol_adapt8(&mut ts_c.msac, acdf, 6);
+
                 uv_angle = angle as i8 - 3;
                 cfl_alpha = Default::default();
             } else {
@@ -1744,8 +1776,10 @@ fn decode_b(
         }
 
         let mut pal_sz = [0; 2];
+
         if frame_hdr.allow_screen_content_tools && cmp::max(bw4, bh4) <= 16 && bw4 + bh4 >= 4 {
             let sz_ctx = b_dim[2] + b_dim[3] - 2;
+
             if y_mode == DC_PRED {
                 let pal_ctx = (*ta.pal_sz.index(bx4 as usize) > 0) as usize
                     + (*t.l.pal_sz.index(by4 as usize) > 0) as usize;
@@ -1753,6 +1787,7 @@ fn decode_b(
                     &mut ts_c.msac,
                     &mut ts_c.cdf.m.pal_y[sz_ctx as usize][pal_ctx],
                 );
+
                 if debug_block_info!(f, t.b) {
                     println!("Post-y_pal[{}]: r={}", use_y_pal, ts_c.msac.rng);
                 }
@@ -1775,6 +1810,7 @@ fn decode_b(
                     &mut ts_c.msac,
                     &mut ts_c.cdf.m.pal_uv[pal_ctx as usize],
                 );
+
                 if debug_block_info!(f, t.b) {
                     println!("Post-uv_pal[{}]: r={}", use_uv_pal, ts_c.msac.rng);
                 }
@@ -1784,11 +1820,13 @@ fn decode_b(
                 }
             }
         }
+
         let pal_sz = pal_sz;
 
         let mut y_mode = y_mode;
         let mut y_angle = y_angle;
         let seq_hdr = f.seq_hdr();
+
         if y_mode == DC_PRED
             && pal_sz[0] == 0
             && cmp::max(b_dim[2], b_dim[3]) <= 3
@@ -1798,6 +1836,7 @@ fn decode_b(
                 &mut ts_c.msac,
                 &mut ts_c.cdf.m.use_filter_intra[bs as usize],
             );
+
             if is_filter {
                 y_mode = FILTER_PRED as u8;
                 y_angle = rav1d_msac_decode_symbol_adapt8(
@@ -1813,6 +1852,7 @@ fn decode_b(
                 );
             }
         }
+
         let y_mode = y_mode;
         let y_angle = y_angle;
 
@@ -1822,6 +1862,7 @@ fn decode_b(
                 let p = t.frame_thread.pass & 1;
                 let frame_thread = &ts.frame_thread[p as usize];
                 let len = (bw4 * bh4 * 8) as u32;
+
                 let pal_idx = frame_thread.pal_idx.get_update(|i| i + len);
                 &mut *f
                     .frame_thread
@@ -1830,6 +1871,7 @@ fn decode_b(
             } else {
                 &mut scratch.pal_idx_y
             };
+
             read_pal_indices(
                 ts_c,
                 &c.dsp.pal,
@@ -1854,6 +1896,7 @@ fn decode_b(
                 let p = t.frame_thread.pass & 1;
                 let frame_thread = &ts.frame_thread[p as usize];
                 let len = (cbw4 * cbh4 * 8) as u32;
+
                 let pal_idx = frame_thread.pal_idx.get_update(|i| i + len);
                 Some(
                     f.frame_thread
@@ -1863,7 +1906,9 @@ fn decode_b(
             } else {
                 None
             };
+
             let pal_idx = pal_idx.as_deref_mut();
+
             read_pal_indices(
                 ts_c,
                 &c.dsp.pal,
@@ -1889,8 +1934,11 @@ fn decode_b(
             b.uvtx
         } else {
             let mut tx = dav1d_max_txfm_size_for_bs[bs as usize][0];
+
             b.uvtx = dav1d_max_txfm_size_for_bs[bs as usize][f.cur.p.layout as usize];
+
             let mut t_dim = &dav1d_txfm_dimensions[tx as usize];
+
             if frame_hdr.txfm_mode == Rav1dTxfmMode::Switchable && t_dim.max > TxfmSize::S4x4 as _ {
                 let tctx = get_tx_ctx(ta, &t.l, t_dim, by4, bx4);
                 let tx_cdf = &mut ts_c.cdf.m.txsz[(t_dim.max - 1) as usize][tctx as usize];
@@ -1919,6 +1967,7 @@ fn decode_b(
             uv_angle,
             cfl_alpha,
         };
+
         b.ii = Av1BlockIntraInter::Intra(intra.clone()); // cheap 9-byte clone
 
         // reconstruction
@@ -1935,6 +1984,7 @@ fn decode_b(
             };
             let mut a_uv_guard;
             let mut l_uv_guard;
+
             rav1d_create_lf_mask_intra(
                 &f.lf.mask[t.lf_mask.unwrap()],
                 &f.lf.level,
@@ -1966,6 +2016,7 @@ fn decode_b(
             y_mode
         };
         let is_inter_or_switch = f.frame_hdr().frame_type.is_inter_or_switch();
+
         CaseSet::<32, false>::many(
             [(&t.l, t_dim.lh, 1), (ta, t_dim.lw, 0)],
             [bh4 as usize, bw4 as usize],
@@ -2017,6 +2068,7 @@ fn decode_b(
                 );
             }
         }
+
         let frame_hdr = f.frame_hdr();
         if frame_hdr.frame_type.is_inter_or_switch() || frame_hdr.allow_intrabc {
             splat_intraref(c, t, &f.rf, bs, bw4 as usize, bh4 as usize);
@@ -2026,6 +2078,7 @@ fn decode_b(
         let mut mvstack = [Default::default(); 8];
         let mut n_mvs = 0;
         let mut ctx = 0;
+
         rav1d_refmvs_find(
             &t.rt,
             &f.rf,
@@ -2061,6 +2114,7 @@ fn decode_b(
         // clip intrabc motion vector to decoded parts of current tile
         let mut border_left = ts.tiling.col_start * 4;
         let mut border_top = ts.tiling.row_start * 4;
+
         if has_chroma {
             if bw4 < 2 && ss_hor != 0 {
                 border_left += 4;
@@ -2069,6 +2123,7 @@ fn decode_b(
                 border_top += 4;
             }
         }
+
         let mut src_left = t.b.x * 4 + (r#ref.x as c_int >> 3);
         let mut src_top = t.b.y * 4 + (r#ref.y as c_int >> 3);
         let mut src_right = src_left + bw4 * 4;
@@ -2147,6 +2202,7 @@ fn decode_b(
         };
 
         b.uvtx = uvtx;
+
         let inter = Av1BlockInter {
             nd: Av1BlockInter1d {
                 mv: [r#ref, Default::default()],
@@ -2164,6 +2220,7 @@ fn decode_b(
             tx_split0,
             tx_split1,
         };
+
         b.ii = Av1BlockIntraInter::Inter(inter.clone()); // Cheap 24-byte clone
 
         // reconstruction
@@ -2218,6 +2275,7 @@ fn decode_b(
             let ctx = get_comp_ctx(ta, &t.l, by4, bx4, have_top, have_left);
             let is_comp =
                 rav1d_msac_decode_bool_adapt(&mut ts_c.msac, &mut ts_c.cdf.mi.comp[ctx as usize]);
+
             if debug_block_info!(f, t.b) {
                 println!("Post-compflag[{}]: r={}", is_comp, ts_c.msac.rng);
             }
@@ -2235,6 +2293,7 @@ fn decode_b(
             r#ref: [i8; 2],
             interintra_type: Option<InterIntraType>,
         }
+
         let Inter {
             nd,
             comp_type,
@@ -2251,11 +2310,13 @@ fn decode_b(
             let comp_type = CompInterType::Avg;
             let inter_mode = NEARESTMV_NEARESTMV;
             let drl_idx = DrlProximity::Nearest;
+
             has_subpel_filter = false;
 
             let mut mvstack = [Default::default(); 8];
             let mut n_mvs = 0;
             let mut ctx = 0;
+
             rav1d_refmvs_find(
                 &t.rt,
                 &f.rf,
@@ -2271,9 +2332,12 @@ fn decode_b(
             );
 
             let mut mv1d = mvstack[0].mv.mv;
+
             fix_mv_precision(frame_hdr, &mut mv1d[0]);
             fix_mv_precision(frame_hdr, &mut mv1d[1]);
+
             let mv1d = mv1d;
+
             if debug_block_info!(f, t.b) {
                 println!(
                     "Post-skipmodeblock[mv=1:y={},x={},2:y={},x={},refs={}+{}",
@@ -2356,6 +2420,7 @@ fn decode_b(
                     if r#ref[1] == 2 {
                         let uctx_p2 =
                             av1_get_fwd_ref_2_ctx(ta, &t.l, by4, bx4, have_top, have_left);
+
                         r#ref[1] += rav1d_msac_decode_bool_adapt(
                             &mut ts_c.msac,
                             &mut ts_c.cdf.mi.comp_uni_ref[2][uctx_p2 as usize],
@@ -2365,6 +2430,7 @@ fn decode_b(
                     r#ref
                 }
             };
+
             if debug_block_info!(f, t.b) {
                 println!("Post-refs[{}/{}]: r={}", r#ref[0], r#ref[1], ts_c.msac.rng,);
             }
@@ -2372,6 +2438,7 @@ fn decode_b(
             let mut mvstack = [Default::default(); 8];
             let mut n_mvs = 0;
             let mut ctx = 0;
+
             rav1d_refmvs_find(
                 &t.rt,
                 &f.rf,
@@ -2391,6 +2458,7 @@ fn decode_b(
                 &mut ts_c.cdf.mi.comp_inter_mode[ctx as usize],
                 N_COMP_INTER_PRED_MODES as u8 - 1,
             );
+
             if debug_block_info!(f, t.b) {
                 println!(
                     "Post-compintermode[{},ctx={},n_mvs={}]: r={}",
@@ -2400,10 +2468,12 @@ fn decode_b(
 
             let im = &dav1d_comp_inter_pred_modes[inter_mode as usize];
             let mut drl_idx = DrlProximity::Nearest;
+
             if inter_mode == NEWMV_NEWMV {
                 if n_mvs > 1 {
                     // `Nearer` or `Near`
                     let drl_ctx_v1 = get_drl_context(&mvstack, 0);
+
                     if rav1d_msac_decode_bool_adapt(
                         &mut ts_c.msac,
                         &mut ts_c.cdf.mi.drl_bit[drl_ctx_v1 as usize],
@@ -2432,6 +2502,7 @@ fn decode_b(
                 if n_mvs > 2 {
                     // `Near` or `Nearish`
                     let drl_ctx_v2 = get_drl_context(&mvstack, 1);
+
                     if rav1d_msac_decode_bool_adapt(
                         &mut ts_c.msac,
                         &mut ts_c.cdf.mi.drl_bit[drl_ctx_v2 as usize],
@@ -2456,12 +2527,15 @@ fn decode_b(
                     }
                 }
             }
+
             let drl_idx = drl_idx;
 
             has_subpel_filter = cmp::min(bw4, bh4) == 1 || inter_mode != GLOBALMV_GLOBALMV;
+
             let mv1d = array::from_fn(|i| match im[i] {
                 NEARMV | NEARESTMV => {
                     let mut mv1d = mvstack[drl_idx as usize].mv.mv[i];
+
                     fix_mv_precision(frame_hdr, &mut mv1d);
                     mv1d
                 }
@@ -2479,11 +2553,13 @@ fn decode_b(
                 }
                 NEWMV => {
                     let mut mv1d = mvstack[drl_idx as usize].mv.mv[i];
+
                     read_mv_residual(ts_c, &mut mv1d, mv_prec());
                     mv1d
                 }
                 _ => unreachable!(),
             });
+
             if debug_block_info!(f, t.b) {
                 println!(
                     "Post-residual_mv[1:y={},x={},2:y={},x={}]: r={}",
@@ -2493,8 +2569,10 @@ fn decode_b(
 
             // jnt_comp vs. seg vs. wedge
             let is_segwedge;
+
             if seq_hdr.masked_compound != 0 {
                 let mask_ctx = get_mask_comp_ctx(ta, &t.l, by4, bx4);
+
                 is_segwedge = rav1d_msac_decode_bool_adapt(
                     &mut ts_c.msac,
                     &mut ts_c.cdf.mi.mask_comp[mask_ctx as usize],
@@ -2512,6 +2590,7 @@ fn decode_b(
             let comp_type;
             let mask_sign;
             let mut wedge_idx = Default::default();
+
             if !is_segwedge {
                 if seq_hdr.jnt_comp != 0 {
                     let [ref0poc, ref1poc] = r#ref.map(|r#ref| {
@@ -2522,6 +2601,7 @@ fn decode_b(
                             .unwrap()
                             .frame_offset as c_uint
                     });
+
                     let jnt_ctx = get_jnt_comp_ctx(
                         seq_hdr.order_hint_n_bits,
                         f.cur.frame_hdr.as_ref().unwrap().frame_offset as c_uint,
@@ -2532,6 +2612,7 @@ fn decode_b(
                         by4,
                         bx4,
                     );
+
                     comp_type = if rav1d_msac_decode_bool_adapt(
                         &mut ts_c.msac,
                         &mut ts_c.cdf.mi.jnt_comp[jnt_ctx as usize],
@@ -2543,6 +2624,7 @@ fn decode_b(
                     if debug_block_info!(f, t.b) {
                         let a = ta;
                         let l = &t.l;
+
                         println!(
                             "Post-jnt_comp[{},ctx={}[ac:{:?},ar:{},lc:{:?},lr:{}]]: r={}",
                             comp_type == CompInterType::Avg,
@@ -2569,6 +2651,7 @@ fn decode_b(
                     } else {
                         CompInterType::Wedge
                     };
+
                     if comp_type == CompInterType::Wedge {
                         wedge_idx = rav1d_msac_decode_symbol_adapt16(
                             &mut ts_c.msac,
@@ -2592,6 +2675,7 @@ fn decode_b(
                     );
                 }
             }
+
             let wedge_idx = wedge_idx;
 
             Inter {
@@ -2653,6 +2737,7 @@ fn decode_b(
                         ) as i8
                     }
                 };
+
                 if debug_block_info!(f, t.b) {
                     println!("Post-ref[{}]: r={}", ref0, ts_c.msac.rng);
                 }
@@ -2663,6 +2748,7 @@ fn decode_b(
             let mut mvstack = [Default::default(); 8];
             let mut n_mvs = 0;
             let mut ctx = 0;
+
             rav1d_refmvs_find(
                 &t.rt,
                 &f.rf,
@@ -2683,6 +2769,7 @@ fn decode_b(
             let inter_mode;
             let mut mv1d0;
             let mut drl_idx;
+
             if seg
                 .map(|seg| seg.skip != 0 || seg.globalmv != 0)
                 .unwrap_or(false)
@@ -2788,6 +2875,7 @@ fn decode_b(
                     mv1d0 = mvstack[drl_idx as usize].mv.mv[0];
                 } else {
                     assert_eq!(drl_idx, DrlProximity::Nearest);
+
                     mv1d0 = mvstack[0].mv.mv[0];
                     fix_mv_precision(frame_hdr, &mut mv1d0);
                 }
@@ -2805,6 +2893,7 @@ fn decode_b(
                     );
                 }
             }
+
             let drl_idx = drl_idx;
             let mv1d0 = mv1d0;
 
@@ -2813,6 +2902,7 @@ fn decode_b(
             let interintra_type;
             let mut wedge_idx = Default::default();
             let ii_sz_grp = dav1d_ymode_size_context[bs as usize] as c_int;
+
             if seq_hdr.inter_intra != 0
                 && interintra_allowed_mask & (1 << bs as u8) != 0
                 && rav1d_msac_decode_bool_adapt(
@@ -2826,6 +2916,7 @@ fn decode_b(
                     InterIntraPredMode::COUNT as u8 - 1,
                 ) as usize)
                 .expect("valid variant");
+
                 let wedge_ctx = dav1d_wedge_ctx_lut[bs as usize] as c_int;
                 let ii_type = if rav1d_msac_decode_bool_adapt(
                     &mut ts_c.msac,
@@ -2835,6 +2926,7 @@ fn decode_b(
                 } else {
                     InterIntraType::Blend
                 };
+
                 interintra_type = Some(ii_type);
                 if ii_type == InterIntraType::Wedge {
                     wedge_idx = rav1d_msac_decode_symbol_adapt16(
@@ -2847,7 +2939,9 @@ fn decode_b(
                 interintra_mode = Default::default();
                 interintra_type = None;
             }
+
             let wedge_idx = wedge_idx;
+
             if debug_block_info!(f, t.b)
                 && seq_hdr.inter_intra != 0
                 && interintra_allowed_mask & (1 << bs as u8) != 0
@@ -2861,6 +2955,7 @@ fn decode_b(
             // motion variation
             let motion_mode;
             let mut matrix = None;
+
             if frame_hdr.switchable_motion_mode != 0
                 && interintra_type == None
                 && cmp::min(bw4, bh4) >= 2
@@ -2875,6 +2970,7 @@ fn decode_b(
                 // reaching here means the block allows obmc - check warp by
                 // finding matching-ref blocks in top/left edges
                 let mut mask = [0, 0];
+
                 find_matching_ref(
                     f,
                     t,
@@ -2888,6 +2984,7 @@ fn decode_b(
                     r#ref[0],
                     &mut mask,
                 );
+
                 let allow_warp = (f.svc[r#ref[0] as usize][0].scale == 0
                     && !frame_hdr.force_integer_mv
                     && frame_hdr.warp_motion != 0
@@ -2955,6 +3052,7 @@ fn decode_b(
             } else {
                 motion_mode = MotionMode::Translation;
             }
+
             let matrix = matrix;
 
             Inter {
@@ -2994,18 +3092,21 @@ fn decode_b(
                 .unwrap();
                 if seq_hdr.dual_filter != 0 {
                     let ctx2 = get_filter_ctx(ta, &t.l, comp, true, r#ref[0], by4, bx4);
+
                     if debug_block_info!(f, t.b) {
                         println!(
                             "Post-subpel_filter1[{:?},ctx={}]: r={}",
                             filter0, ctx1, ts_c.msac.rng,
                         );
                     }
+
                     let filter1 = Rav1dFilterMode::from_repr(rav1d_msac_decode_symbol_adapt4(
                         &mut ts_c.msac,
                         &mut ts_c.cdf.mi.filter.0[1][ctx2 as usize],
                         Rav1dFilterMode::N_SWITCHABLE_FILTERS as u8 - 1,
                     ) as usize)
                     .unwrap();
+
                     if debug_block_info!(f, t.b) {
                         println!(
                             "Post-subpel_filter2[{:?},ctx={}]: r={}",
@@ -3038,6 +3139,7 @@ fn decode_b(
         } = read_vartx_tree(t, f, ts_c, b, bs, bx4, by4);
 
         b.uvtx = uvtx;
+
         let inter = Av1BlockInter {
             nd,
             comp_type,
@@ -3051,6 +3153,7 @@ fn decode_b(
             tx_split0,
             tx_split1,
         };
+
         b.ii = Av1BlockIntraInter::Inter(inter.clone());
 
         // reconstruction
@@ -3061,22 +3164,26 @@ fn decode_b(
         }
 
         let frame_hdr = f.frame_hdr();
+
         if frame_hdr.loopfilter.level_y != [0, 0] {
             let is_globalmv =
                 (inter_mode == if is_comp { GLOBALMV_GLOBALMV } else { GLOBALMV }) as c_int;
             let tx_split = [tx_split0 as u16, tx_split1];
             let mut ytx = max_ytx;
             let mut uvtx = b.uvtx;
+
             if frame_hdr.segmentation.lossless[b.seg_id.get()] {
                 ytx = TxfmSize::S4x4;
                 uvtx = TxfmSize::S4x4;
             }
+
             let lflvl = match ts.lflvl.get() {
                 TileStateRef::Frame => &f.lf.lvl,
                 TileStateRef::Local => &*ts.lflvlmem.try_read().unwrap(),
             };
             let mut a_uv_guard;
             let mut l_uv_guard;
+
             rav1d_create_lf_mask_inter(
                 &f.lf.mask[t.lf_mask.unwrap()],
                 &f.lf.level,
@@ -3153,15 +3260,19 @@ fn decode_b(
 
     // update contexts
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
     if frame_hdr.segmentation.enabled != 0 && frame_hdr.segmentation.update_map != 0 {
         // Need checked casts here because we're using `from_raw_parts_mut` and an overflow would be UB.
         let [by, bx, bh4, bw4] = [t.b.y, t.b.x, bh4, bw4].map(|it| usize::try_from(it).unwrap());
         let b4_stride = usize::try_from(f.b4_stride).unwrap();
         let cur_segmap = &f.cur_segmap.as_ref().unwrap().inner;
+
         let offset = by * b4_stride + bx;
+
         CaseSet::<32, false>::one((), bw4, 0, |case, ()| {
             for i in 0..bh4 {
                 let i = offset + i * b4_stride;
+
                 case.set(&mut cur_segmap.index_mut((i.., ..bw4)), b.seg_id);
             }
         });
@@ -3236,8 +3347,10 @@ fn decode_b(
                 if has_chroma {
                     // sub8x8 derivation
                     let mut is_sub8x8 = bw4 == ss_hor || bh4 == ss_ver;
+
                     let r = if is_sub8x8 {
                         assert!(ss_hor == 1);
+
                         let r = <[_; 2]>::try_from(&t.rt.r[(t.b.y as usize & 31) + 5 - 1..][..2])
                             .unwrap();
 
@@ -3260,6 +3373,7 @@ fn decode_b(
                     if is_sub8x8 {
                         if bw4 == 1 && bh4 == ss_ver {
                             let rr = *f.rf.r.index(r[0] + t.b.x as usize - 1);
+
                             mc_lowest_px(
                                 &mut lowest_px[rr.r#ref.r#ref[0] as usize - 1][1],
                                 t.b.y - 1,
@@ -3271,6 +3385,7 @@ fn decode_b(
                         }
                         if bw4 == 1 {
                             let rr = *f.rf.r.index(r[1] + t.b.x as usize - 1);
+
                             mc_lowest_px(
                                 &mut lowest_px[rr.r#ref.r#ref[0] as usize - 1][1],
                                 t.b.y,
@@ -3282,6 +3397,7 @@ fn decode_b(
                         }
                         if bh4 == ss_ver {
                             let rr = *f.rf.r.index(r[0] + t.b.x as usize);
+
                             mc_lowest_px(
                                 &mut lowest_px[rr.r#ref.r#ref[0] as usize - 1][1],
                                 t.b.y - 1,
@@ -3349,6 +3465,7 @@ fn decode_b(
                     std::iter::zip(inter.r#ref, inter.nd.one_d.mv)
                         .map(|(r#ref, mv)| (r#ref as usize, mv))
                 };
+
                 for (r#ref, mv) in refmvs() {
                     if inter.inter_mode == GLOBALMV_GLOBALMV && f.gmv_warp_allowed[r#ref] != 0 {
                         affine_lowest_px_luma(
@@ -3463,6 +3580,7 @@ fn decode_sb(
     let bp;
     let mut bx8 = 0;
     let mut by8 = 0;
+
     let ctx = match pass {
         FrameThreadPassState::First(ts_c) => {
             if false && bl == BlockLevel::Bl64x64 {
@@ -3484,6 +3602,7 @@ fn decode_sb(
     if have_h_split && have_v_split {
         if let Some((ctx, ts_c)) = ctx {
             let pc = &mut ts_c.cdf.m.partition[bl as usize][ctx as usize];
+
             bp = BlockPartition::from_repr(rav1d_msac_decode_symbol_adapt16(
                 &mut ts_c.msac,
                 pc,
@@ -3512,21 +3631,25 @@ fn decode_sb(
                 .frame_thread
                 .b
                 .index((t.b.y as isize * f.b4_stride + t.b.x as isize) as usize);
+
             bp = if b.bl == bl {
                 b.bp
             } else {
                 BlockPartition::Split
             };
         }
+
         let b = &dav1d_block_sizes[bl as usize][bp as usize];
 
         match bp {
             BlockPartition::None => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.o)?;
             }
             BlockPartition::H => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.h[0])?;
                 t.b.y += hsz;
                 decode_b(c, t, f, pass, bl, b[0], bp, node.h[1])?;
@@ -3534,6 +3657,7 @@ fn decode_sb(
             }
             BlockPartition::V => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.v[0])?;
                 t.b.x += hsz;
                 decode_b(c, t, f, pass, bl, b[0], bp, node.v[1])?;
@@ -3543,7 +3667,9 @@ fn decode_sb(
                 match bl.decrease() {
                     None => {
                         let tip = intra_edge.tip(sb128, edge_index);
+
                         assert!(hsz == 1);
+
                         decode_b(
                             c,
                             t,
@@ -3554,7 +3680,9 @@ fn decode_sb(
                             bp,
                             EdgeFlags::ALL_TR_AND_BL,
                         )?;
+
                         let tl_filter = t.tl_4x4_filter;
+
                         t.b.x += 1;
                         decode_b(c, t, f, pass, bl, BlockSize::Bs4x4, bp, tip.split[0])?;
                         t.b.x -= 1;
@@ -3573,11 +3701,13 @@ fn decode_sb(
                             // In 8-bit mode coef is 2 bytes wide, so we align to 32
                             // elements to get 64 byte alignment.
                             let p = (t.frame_thread.pass & 1) as usize;
+
                             ts.frame_thread[p].cf.update(|cf| (cf + 31) & !31);
                         }
                     }
                     Some(next_bl) => {
                         let branch = intra_edge.branch(sb128, edge_index);
+
                         decode_sb(c, t, f, pass, next_bl, branch.split[0])?;
                         t.b.x += hsz;
                         decode_sb(c, t, f, pass, next_bl, branch.split[1])?;
@@ -3593,6 +3723,7 @@ fn decode_sb(
             }
             BlockPartition::TopSplit => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, EdgeFlags::ALL_TR_AND_BL)?;
                 t.b.x += hsz;
                 decode_b(c, t, f, pass, bl, b[0], bp, node.v[1])?;
@@ -3603,6 +3734,7 @@ fn decode_sb(
             }
             BlockPartition::BottomSplit => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.h[0])?;
                 t.b.y += hsz;
                 decode_b(c, t, f, pass, bl, b[1], bp, node.v[0])?;
@@ -3613,6 +3745,7 @@ fn decode_sb(
             }
             BlockPartition::LeftSplit => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, EdgeFlags::ALL_TR_AND_BL)?;
                 t.b.y += hsz;
                 decode_b(c, t, f, pass, bl, b[0], bp, node.h[1])?;
@@ -3623,6 +3756,7 @@ fn decode_sb(
             }
             BlockPartition::RightSplit => {
                 let node = intra_edge.node(sb128, edge_index);
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.v[0])?;
                 t.b.x += hsz;
                 decode_b(c, t, f, pass, bl, b[1], bp, node.h[0])?;
@@ -3634,6 +3768,7 @@ fn decode_sb(
             BlockPartition::H4 => {
                 let branch = intra_edge.branch(sb128, edge_index);
                 let node = &branch.node;
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.h[0])?;
                 t.b.y += hsz >> 1;
                 decode_b(c, t, f, pass, bl, b[0], bp, branch.h4)?;
@@ -3648,6 +3783,7 @@ fn decode_sb(
             BlockPartition::V4 => {
                 let branch = intra_edge.branch(sb128, edge_index);
                 let node = &branch.node;
+
                 decode_b(c, t, f, pass, bl, b[0], bp, node.v[0])?;
                 t.b.x += hsz >> 1;
                 decode_b(c, t, f, pass, bl, b[0], bp, branch.v4)?;
@@ -3662,8 +3798,10 @@ fn decode_sb(
         }
     } else if have_h_split {
         let is_split;
+
         if let Some((ctx, ts_c)) = ctx {
             let pc = &mut ts_c.cdf.m.partition[bl as usize][ctx as usize];
+
             is_split = rav1d_msac_decode_bool(&mut ts_c.msac, gather_top_partition_prob(pc, bl));
             if debug_block_info!(f, t.b) {
                 println!(
@@ -3686,6 +3824,7 @@ fn decode_sb(
                 .frame_thread
                 .b
                 .index((t.b.y as isize * f.b4_stride + t.b.x as isize) as usize);
+
             is_split = b.bl != bl;
         }
 
@@ -3695,6 +3834,7 @@ fn decode_sb(
 
         if is_split {
             let branch = intra_edge.branch(sb128, edge_index);
+
             bp = BlockPartition::Split;
             decode_sb(c, t, f, pass, next_bl, branch.split[0])?;
             t.b.x += hsz;
@@ -3702,6 +3842,7 @@ fn decode_sb(
             t.b.x -= hsz;
         } else {
             let node = intra_edge.node(sb128, edge_index);
+
             bp = BlockPartition::H;
             decode_b(
                 c,
@@ -3716,9 +3857,12 @@ fn decode_sb(
         }
     } else {
         assert!(have_v_split);
+
         let is_split;
+
         if let Some((ctx, ts_c)) = ctx {
             let pc = &mut ts_c.cdf.m.partition[bl as usize][ctx as usize];
+
             is_split = rav1d_msac_decode_bool(&mut ts_c.msac, gather_left_partition_prob(pc, bl));
             if f.cur.p.layout == Rav1dPixelLayout::I422 && !is_split {
                 return Err(());
@@ -3744,6 +3888,7 @@ fn decode_sb(
                 .frame_thread
                 .b
                 .index((t.b.y as isize * f.b4_stride + t.b.x as isize) as usize);
+
             is_split = b.bl != bl;
         }
 
@@ -3753,6 +3898,7 @@ fn decode_sb(
 
         if is_split {
             let branch = intra_edge.branch(sb128, edge_index);
+
             bp = BlockPartition::Split;
             decode_sb(c, t, f, pass, next_bl, branch.split[0])?;
             t.b.y += hsz;
@@ -3760,6 +3906,7 @@ fn decode_sb(
             t.b.y -= hsz;
         } else {
             let node = intra_edge.node(sb128, edge_index);
+
             bp = BlockPartition::V;
             decode_b(
                 c,
@@ -3871,6 +4018,7 @@ fn setup_tile(
     let row_sb_end = frame_hdr.tiling.row_start_sb[tile_row + 1] as c_int;
 
     let size_mul = &ss_size_mul[cur.p.layout];
+
     for p in 0..2 {
         ts.frame_thread[p]
             .pal_idx
@@ -3895,6 +4043,7 @@ fn setup_tile(
     }
 
     let ts_c = &mut *ts.context.try_lock().unwrap();
+
     ts_c.cdf = rav1d_cdf_thread_copy(in_cdf);
     ts.last_qidx = frame_hdr.quant.yac.into();
     ts.last_delta_lf = Default::default();
@@ -3907,6 +4056,7 @@ fn setup_tile(
     ts.tiling.col_end = cmp::min(col_sb_end << sb_shift, bw);
     ts.tiling.row_start = row_sb_start << sb_shift;
     ts.tiling.row_end = cmp::min(row_sb_end << sb_shift, bh);
+
     let diff_width = frame_hdr.size.width[0] != frame_hdr.size.width[1];
 
     // Reference Restoration Unit (used for exp coding)
@@ -3922,6 +4072,7 @@ fn setup_tile(
             ((ts.tiling.row_start & 16) >> 3) + ((ts.tiling.col_start & 16) >> 4),
         )
     };
+
     for p in 0..3 {
         if !((lf.restore_planes.bits() >> p) & 1 != 0) {
             continue;
@@ -3933,10 +4084,12 @@ fn setup_tile(
             let unit_size_log2 = frame_hdr.restoration.unit_size[(p != 0) as usize];
             let rnd = (8 << unit_size_log2) - 1;
             let shift = unit_size_log2 + 3;
+
             let x = (4 * ts.tiling.col_start * d >> ss_hor) + rnd >> shift;
             let px_x = x << unit_size_log2 + ss_hor;
             let u_idx = unit_idx + ((px_x & 64) >> 6);
             let sb128x = px_x >> 7;
+
             if sb128x >= sr_sb128w {
                 continue;
             }
@@ -3946,6 +4099,7 @@ fn setup_tile(
         };
 
         let lr = lr_ref.get_mut();
+
         *lr = Av1RestorationUnit {
             filter_v: [3, -7, 15],
             filter_h: [3, -7, 15],
@@ -3976,6 +4130,7 @@ fn read_restoration_info(
             &mut ts_c.cdf.m.restore_switchable.0,
             2,
         );
+
         lr.r#type = if filter != 0 {
             if filter == 2 {
                 Rav1dRestorationType::SgrProj(SgrIdx::I0)
@@ -3994,6 +4149,7 @@ fn read_restoration_info(
                 &mut ts_c.cdf.m.restore_sgrproj.0
             },
         );
+
         lr.r#type = if r#type {
             frame_type
         } else {
@@ -4048,6 +4204,7 @@ fn read_restoration_info(
             let sgr_idx =
                 SgrIdx::from_repr(rav1d_msac_decode_bools(&mut ts_c.msac, 4) as usize).unwrap();
             let sgr_params = &dav1d_sgr_params[sgr_idx as usize];
+
             lr.r#type = Rav1dRestorationType::SgrProj(sgr_idx);
             lr.sgr_weights[0] = if sgr_params[0] != 0 {
                 msac_decode_lr_subexp(ts_c, lr_ref.sgr_weights[0], 4, 96)
@@ -4077,7 +4234,9 @@ fn read_restoration_info(
 fn check_trailing_bits_after_symbol_coder(msac: &MsacContext) -> Result<(), ()> {
     // check marker bit (single 1), followed by zeroes
     let n_bits = -(msac.cnt + 14);
+
     assert!(n_bits <= 0); // this assumes we errored out when cnt <= -15 in caller
+
     let n_bytes = (n_bits + 7) >> 3;
     let trailing_bytes_offset = msac.buf_index().wrapping_add_signed(n_bytes as isize - 1);
     let trailing_bytes = &msac.data()[trailing_bytes_offset..];
@@ -4111,6 +4270,7 @@ pub(crate) fn rav1d_decode_tile_sbrow(
     let tile_row = ts.tiling.row;
     let tile_col = ts.tiling.col;
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
     let col_sb_start = frame_hdr.tiling.col_start_sb[tile_col as usize] as c_int;
     let col_sb128_start = col_sb_start >> (seq_hdr.sb128 == 0) as c_int;
 
@@ -4129,6 +4289,7 @@ pub(crate) fn rav1d_decode_tile_sbrow(
 
     if frame_hdr.frame_type.is_inter_or_switch() && c.fc.len() > 1 {
         let sby = t.b.y - ts.tiling.row_start >> f.sb_shift;
+
         *f.lowest_pixel_mem.index_mut(ts.lowest_pixel + sby as usize) = [[i32::MIN; 2]; 7];
     }
 
@@ -4143,6 +4304,7 @@ pub(crate) fn rav1d_decode_tile_sbrow(
         } else {
             0
         };
+
         t.a = (off_2pass + col_sb128_start + tile_row * f.sb128w) as usize;
         for bx in (ts.tiling.col_start..ts.tiling.col_end).step_by(sb_step as usize) {
             t.b.x = bx;
@@ -4178,7 +4340,9 @@ pub(crate) fn rav1d_decode_tile_sbrow(
         );
     }
     t.pal_sz_uv[1] = Default::default();
+
     let sb128y = t.b.y >> 5;
+
     t.a = (col_sb128_start + tile_row * f.sb128w) as usize;
     t.lf_mask = Some((sb128y * f.sb128w + col_sb128_start) as usize);
     for bx in (ts.tiling.col_start..ts.tiling.col_end).step_by(sb_step as usize) {
@@ -4186,7 +4350,9 @@ pub(crate) fn rav1d_decode_tile_sbrow(
         if c.flush.load(Ordering::Acquire) {
             return Err(());
         }
+
         let cdef_idx = &f.lf.mask[t.lf_mask.unwrap()].cdef_idx;
+
         if root_bl == BlockLevel::Bl128x128 {
             for cdef_idx in cdef_idx {
                 cdef_idx.set(-1);
@@ -4194,9 +4360,12 @@ pub(crate) fn rav1d_decode_tile_sbrow(
             t.cur_sb_cdef_idx = 0;
         } else {
             t.cur_sb_cdef_idx = (((t.b.x & 16) >> 4) + ((t.b.y & 16) >> 3)) as usize;
+
             let cdef_idx = &cdef_idx[t.cur_sb_cdef_idx..];
+
             cdef_idx[0].set(-1);
         }
+
         let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
         // Restoration filter
         for p in 0..3 {
@@ -4212,9 +4381,11 @@ pub(crate) fn rav1d_decode_tile_sbrow(
 
             let unit_size = 1 << unit_size_log2;
             let mask = (unit_size - 1) as c_uint;
+
             if y as c_uint & mask != 0 {
                 continue;
             }
+
             let half_unit = unit_size >> 1;
             // Round half up at frame boundaries,
             // if there's more than one restoration unit.
@@ -4231,6 +4402,7 @@ pub(crate) fn rav1d_decode_tile_sbrow(
                 let d = frame_hdr.size.super_res.width_scale_denominator as c_int;
                 let rnd = unit_size * 8 - 1;
                 let shift = unit_size_log2 + 3;
+
                 let x0 = (4 * t.b.x * d >> ss_hor) + rnd >> shift;
                 let x1 = (4 * (t.b.x + sb_step) * d >> ss_hor) + rnd >> shift;
 
@@ -4238,6 +4410,7 @@ pub(crate) fn rav1d_decode_tile_sbrow(
                     let px_x = x << unit_size_log2 + ss_hor as u8;
                     let sb_idx = (t.b.y >> 5) * f.sr_sb128w + (px_x >> 7);
                     let unit_idx = ((t.b.y & 16) >> 3) + ((px_x & 64) >> 6);
+
                     let mut lr = f.lf.lr_mask[sb_idx as usize].lr[p][unit_idx as usize]
                         .try_write()
                         .unwrap();
@@ -4246,17 +4419,21 @@ pub(crate) fn rav1d_decode_tile_sbrow(
                 }
             } else {
                 let x = 4 * t.b.x >> ss_hor;
+
                 if x as c_uint & mask != 0 {
                     continue;
                 }
+
                 let w = f.cur.p.w + ss_hor >> ss_hor;
                 // Round half up at frame boundaries,
                 // if there's more than one restoration unit.
                 if x != 0 && x + half_unit > w {
                     continue;
                 }
+
                 let sb_idx = (t.b.y >> 5) * f.sr_sb128w + (t.b.x >> 5);
                 let unit_idx = ((t.b.y & 16) >> 3) + ((t.b.x & 16) >> 4);
+
                 let mut lr = f.lf.lr_mask[sb_idx as usize].lr[p][unit_idx as usize]
                     .try_write()
                     .unwrap();
@@ -4301,18 +4478,24 @@ pub(crate) fn rav1d_decode_tile_sbrow(
     // backup t->a/l.tx_lpf_y/uv at tile boundaries to use them to "fix"
     // up the initial value in neighbour tiles when running the loopfilter
     let mut align_h = f.bh + 31 & !31;
+
     let start_y = (align_h * tile_col + t.b.y) as usize;
     let len_y = sb_step as usize;
     let start_lpf_y = (t.b.y & 16) as usize;
+
     f.lf.tx_lpf_right_edge.copy_from_slice_y(
         start_y..start_y + len_y,
         &t.l.tx_lpf_y.index(start_lpf_y..start_lpf_y + len_y),
     );
+
     let ss_ver = (f.cur.p.layout == Rav1dPixelLayout::I420) as c_int;
+
     align_h >>= ss_ver;
+
     let start_uv = (align_h * tile_col + (t.b.y >> ss_ver)) as usize;
     let len_uv = (sb_step >> ss_ver) as usize;
     let lpf_uv_start = ((t.b.y & 16) >> ss_ver) as usize;
+
     f.lf.tx_lpf_right_edge.copy_from_slice_uv(
         start_uv..start_uv + len_uv,
         &t.l.tx_lpf_uv.index(lpf_uv_start..lpf_uv_start + len_uv),
@@ -4334,6 +4517,7 @@ pub(crate) fn rav1d_decode_tile_sbrow(
 
 pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Rav1dResult {
     let mut f = fc.data.try_write().unwrap();
+
     let f = &mut *f;
 
     // TODO: Fallible allocation
@@ -4341,6 +4525,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
 
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
     let mut sby = 0;
+
     for tile_row in 0..frame_hdr.tiling.rows {
         f.lf.start_of_tile_row[sby as usize] = tile_row;
         sby += 1;
@@ -4351,6 +4536,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     }
 
     let n_ts = frame_hdr.tiling.cols as c_int * frame_hdr.tiling.rows as c_int;
+
     if c.fc.len() > 1 {
         // TODO: Fallible allocation
         f.frame_thread.tile_start_off.resize(n_ts as usize, 0);
@@ -4368,9 +4554,11 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     let size_mul = &ss_size_mul[f.cur.p.layout];
     let seq_hdr = &***f.seq_hdr.as_ref().unwrap();
     let hbd = (seq_hdr.hbd != 0) as c_int;
+
     if c.fc.len() > 1 {
         let mut tile_idx = 0;
         let sb_step4 = f.sb_step as u32 * 4;
+
         for tile_row in 0..frame_hdr.tiling.rows {
             let row_off = frame_hdr.tiling.row_start_sb[tile_row as usize] as u32
                 * sb_step4
@@ -4393,6 +4581,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
             .resize(lowest_pixel_mem_sz, Default::default());
 
         let mut lowest_pixel_offset = 0;
+
         for tile_row in 0..frame_hdr.tiling.rows as usize {
             let tile_row_base = tile_row * frame_hdr.tiling.cols as usize;
             let tile_row_sb_h = frame_hdr.tiling.row_start_sb[tile_row + 1] as usize
@@ -4439,6 +4628,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     let has_resize = (frame_hdr.size.width[0] != frame_hdr.size.width[1]) as c_int;
     let need_cdef_lpf_copy = (c.tc.len() > 1 && has_resize != 0) as c_int;
     let mut alloc_sz: usize = 64;
+
     alloc_sz += (y_stride.unsigned_abs() * 4 * f.sbh as usize) << need_cdef_lpf_copy;
     alloc_sz += (uv_stride.unsigned_abs() * 8 * f.sbh as usize) << need_cdef_lpf_copy;
     // TODO: Fallible allocation.
@@ -4449,6 +4639,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     let uv_stride_px = bpc.pxstride(f.cur.stride[1]);
 
     let mut offset = bpc.pxstride(32usize);
+
     if y_stride < 0 {
         f.lf.cdef_line[0][0] =
             offset.wrapping_add_signed(-(y_stride_px * (f.sbh as isize * 4 - 1)));
@@ -4501,11 +4692,13 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     } else {
         12
     };
+
     y_stride = f.sr_cur.p.stride[0];
     uv_stride = f.sr_cur.p.stride[1];
 
     // lr simd may overread the input, so slightly over-allocate the lpf buffer
     let mut alloc_sz: usize = 128;
+
     alloc_sz += y_stride.unsigned_abs() * num_lines as usize;
     alloc_sz += uv_stride.unsigned_abs() * num_lines as usize * 2;
     // TODO: Fallible allocation
@@ -4515,6 +4708,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     let uv_stride_px = bpc.pxstride(uv_stride);
 
     let mut offset = bpc.pxstride(64usize);
+
     if y_stride < 0 {
         f.lf.lr_lpf_line[0] = offset.wrapping_add_signed(-(y_stride_px * (num_lines as isize - 1)));
     } else {
@@ -4548,6 +4742,7 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
     }
 
     f.sr_sb128w = f.sr_cur.p.p.w + 127 >> 7;
+
     let lr_mask_sz = f.sr_sb128w * f.sb128h;
     // TODO: Fallible allocation
     f.lf.lr_mask
@@ -4665,6 +4860,7 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
     // parse individual tiles per tile group
     let mut tile_row = 0;
     let mut tile_col = 0;
+
     fc.task_thread.update_set.set(false);
     for tile in &f.tiles {
         let start = tile.hdr.start.try_into().unwrap();
@@ -4691,6 +4887,7 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
                 if n_bytes > data.len() {
                     return Err(EINVAL);
                 }
+
                 let (cur_data, rest_data) = CArc::split_at(data, n_bytes);
                 let tile_sz = cur_data
                     .iter()
@@ -4698,6 +4895,7 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
                     .map(|(k, &data)| (data as usize) << (k * 8))
                     .fold(0, |tile_sz, data_k| tile_sz | data_k)
                     + 1;
+
                 data = rest_data;
                 if tile_sz > data.len() {
                     return Err(EINVAL);
@@ -4706,6 +4904,7 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
             };
 
             let (cur_data, rest_data) = CArc::split_at(data, tile_sz);
+
             setup_tile(
                 c,
                 ts,
@@ -4776,9 +4975,11 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
     // no threading - we explicitly interleave tile/sbrow decoding
     // and post-filtering, so that the full process runs in-line
     let Rav1dFrameHeaderTiling { rows, cols, .. } = frame_hdr.tiling;
+
     let [rows, cols] = [rows, cols].map(|it| it.try_into().unwrap());
     // Need to clone this because `(f.bd_fn().filter_sbrow)(f, sby);` takes a `&mut` to `f` within the loop.
     let row_start_sb = frame_hdr.tiling.row_start_sb.clone();
+
     for (tile_row, sbh_start_end) in row_start_sb[..rows + 1].windows(2).take(rows).enumerate() {
         // Needed until #[feature(array_windows)] stabilizes; it should hopefully optimize out.
         let [sbh_start, sbh_end] = <[u16; 2]>::try_from(sbh_start_end).unwrap();
@@ -4788,8 +4989,11 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
         for sby in sbh_start.into()..sbh_end {
             let seq_hdr = &***f.seq_hdr.as_ref().unwrap();
             let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
             t.b.y = sby << 4 + seq_hdr.sb128;
+
             let by_end = t.b.y + f.sb_step >> 1;
+
             if frame_hdr.use_ref_frame_mvs != 0 {
                 c.dsp.refmvs.load_tmvs.call(
                     &f.rf,
@@ -4830,10 +5034,13 @@ pub(crate) fn rav1d_decode_frame_exit(
     // We use a blocking lock here because we have rare contention with other
     // threads.
     let mut f = fc.data.write();
+
     if f.sr_cur.p.data.is_some() {
         task_thread.error.store(0, Ordering::Relaxed);
     }
+
     let cf = f.frame_thread.cf.get_mut();
+
     if c.fc.len() > 1 && retval.is_err() {
         cf.fill_with(Default::default);
     }
@@ -4854,6 +5061,7 @@ pub(crate) fn rav1d_decode_frame_exit(
     let _ = mem::take(&mut f.cur);
     let _ = mem::take(&mut f.sr_cur);
     let _ = mem::take(&mut *fc.in_cdf.try_write().unwrap());
+
     if let Some(frame_hdr) = &f.frame_hdr {
         if frame_hdr.refresh_context != 0 {
             if let Some(progress) = f.out_cdf.progress() {
@@ -4862,6 +5070,7 @@ pub(crate) fn rav1d_decode_frame_exit(
                     Ordering::SeqCst,
                 );
             }
+
             let _ = mem::take(&mut f.out_cdf);
         }
     }
@@ -4871,6 +5080,7 @@ pub(crate) fn rav1d_decode_frame_exit(
     let _ = mem::take(&mut f.mvs);
     let _ = mem::take(&mut f.seq_hdr);
     let _ = mem::take(&mut f.frame_hdr);
+
     f.tiles.clear();
     task_thread.finished.store(true, Ordering::SeqCst);
     *task_thread.retval.try_lock().unwrap() = retval.err();
@@ -4882,9 +5092,11 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
     // if.tc.len() > 1 (but n_fc == 1), we could run init/exit in the task
     // threads also. Not sure it makes a measurable difference.
     let mut res = rav1d_decode_frame_init(c, fc);
+
     {
         // scope ensures f is dropped before rav1d_decode_frame_exit is called
         let mut f = fc.data.try_write().unwrap();
+
         if res.is_ok() {
             res = rav1d_decode_frame_init_cdf(c, fc, &mut f, &fc.in_cdf());
         }
@@ -4893,7 +5105,9 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
             if c.tc.len() > 1 {
                 res = rav1d_task_create_tile_sbrow(fc, &f, 0, 1);
                 drop(f); // release the frame data before waiting for the other threads
+
                 let mut task_thread_lock = (*fc.task_thread.ttd).lock.lock();
+
                 (*fc.task_thread.ttd).cond.notify_one();
                 if res.is_ok() {
                     while fc.task_thread.done[0].load(Ordering::SeqCst) == 0
@@ -4906,6 +5120,7 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
                 res = fc.task_thread.retval.try_lock().unwrap().err_or(());
             } else {
                 res = rav1d_decode_frame_main(c, &mut f);
+
                 let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
                 if res.is_ok() && frame_hdr.refresh_context != 0 && fc.task_thread.update_set.get()
                 {
@@ -4936,20 +5151,26 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     let (fc, out, _task_thread_lock) = if c.fc.len() > 1 {
         let mut task_thread_lock = c.task_thread.lock.lock();
         let next = state.frame_thread.next;
+
         state.frame_thread.next = (state.frame_thread.next + 1) % c.fc.len() as u32;
 
         let fc = &c.fc[next as usize];
+
         while !fc.task_thread.finished.load(Ordering::SeqCst) {
             fc.task_thread.cond.wait(&mut task_thread_lock);
         }
+
         let out_delayed = &mut state.frame_thread.out_delayed[next as usize];
+
         if out_delayed.p.data.is_some() || fc.task_thread.error.load(Ordering::SeqCst) != 0 {
             let first = c.task_thread.first.load(Ordering::SeqCst);
+
             if first as usize + 1 < c.fc.len() {
                 c.task_thread.first.fetch_add(1, Ordering::SeqCst);
             } else {
                 c.task_thread.first.store(0, Ordering::SeqCst);
             }
+
             let _ = c.task_thread.reset_task_cur.compare_exchange(
                 first,
                 u32::MAX,
@@ -4962,17 +5183,22 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
                 c.task_thread.cur.update(|cur| cur - 1);
             }
         }
+
         let error = &mut *fc.task_thread.retval.try_lock().unwrap();
+
         if error.is_some() {
             state.cached_error = mem::take(&mut *error);
             state.cached_error_props = out_delayed.p.m.clone();
+
             let _ = mem::take(out_delayed);
         } else if out_delayed.p.data.is_some() {
             let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::Relaxed);
+
             if (out_delayed.visible || c.output_invisible_frames) && progress != FRAME_ERROR {
                 state.out = out_delayed.clone();
                 state.event_flags |= out_delayed.flags.into();
             }
+
             let _ = mem::take(out_delayed);
         }
         (fc, out_delayed, Some(task_thread_lock))
@@ -4981,8 +5207,10 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     };
 
     let mut f = fc.data.try_write().unwrap();
+
     f.seq_hdr = state.seq_hdr.clone();
     f.frame_hdr = mem::take(&mut state.frame_hdr);
+
     let seq_hdr = f.seq_hdr.clone().unwrap();
 
     fn on_error(
@@ -4993,7 +5221,9 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         m: &Rav1dDataProps,
     ) {
         fc.task_thread.error.store(1, Ordering::Relaxed);
+
         let _ = mem::take(&mut *fc.in_cdf.try_write().unwrap());
+
         if f.frame_hdr
             .as_ref()
             .is_some_and(|frame_hdr| frame_hdr.refresh_context != 0)
@@ -5004,14 +5234,17 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             if f.refp[i].p.frame_hdr.is_some() {
                 let _ = mem::take(&mut f.refp[i]);
             }
+
             let _ = mem::take(&mut f.ref_mvs[i]);
         }
+
         let _ = mem::take(out);
         let _ = mem::take(&mut f.cur);
         let _ = mem::take(&mut f.sr_cur);
         let _ = mem::take(&mut f.mvs);
         let _ = mem::take(&mut f.seq_hdr);
         let _ = mem::take(&mut f.frame_hdr);
+
         *cached_error_props = m.clone();
 
         f.tiles.clear();
@@ -5019,6 +5252,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     }
 
     let bpc = 8 + 2 * seq_hdr.hbd;
+
     match Rav1dBitDepthDSPContext::get(bpc) {
         Some(dsp) => f.dsp = dsp,
         None => {
@@ -5040,6 +5274,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
 
     let mut ref_coded_width = <[i32; 7]>::default();
     let frame_hdr = f.frame_hdr.as_ref().unwrap().clone();
+
     if frame_hdr.frame_type.is_inter_or_switch() {
         if frame_hdr.primary_ref_frame != RAV1D_PRIMARY_REF_NONE {
             let pri_ref = frame_hdr.refidx[frame_hdr.primary_ref_frame as usize] as usize;
@@ -5056,6 +5291,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         }
         for i in 0..7 {
             let refidx = frame_hdr.refidx[i] as usize;
+
             if state.refs[refidx].p.p.data.is_none()
                 || (frame_hdr.size.width[0] * 2) < state.refs[refidx].p.p.p.w
                 || (frame_hdr.size.height * 2) < state.refs[refidx].p.p.p.h
@@ -5108,6 +5344,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         *fc.in_cdf.try_write().unwrap() = rav1d_cdf_thread_init_static(frame_hdr.quant.yac);
     } else {
         let pri_ref = frame_hdr.refidx[frame_hdr.primary_ref_frame as usize] as usize;
+
         *fc.in_cdf.try_write().unwrap() = state.cdf[pri_ref].clone();
     }
     if frame_hdr.refresh_context != 0 {
@@ -5154,6 +5391,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         bpc,
         itut_t35,
     );
+
     if res.is_err() {
         on_error(
             fc,
@@ -5182,9 +5420,11 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     }
     if frame_hdr.size.width[0] != frame_hdr.size.width[1] {
         f.resize_step[0] = scale_fac(f.cur.p.w, f.sr_cur.p.p.w);
+
         let ss_hor = (f.cur.p.layout != Rav1dPixelLayout::I444) as c_int;
         let in_cw = f.cur.p.w + ss_hor >> ss_hor;
         let out_cw = f.sr_cur.p.p.w + ss_hor >> ss_hor;
+
         f.resize_step[1] = scale_fac(in_cw, out_cw);
         f.resize_start[0] = get_upscale_x0(f.cur.p.w, f.sr_cur.p.p.w, f.resize_step[0]);
         f.resize_start[1] = get_upscale_x0(in_cw, out_cw, f.resize_step[1]);
@@ -5212,9 +5452,11 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     f.b4_stride = (f.bw + 31 & !31) as ptrdiff_t;
     f.bitdepth_max = (1 << f.cur.p.bpc) - 1;
     fc.task_thread.error.store(0, Ordering::Relaxed);
+
     let uses_2pass = (c.fc.len() > 1) as c_int;
     let cols = frame_hdr.tiling.cols;
     let rows = frame_hdr.tiling.rows;
+
     fc.task_thread.task_counter.store(
         cols as c_int * rows as c_int + f.sbh << uses_2pass,
         Ordering::SeqCst,
@@ -5240,6 +5482,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
                 let refidx = frame_hdr.refidx[i] as usize;
                 let ref_w = (ref_coded_width[i] + 7 >> 3) << 1;
                 let ref_h = (f.refp[i].p.p.h + 7 >> 3) << 1;
+
                 if ref_w == f.bw && ref_h == f.bh {
                     f.ref_mvs[i] = state.refs[refidx].refmvs.clone();
                 } else {
@@ -5264,7 +5507,9 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         // This happens if there is either no update or a temporal update.
         if frame_hdr.segmentation.temporal != 0 || frame_hdr.segmentation.update_map == 0 {
             let pri_ref = frame_hdr.primary_ref_frame as usize;
+
             assert!(pri_ref != RAV1D_PRIMARY_REF_NONE as usize);
+
             let ref_w = (ref_coded_width[pri_ref] + 7 >> 3) << 1;
             let ref_h = (f.refp[pri_ref].p.p.h + 7 >> 3) << 1;
             if ref_w == f.bw && ref_h == f.bh {
@@ -5305,6 +5550,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
 
     // update references etc.
     let refresh_frame_flags = frame_hdr.refresh_frame_flags as c_uint;
+
     for i in 0..8 {
         if refresh_frame_flags & (1 << i) != 0 {
             if state.refs[i].p.p.frame_hdr.is_some() {
@@ -5319,7 +5565,9 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             }
 
             state.refs[i].segmap = f.cur_segmap.clone();
+
             let _ = mem::take(&mut state.refs[i].refmvs);
+
             if !frame_hdr.allow_intrabc {
                 state.refs[i].refmvs = f.mvs.clone();
             }
@@ -5332,17 +5580,21 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         let res = rav1d_decode_frame(c, &fc);
         if res.is_err() {
             let _ = mem::take(&mut state.out);
+
             for i in 0..8 {
                 if refresh_frame_flags & (1 << i) != 0 {
                     if state.refs[i].p.p.frame_hdr.is_some() {
                         let _ = mem::take(&mut state.refs[i].p);
                     }
+
                     let _ = mem::take(&mut state.cdf[i]);
                     let _ = mem::take(&mut state.refs[i].segmap);
                     let _ = mem::take(&mut state.refs[i].refmvs);
                 }
             }
+
             let mut f = fc.data.try_write().unwrap();
+
             on_error(
                 fc,
                 &mut f,

@@ -2,38 +2,24 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use crate::codec::av1::parser::BitDepth;
-use crate::codec::av1::parser::CdefParams;
-use crate::codec::av1::parser::ColorConfig;
-use crate::codec::av1::parser::FrameHeaderObu;
-use crate::codec::av1::parser::FrameType;
-use crate::codec::av1::parser::ObuHeader;
-use crate::codec::av1::parser::ObuType;
-use crate::codec::av1::parser::OperatingPoint;
-use crate::codec::av1::parser::Profile;
-use crate::codec::av1::parser::QuantizationParams;
-use crate::codec::av1::parser::ReferenceFrameType;
-use crate::codec::av1::parser::SequenceHeaderObu;
-use crate::codec::av1::parser::TemporalDelimiterObu;
-use crate::codec::av1::parser::TileInfo;
-use crate::codec::av1::parser::TxMode;
-use crate::codec::av1::parser::MAX_NUM_OPERATING_POINTS;
-use crate::codec::av1::parser::MAX_TILE_COLS;
-use crate::codec::av1::parser::MAX_TILE_ROWS;
-use crate::codec::av1::parser::PRIMARY_REF_NONE;
-use crate::codec::av1::parser::REFS_PER_FRAME;
-use crate::codec::av1::parser::SELECT_INTEGER_MV;
-use crate::codec::av1::parser::SUPERRES_NUM;
-use crate::codec::av1::synthesizer::Synthesizer;
-use crate::encoder::stateless::av1::BackendRequest;
-use crate::encoder::stateless::av1::EncoderConfig;
-use crate::encoder::stateless::predictor::LowDelay;
-use crate::encoder::stateless::predictor::LowDelayDelegate;
-use crate::encoder::EncodeError;
-use crate::encoder::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::RateControl;
-use crate::encoder::Tunings;
+use crate::{
+    codec::av1::{
+        parser::{
+            BitDepth, CdefParams, ColorConfig, FrameHeaderObu, FrameType, ObuHeader, ObuType,
+            OperatingPoint, Profile, QuantizationParams, ReferenceFrameType, SequenceHeaderObu,
+            TemporalDelimiterObu, TileInfo, TxMode, MAX_NUM_OPERATING_POINTS, MAX_TILE_COLS,
+            MAX_TILE_ROWS, PRIMARY_REF_NONE, REFS_PER_FRAME, SELECT_INTEGER_MV, SUPERRES_NUM,
+        },
+        synthesizer::Synthesizer,
+    },
+    encoder::{
+        stateless::{
+            av1::{BackendRequest, EncoderConfig},
+            predictor::{LowDelay, LowDelayDelegate},
+        },
+        EncodeError, EncodeResult, FrameMetadata, RateControl, Tunings,
+    },
+};
 
 // AV1 Spec. Dc_Qlookup max indices
 pub(crate) const MIN_BASE_QINDEX: u32 = 0;
@@ -99,6 +85,7 @@ impl<Picture, Reference> LowDelayAV1<Picture, Reference> {
 
             operating_points: {
                 let mut ops: [OperatingPoint; MAX_NUM_OPERATING_POINTS] = Default::default();
+
                 ops[0].idc = 0;
                 // Use highest level 23 for now.
                 // TODO(bgrzesik): approximate level base on resolution and framerate
@@ -156,9 +143,11 @@ impl<Picture, Reference> LowDelayAV1<Picture, Reference> {
 
         // Set the frame size in superblocks for the only tile
         let mut width_in_sbs_minus_1 = [0u32; MAX_TILE_COLS];
+
         width_in_sbs_minus_1[0] = ((width + sb_size - 1) / sb_size) - 1;
 
         let mut height_in_sbs_minus_1 = [0u32; MAX_TILE_ROWS];
+
         height_in_sbs_minus_1[0] = ((height + sb_size - 1) / sb_size) - 1;
 
         Ok(FrameHeaderObu {

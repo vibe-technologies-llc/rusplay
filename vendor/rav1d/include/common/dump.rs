@@ -1,11 +1,11 @@
 #![deny(unsafe_code)]
 
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::strided::Strided as _;
-use std::fmt::Display;
-use std::io;
-use std::io::stdout;
+use std::{fmt::Display, io, io::stdout};
+
+use crate::{
+    include::{common::bitdepth::BitDepth, dav1d::picture::Rav1dPictureDataComponentOffset},
+    src::strided::Strided as _,
+};
 
 #[inline]
 pub fn hex_fdump<BD: BitDepth>(
@@ -19,6 +19,7 @@ pub fn hex_fdump<BD: BitDepth>(
     write!(out, "{}", what)?;
     for y in 0..h {
         let buf = &buf[y * stride..][..w];
+
         for &x in buf {
             write!(out, " {}", BD::display(x))?;
         }
@@ -44,6 +45,7 @@ pub fn hex_fdump_pic<BD: BitDepth>(
     for y in 0..h {
         let buf = buf + (y as isize * buf.pixel_stride::<BD>());
         let buf = &*buf.slice::<BD>(w);
+
         for &x in buf {
             write!(out, " {}", BD::display(x))?;
         }

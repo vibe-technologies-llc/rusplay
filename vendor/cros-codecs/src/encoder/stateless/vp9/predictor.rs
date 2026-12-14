@@ -2,20 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use super::BackendRequest;
-use super::EncoderConfig;
-use crate::codec::vp9::parser::BitDepth;
-use crate::codec::vp9::parser::FrameType;
-use crate::codec::vp9::parser::Header;
-use crate::codec::vp9::parser::Profile;
-use crate::codec::vp9::parser::QuantizationParams;
-use crate::encoder::stateless::predictor::LowDelay;
-use crate::encoder::stateless::predictor::LowDelayDelegate;
-use crate::encoder::stateless::vp9::ReferenceUse;
-use crate::encoder::stateless::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::RateControl;
-use crate::encoder::Tunings;
+use super::{BackendRequest, EncoderConfig};
+use crate::{
+    codec::vp9::parser::{BitDepth, FrameType, Header, Profile, QuantizationParams},
+    encoder::{
+        stateless::{
+            predictor::{LowDelay, LowDelayDelegate},
+            vp9::ReferenceUse,
+            EncodeResult,
+        },
+        FrameMetadata, RateControl, Tunings,
+    },
+};
 
 pub(crate) const MIN_Q_IDX: u8 = 0;
 pub(crate) const MAX_Q_IDX: u8 = 255;

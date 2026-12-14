@@ -2,20 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::fs::File;
-use std::io::ErrorKind;
-use std::io::Read;
-use std::io::Write;
-use std::path::PathBuf;
-use std::sync::atomic::AtomicU32;
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::thread;
-use std::time::Duration;
+use std::{
+    fs::File,
+    io::{ErrorKind, Read, Write},
+    path::PathBuf,
+    sync::{atomic::AtomicU32, Arc, Mutex},
+    thread,
+    time::Duration,
+};
 
-use cros_codecs::bitstream_utils::IvfFileHeader;
-use cros_codecs::bitstream_utils::IvfFrameHeader;
-use cros_codecs::c2_wrapper::c2_encoder::C2EncoderWorker;
 #[cfg(feature = "v4l2")]
 use cros_codecs::c2_wrapper::c2_v4l2_encoder::C2V4L2Encoder;
 #[cfg(feature = "v4l2")]
@@ -24,31 +19,25 @@ use cros_codecs::c2_wrapper::c2_v4l2_encoder::C2V4L2EncoderOptions;
 use cros_codecs::c2_wrapper::c2_vaapi_encoder::C2VaapiEncoder;
 #[cfg(feature = "vaapi")]
 use cros_codecs::c2_wrapper::c2_vaapi_encoder::C2VaapiEncoderOptions;
-use cros_codecs::c2_wrapper::C2EncodeJob;
-use cros_codecs::c2_wrapper::C2Status;
-use cros_codecs::c2_wrapper::C2Worker;
-use cros_codecs::c2_wrapper::C2Wrapper;
-use cros_codecs::c2_wrapper::DrainMode;
-use cros_codecs::decoder::StreamInfo;
-use cros_codecs::image_processing::extend_border_nv12;
-use cros_codecs::image_processing::i420_to_nv12_chroma;
-use cros_codecs::image_processing::nv12_copy;
-use cros_codecs::video_frame::frame_pool::FramePool;
-use cros_codecs::video_frame::frame_pool::PooledVideoFrame;
-use cros_codecs::video_frame::gbm_video_frame::GbmDevice;
-use cros_codecs::video_frame::gbm_video_frame::GbmUsage;
-use cros_codecs::video_frame::generic_dma_video_frame::GenericDmaVideoFrame;
-use cros_codecs::video_frame::VideoFrame;
-use cros_codecs::video_frame::UV_PLANE;
-use cros_codecs::video_frame::Y_PLANE;
-use cros_codecs::DecodedFormat;
-use cros_codecs::Fourcc;
-use cros_codecs::Resolution;
+use cros_codecs::{
+    bitstream_utils::{IvfFileHeader, IvfFrameHeader},
+    c2_wrapper::{
+        c2_encoder::C2EncoderWorker, C2EncodeJob, C2Status, C2Worker, C2Wrapper, DrainMode,
+    },
+    decoder::StreamInfo,
+    image_processing::{extend_border_nv12, i420_to_nv12_chroma, nv12_copy},
+    video_frame::{
+        frame_pool::{FramePool, PooledVideoFrame},
+        gbm_video_frame::{GbmDevice, GbmUsage},
+        generic_dma_video_frame::GenericDmaVideoFrame,
+        VideoFrame, UV_PLANE, Y_PLANE,
+    },
+    DecodedFormat, Fourcc, Resolution,
+};
 
 mod util;
 
-use crate::util::Args;
-use crate::util::Codec;
+use crate::util::{Args, Codec};
 
 // We use pooled video frames here because it prevents us from exhausting the FD limit on the
 // machine. Unfortunately this does require us to cap the pipeline depth to the frame pool size.
@@ -104,6 +93,7 @@ where
     };
 
     let mut buf = vec![0u8; input_coded_resolution.get_area() * 3 / 2];
+
     match file.read_exact(buf.as_mut_slice()) {
         Ok(_) => (),
         Err(e) => {
@@ -120,16 +110,19 @@ where
 
     let input_y = &buf[0..input_coded_resolution.get_area()];
     let mut tmp_input_uv: Vec<u8> = Vec::new();
+
     let input_uv = match input_format {
         DecodedFormat::NV12 => {
             &buf[input_coded_resolution.get_area()..(input_coded_resolution.get_area() * 3 / 2)]
         }
         DecodedFormat::I420 => {
             tmp_input_uv.resize(input_coded_resolution.get_area() / 2, 0);
+
             let input_u = &buf
                 [input_coded_resolution.get_area()..(input_coded_resolution.get_area() * 5 / 4)];
             let input_v = &buf[(input_coded_resolution.get_area() * 5 / 4)
                 ..(input_coded_resolution.get_area() * 3 / 2)];
+
             i420_to_nv12_chroma(input_u, input_v, tmp_input_uv.as_mut_slice());
             tmp_input_uv.as_slice()
         }
@@ -140,12 +133,14 @@ where
         let visible_resolution = new_frame.resolution();
         let dst_pitches = new_frame.get_plane_pitch();
         let dst_sizes = new_frame.get_plane_size();
+
         let coded_resolution = Resolution {
             width: dst_pitches[0] as u32,
             height: (dst_sizes[0] / dst_pitches[0]) as u32,
         };
         let dst_mapping = new_frame.map_mut().expect("Failed to map input frame!");
         let dst_planes = dst_mapping.get();
+
         nv12_copy(
             input_y,
             input_coded_resolution.width as usize,
@@ -176,6 +171,7 @@ where
         framerate: Arc::new(AtomicU32::new(framerate)),
         drain: DrainMode::NoDrain,
     };
+
     encoder.queue(vec![job]);
 
     *timestamp += 1;
@@ -229,6 +225,7 @@ fn main() {
     let output_file = Arc::new(Mutex::new(
         File::create(args.output.unwrap()).expect("Error creating output file"),
     ));
+
     if codec != Codec::H264 {
         let hdr = IvfFileHeader::new(
             codec_to_ivf_magic(&codec),
@@ -237,16 +234,20 @@ fn main() {
             args.framerate,
             args.count as u32,
         );
+
         hdr.writo_into(&mut *output_file.lock().unwrap()).expect("Error writing IVF file header!");
     }
+
     let codec_ = codec.clone();
     let work_done_cb = move |job: C2EncodeJob<PooledVideoFrame<GenericDmaVideoFrame>>| {
         if codec_ != Codec::H264 {
             let hdr =
                 IvfFrameHeader { timestamp: job.timestamp, frame_size: job.output.len() as u32 };
+
             hdr.writo_into(&mut *output_file.lock().unwrap())
                 .expect("Error writing IVF frame header!");
         }
+
         let _ = (*output_file.lock().unwrap())
             .write(job.output.as_slice())
             .expect("Error writing output file!");
@@ -256,6 +257,7 @@ fn main() {
         width: args.coded_width.unwrap_or(args.width),
         height: args.coded_height.unwrap_or(args.height),
     };
+
     assert!(input_coded_resolution.width >= args.width);
     assert!(input_coded_resolution.height >= args.height);
 

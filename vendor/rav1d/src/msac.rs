@@ -1,19 +1,21 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::common::attributes::clz;
-use crate::include::common::intops::inv_recenter;
-use crate::include::common::intops::ulog2;
-use crate::src::c_arc::CArc;
-use crate::src::cpu::CpuFlags;
+use std::{
+    ffi::{c_int, c_uint},
+    mem,
+    ops::{Deref, DerefMut, Range},
+    ptr, slice,
+};
+
 use cfg_if::cfg_if;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::mem;
-use std::ops::Deref;
-use std::ops::DerefMut;
-use std::ops::Range;
-use std::ptr;
-use std::slice;
+
+use crate::{
+    include::common::{
+        attributes::clz,
+        intops::{inv_recenter, ulog2},
+    },
+    src::{c_arc::CArc, cpu::CpuFlags},
+};
 
 #[cfg(all(feature = "asm", target_feature = "sse2"))]
 extern "C" {
@@ -265,6 +267,7 @@ impl MsacContext {
         let data = &**self.data.as_ref().unwrap();
         let buf = &data[self.buf_index()..];
         let buf = f(buf);
+
         self.buf.pos = buf.as_ptr();
         // We don't actually need to set `self.buf_end` since it has not changed.
     }
@@ -274,6 +277,7 @@ impl MsacContext {
 #[inline]
 pub fn rav1d_msac_decode_bools(s: &mut MsacContext, n: u8) -> c_uint {
     let mut v = 0;
+
     for _ in 0..n {
         v = v << 1 | rav1d_msac_decode_bool_equi(s) as c_uint;
     }
@@ -283,8 +287,11 @@ pub fn rav1d_msac_decode_bools(s: &mut MsacContext, n: u8) -> c_uint {
 #[inline]
 pub fn rav1d_msac_decode_uniform(s: &mut MsacContext, n: c_uint) -> c_int {
     assert!(n > 0);
+
     let l = ulog2(n) as u8 + 1;
+
     assert!(l > 1);
+
     let m = (1 << l) - n;
     let v = rav1d_msac_decode_bools(s, l - 1);
     (if v < m {
@@ -304,6 +311,7 @@ const EC_WIN_SIZE: usize = mem::size_of::<EcWin>() << 3;
 fn ctx_refill(s: &mut MsacContext) {
     let mut c = (EC_WIN_SIZE as c_int) - 24 - s.cnt;
     let mut dif = s.dif;
+
     s.with_buf(|mut buf| {
         loop {
             if buf.is_empty() {
@@ -328,7 +336,9 @@ fn ctx_refill(s: &mut MsacContext) {
 fn ctx_norm(s: &mut MsacContext, dif: EcWin, rng: c_uint) {
     let d = 15 ^ (31 ^ clz(rng));
     let cnt = s.cnt;
+
     assert!(rng <= 65535);
+
     s.dif = dif << d;
     s.rng = rng << d;
     s.cnt = cnt - d;
@@ -345,10 +355,14 @@ fn ctx_norm(s: &mut MsacContext, dif: EcWin, rng: c_uint) {
 fn rav1d_msac_decode_bool_equi_rust(s: &mut MsacContext) -> bool {
     let r = s.rng;
     let mut dif = s.dif;
+
     assert!(dif >> (EC_WIN_SIZE - 16) < r as EcWin);
+
     let mut v = (r >> 8 << 7) + EC_MIN_PROB;
+
     let vw = (v as EcWin) << (EC_WIN_SIZE - 16);
     let ret = dif >= vw;
+
     dif -= (ret as EcWin) * vw;
     v = v.wrapping_add((ret as c_uint) * (r.wrapping_sub(2 * v)));
     ctx_norm(s, dif, v);
@@ -362,10 +376,14 @@ fn rav1d_msac_decode_bool_equi_rust(s: &mut MsacContext) -> bool {
 fn rav1d_msac_decode_bool_rust(s: &mut MsacContext, f: c_uint) -> bool {
     let r = s.rng;
     let mut dif = s.dif;
+
     assert!(dif >> (EC_WIN_SIZE - 16) < r as EcWin);
+
     let mut v = ((r >> 8) * (f >> EC_PROB_SHIFT) >> (7 - EC_PROB_SHIFT)) + EC_MIN_PROB;
+
     let vw = (v as EcWin) << (EC_WIN_SIZE - 16);
     let ret = dif >= vw;
+
     dif -= (ret as EcWin) * vw;
     v = v.wrapping_add((ret as c_uint) * (r.wrapping_sub(2 * v)));
     ctx_norm(s, dif, v);
@@ -374,13 +392,16 @@ fn rav1d_msac_decode_bool_rust(s: &mut MsacContext, f: c_uint) -> bool {
 
 pub fn rav1d_msac_decode_subexp(s: &mut MsacContext, r#ref: c_uint, n: c_uint, mut k: u8) -> c_int {
     assert!(n >> k == 8);
+
     let mut a = 0;
+
     if rav1d_msac_decode_bool_equi(s) {
         if rav1d_msac_decode_bool_equi(s) {
             k += rav1d_msac_decode_bool_equi(s) as u8 + 1;
         }
         a = 1 << k;
     }
+
     let v = rav1d_msac_decode_bools(s, k) + a;
     (if r#ref * 2 <= n {
         inv_recenter(r#ref, v)
@@ -398,8 +419,10 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
     let mut u;
     let mut v = s.rng;
     let mut val = 0;
+
     assert!(n_symbols < 16);
     assert!(cdf[n_symbols as usize] <= 32);
+
     loop {
         u = v;
         v = r * ((cdf[val as usize] >> EC_PROB_SHIFT) as c_uint);
@@ -410,7 +433,9 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
         }
         val += 1;
     }
+
     assert!(u <= s.rng);
+
     ctx_norm(
         s,
         s.dif.wrapping_sub((v as EcWin) << (EC_WIN_SIZE - 16)),
@@ -420,6 +445,7 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
         let count = cdf[n_symbols as usize];
         let rate = 4 + (count >> 4) + (n_symbols > 2) as u16;
         let val = val as usize;
+
         for cdf in &mut cdf[..val] {
             *cdf += (1 << 15) - *cdf >> rate;
         }
@@ -428,6 +454,7 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
         }
         cdf[n_symbols as usize] = count + (count < 32) as u16;
     }
+
     debug_assert!(val <= n_symbols as _);
     val as u8
 }
@@ -467,9 +494,11 @@ unsafe extern "C" fn rav1d_msac_decode_symbol_adapt_c(
 )]
 fn rav1d_msac_decode_bool_adapt_rust(s: &mut MsacContext, cdf: &mut [u16; 2]) -> bool {
     let bit = rav1d_msac_decode_bool(s, cdf[0] as c_uint);
+
     if s.allow_update_cdf() {
         let count = cdf[1];
         let rate = 4 + (count >> 4);
+
         if bit {
             cdf[0] += (1 << 15) - cdf[0] >> rate;
         } else {
@@ -487,7 +516,9 @@ fn rav1d_msac_decode_bool_adapt_rust(s: &mut MsacContext, cdf: &mut [u16; 2]) ->
 )]
 fn rav1d_msac_decode_hi_tok_rust(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 {
     let mut tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
+
     let mut tok = 3 + tok_br;
+
     if tok_br == 3 {
         tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
         tok = 6 + tok_br;
@@ -518,6 +549,7 @@ impl MsacContext {
             data: Some(data),
         };
         let _ = dsp.symbol_adapt16; // Silence unused warnings.
+
         ctx_refill(&mut s);
         s
     }
@@ -529,7 +561,9 @@ impl MsacContext {
 #[inline(always)]
 pub fn rav1d_msac_decode_symbol_adapt4(s: &mut MsacContext, cdf: &mut [u16], n_symbols: u8) -> u8 {
     debug_assert!(n_symbols < 4);
+
     let ret;
+
     cfg_if! {
         if #[cfg(all(feature = "asm", target_feature = "sse2"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
@@ -545,6 +579,7 @@ pub fn rav1d_msac_decode_symbol_adapt4(s: &mut MsacContext, cdf: &mut [u16], n_s
             ret = rav1d_msac_decode_symbol_adapt_rust(s, cdf, n_symbols);
         }
     }
+
     debug_assert!(ret < 4);
     ret as u8 % 4
 }
@@ -555,7 +590,9 @@ pub fn rav1d_msac_decode_symbol_adapt4(s: &mut MsacContext, cdf: &mut [u16], n_s
 #[inline(always)]
 pub fn rav1d_msac_decode_symbol_adapt8(s: &mut MsacContext, cdf: &mut [u16], n_symbols: u8) -> u8 {
     debug_assert!(n_symbols < 8);
+
     let ret;
+
     cfg_if! {
         if #[cfg(all(feature = "asm", target_feature = "sse2"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
@@ -571,6 +608,7 @@ pub fn rav1d_msac_decode_symbol_adapt8(s: &mut MsacContext, cdf: &mut [u16], n_s
             ret = rav1d_msac_decode_symbol_adapt_rust(s, cdf, n_symbols);
         }
     }
+
     debug_assert!(ret < 8);
     ret as u8 % 8
 }
@@ -581,7 +619,9 @@ pub fn rav1d_msac_decode_symbol_adapt8(s: &mut MsacContext, cdf: &mut [u16], n_s
 #[inline(always)]
 pub fn rav1d_msac_decode_symbol_adapt16(s: &mut MsacContext, cdf: &mut [u16], n_symbols: u8) -> u8 {
     debug_assert!(n_symbols < 16);
+
     let ret;
+
     cfg_if! {
         if #[cfg(all(feature = "asm", target_arch = "x86_64"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
@@ -602,6 +642,7 @@ pub fn rav1d_msac_decode_symbol_adapt16(s: &mut MsacContext, cdf: &mut [u16], n_
             ret = rav1d_msac_decode_symbol_adapt_rust(s, cdf, n_symbols);
         }
     }
+
     debug_assert!(ret < 16);
     ret as u8 % 16
 }
@@ -664,6 +705,7 @@ pub fn rav1d_msac_decode_bool(s: &mut MsacContext, f: c_uint) -> bool {
 #[inline(always)]
 pub fn rav1d_msac_decode_hi_tok(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 {
     let ret;
+
     cfg_if! {
         if #[cfg(all(feature = "asm", target_feature = "sse2"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_hi_tok_rust`].
@@ -679,6 +721,7 @@ pub fn rav1d_msac_decode_hi_tok(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 {
             ret = rav1d_msac_decode_hi_tok_rust(s, cdf);
         }
     }
+
     debug_assert!(ret < 16);
     ret % 16
 }

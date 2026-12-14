@@ -5,25 +5,23 @@
 //! This file contains a dummy backend whose only purpose is to let the decoder
 //! run so we can test it in isolation.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use crate::backend::dummy::decoder::Backend;
-use crate::backend::dummy::decoder::Handle;
-use crate::codec::h264::dpb::Dpb;
-use crate::codec::h264::dpb::DpbEntry;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::Slice;
-use crate::codec::h264::parser::SliceHeader;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::picture::PictureData;
-use crate::decoder::stateless::h264::StatelessH264DecoderBackend;
-use crate::decoder::stateless::h264::H264;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::BlockingMode;
+use crate::{
+    backend::dummy::decoder::{Backend, Handle},
+    codec::h264::{
+        dpb::{Dpb, DpbEntry},
+        parser::{Pps, Slice, SliceHeader, Sps},
+        picture::PictureData,
+    },
+    decoder::{
+        stateless::{
+            h264::{StatelessH264DecoderBackend, H264},
+            NewPictureResult, NewStatelessDecoderError, StatelessBackendResult, StatelessDecoder,
+        },
+        BlockingMode,
+    },
+};
 
 impl StatelessH264DecoderBackend for Backend {
     fn new_sequence(&mut self, _: &Rc<Sps>) -> StatelessBackendResult<()> {

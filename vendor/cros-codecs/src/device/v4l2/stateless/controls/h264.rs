@@ -2,62 +2,50 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use v4l2r::bindings::v4l2_ctrl_h264_decode_params;
-use v4l2r::bindings::v4l2_ctrl_h264_pps;
-use v4l2r::bindings::v4l2_ctrl_h264_scaling_matrix;
-use v4l2r::bindings::v4l2_ctrl_h264_sps;
-use v4l2r::bindings::v4l2_h264_dpb_entry;
-use v4l2r::bindings::v4l2_stateless_h264_decode_mode_V4L2_STATELESS_H264_DECODE_MODE_FRAME_BASED as V4L2_STATELESS_H264_DECODE_MODE_FRAME_BASED;
-use v4l2r::bindings::v4l2_stateless_h264_decode_mode_V4L2_STATELESS_H264_DECODE_MODE_SLICE_BASED as V4L2_STATELESS_H264_DECODE_MODE_SLICE_BASED;
-use v4l2r::bindings::v4l2_stateless_h264_start_code_V4L2_STATELESS_H264_START_CODE_ANNEX_B as V4L2_STATELESS_H264_START_CODE_ANNEX_B;
-use v4l2r::bindings::v4l2_stateless_h264_start_code_V4L2_STATELESS_H264_START_CODE_NONE as V4L2_STATELESS_H264_START_CODE_NONE;
-use v4l2r::bindings::V4L2_H264_DECODE_PARAM_FLAG_BOTTOM_FIELD;
-use v4l2r::bindings::V4L2_H264_DECODE_PARAM_FLAG_FIELD_PIC;
-use v4l2r::bindings::V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC;
-use v4l2r::bindings::V4L2_H264_DPB_ENTRY_FLAG_ACTIVE;
-use v4l2r::bindings::V4L2_H264_DPB_ENTRY_FLAG_LONG_TERM;
-use v4l2r::bindings::V4L2_H264_DPB_ENTRY_FLAG_VALID;
-use v4l2r::bindings::V4L2_H264_FRAME_REF;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_BOTTOM_FIELD_PIC_ORDER_IN_FRAME_PRESENT;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_CONSTRAINED_INTRA_PRED;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_DEBLOCKING_FILTER_CONTROL_PRESENT;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_REDUNDANT_PIC_CNT_PRESENT;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_SCALING_MATRIX_PRESENT;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_TRANSFORM_8X8_MODE;
-use v4l2r::bindings::V4L2_H264_PPS_FLAG_WEIGHTED_PRED;
-use v4l2r::bindings::V4L2_H264_SPS_CONSTRAINT_SET0_FLAG;
-use v4l2r::bindings::V4L2_H264_SPS_CONSTRAINT_SET1_FLAG;
-use v4l2r::bindings::V4L2_H264_SPS_CONSTRAINT_SET2_FLAG;
-use v4l2r::bindings::V4L2_H264_SPS_CONSTRAINT_SET3_FLAG;
-use v4l2r::bindings::V4L2_H264_SPS_CONSTRAINT_SET4_FLAG;
-use v4l2r::bindings::V4L2_H264_SPS_CONSTRAINT_SET5_FLAG;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_DELTA_PIC_ORDER_ALWAYS_ZERO;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_DIRECT_8X8_INFERENCE;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_GAPS_IN_FRAME_NUM_VALUE_ALLOWED;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_MB_ADAPTIVE_FRAME_FIELD;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_QPPRIME_Y_ZERO_TRANSFORM_BYPASS;
-use v4l2r::bindings::V4L2_H264_SPS_FLAG_SEPARATE_COLOUR_PLANE;
-use v4l2r::controls::codec::H264DecodeMode;
-use v4l2r::controls::codec::H264DecodeParams;
-use v4l2r::controls::codec::H264StartCode;
-use v4l2r::controls::SafeExtControl;
+use v4l2r::{
+    bindings::{
+        v4l2_ctrl_h264_decode_params, v4l2_ctrl_h264_pps, v4l2_ctrl_h264_scaling_matrix,
+        v4l2_ctrl_h264_sps, v4l2_h264_dpb_entry,
+        v4l2_stateless_h264_decode_mode_V4L2_STATELESS_H264_DECODE_MODE_FRAME_BASED as V4L2_STATELESS_H264_DECODE_MODE_FRAME_BASED,
+        v4l2_stateless_h264_decode_mode_V4L2_STATELESS_H264_DECODE_MODE_SLICE_BASED as V4L2_STATELESS_H264_DECODE_MODE_SLICE_BASED,
+        v4l2_stateless_h264_start_code_V4L2_STATELESS_H264_START_CODE_ANNEX_B as V4L2_STATELESS_H264_START_CODE_ANNEX_B,
+        v4l2_stateless_h264_start_code_V4L2_STATELESS_H264_START_CODE_NONE as V4L2_STATELESS_H264_START_CODE_NONE,
+        V4L2_H264_DECODE_PARAM_FLAG_BOTTOM_FIELD, V4L2_H264_DECODE_PARAM_FLAG_FIELD_PIC,
+        V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC, V4L2_H264_DPB_ENTRY_FLAG_ACTIVE,
+        V4L2_H264_DPB_ENTRY_FLAG_LONG_TERM, V4L2_H264_DPB_ENTRY_FLAG_VALID, V4L2_H264_FRAME_REF,
+        V4L2_H264_PPS_FLAG_BOTTOM_FIELD_PIC_ORDER_IN_FRAME_PRESENT,
+        V4L2_H264_PPS_FLAG_CONSTRAINED_INTRA_PRED,
+        V4L2_H264_PPS_FLAG_DEBLOCKING_FILTER_CONTROL_PRESENT,
+        V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE, V4L2_H264_PPS_FLAG_REDUNDANT_PIC_CNT_PRESENT,
+        V4L2_H264_PPS_FLAG_SCALING_MATRIX_PRESENT, V4L2_H264_PPS_FLAG_TRANSFORM_8X8_MODE,
+        V4L2_H264_PPS_FLAG_WEIGHTED_PRED, V4L2_H264_SPS_CONSTRAINT_SET0_FLAG,
+        V4L2_H264_SPS_CONSTRAINT_SET1_FLAG, V4L2_H264_SPS_CONSTRAINT_SET2_FLAG,
+        V4L2_H264_SPS_CONSTRAINT_SET3_FLAG, V4L2_H264_SPS_CONSTRAINT_SET4_FLAG,
+        V4L2_H264_SPS_CONSTRAINT_SET5_FLAG, V4L2_H264_SPS_FLAG_DELTA_PIC_ORDER_ALWAYS_ZERO,
+        V4L2_H264_SPS_FLAG_DIRECT_8X8_INFERENCE, V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY,
+        V4L2_H264_SPS_FLAG_GAPS_IN_FRAME_NUM_VALUE_ALLOWED,
+        V4L2_H264_SPS_FLAG_MB_ADAPTIVE_FRAME_FIELD,
+        V4L2_H264_SPS_FLAG_QPPRIME_Y_ZERO_TRANSFORM_BYPASS,
+        V4L2_H264_SPS_FLAG_SEPARATE_COLOUR_PLANE,
+    },
+    controls::{
+        codec::{H264DecodeMode, H264DecodeParams, H264StartCode},
+        SafeExtControl,
+    },
+};
 
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::SliceHeader;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::picture::Field;
-use crate::codec::h264::picture::IsIdr;
-use crate::codec::h264::picture::PictureData;
-use crate::codec::h264::picture::RcPictureData;
-use crate::codec::h264::picture::Reference;
-use crate::decoder::stateless::h264::get_raster_from_zigzag_4x4;
-use crate::decoder::stateless::h264::get_raster_from_zigzag_8x8;
+use crate::{
+    codec::h264::{
+        parser::{Pps, SliceHeader, Sps},
+        picture::{Field, IsIdr, PictureData, RcPictureData, Reference},
+    },
+    decoder::stateless::h264::{get_raster_from_zigzag_4x4, get_raster_from_zigzag_8x8},
+};
 
 impl From<&Sps> for v4l2_ctrl_h264_sps {
     fn from(sps: &Sps) -> Self {
         let mut constraint_set_flags: u32 = 0;
+
         if sps.constraint_set0_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET0_FLAG;
         }
@@ -76,7 +64,9 @@ impl From<&Sps> for v4l2_ctrl_h264_sps {
         if sps.constraint_set5_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET5_FLAG;
         }
+
         let mut flags: u32 = 0;
+
         if sps.separate_colour_plane_flag {
             flags |= V4L2_H264_SPS_FLAG_SEPARATE_COLOUR_PLANE;
         }
@@ -125,6 +115,7 @@ impl From<&Sps> for v4l2_ctrl_h264_sps {
 impl From<&Pps> for v4l2_ctrl_h264_pps {
     fn from(pps: &Pps) -> Self {
         let mut flags: u32 = 0;
+
         if pps.entropy_coding_mode_flag {
             flags |= V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE;
         }
@@ -200,6 +191,7 @@ impl From<&V4l2CtrlH264DpbEntry> for v4l2_h264_dpb_entry {
         };
 
         let mut flags: u32 = V4L2_H264_DPB_ENTRY_FLAG_VALID;
+
         if matches!(pic.reference(), Reference::LongTerm | Reference::ShortTerm) {
             flags |= V4L2_H264_DPB_ENTRY_FLAG_ACTIVE;
         }

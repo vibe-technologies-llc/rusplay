@@ -16,7 +16,7 @@ name = "rav1d"
 version = "1.1.0"
 authors = [
     "Rav1d Developers",
-    "Prossimo",
+    "Prossimo"
 ]
 build = "build.rs"
 exclude = [
@@ -26,7 +26,7 @@ exclude = [
     "meson*",
     "tests/",
     "doc/",
-    "package/",
+    "package/"
 ]
 autolib = false
 autobins = false
@@ -51,14 +51,14 @@ default = [
     "asm_arm64_i8mm",
     "asm_arm64_sve2",
     "bitdepth_8",
-    "bitdepth_16",
+    "bitdepth_16"
 ]
 
 [lib]
 name = "rav1d"
 crate-type = [
     "staticlib",
-    "rlib",
+    "rlib"
 ]
 path = "lib.rs"
 
@@ -66,26 +66,26 @@ path = "lib.rs"
 version = "1.5.0"
 
 [dependencies.atomig]
-version = "0.4.0"
+version = "0.4.3"
 features = ["derive"]
 
 [dependencies.bitflags]
-version = "2.4.0"
+version = "2.13.2"
 
 [dependencies.cfg-if]
-version = "1.0.0"
+version = "1.0.5"
 
 [dependencies.libc]
 version = "0.2"
 
 [dependencies.parking_lot]
-version = "0.12.2"
+version = "0.12.5"
 
 [dependencies.paste]
-version = "1.0.14"
+version = "1.0.15"
 
 [dependencies.raw-cpuid]
-version = "11.0.1"
+version = "11.6.0"
 
 [dependencies.strum]
 version = "0.26"
@@ -95,11 +95,11 @@ features = ["derive"]
 version = "1.1.0"
 
 [dependencies.zerocopy]
-version = "0.7.32"
+version = "0.7.35"
 features = ["derive"]
 
 [build-dependencies.cc]
-version = "1.0.79"
+version = "1.14.0"
 
 [build-dependencies.nasm-rs]
 version = "0.3"

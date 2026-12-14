@@ -5,21 +5,19 @@
 // This file contains a dummy backend whose only purpose is to let the decoder
 // run so we can test it in isolation.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use crate::backend::dummy::decoder::Backend;
-use crate::backend::dummy::decoder::Handle;
-use crate::codec::vp8::parser::Header;
-use crate::codec::vp8::parser::MbLfAdjustments;
-use crate::codec::vp8::parser::Segmentation;
-use crate::decoder::stateless::vp8::StatelessVp8DecoderBackend;
-use crate::decoder::stateless::vp8::Vp8;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::BlockingMode;
+use crate::{
+    backend::dummy::decoder::{Backend, Handle},
+    codec::vp8::parser::{Header, MbLfAdjustments, Segmentation},
+    decoder::{
+        stateless::{
+            vp8::{StatelessVp8DecoderBackend, Vp8},
+            NewPictureResult, NewStatelessDecoderError, StatelessBackendResult, StatelessDecoder,
+        },
+        BlockingMode,
+    },
+};
 
 impl StatelessVp8DecoderBackend for Backend {
     fn new_sequence(&mut self, _: &Header) -> StatelessBackendResult<()> {

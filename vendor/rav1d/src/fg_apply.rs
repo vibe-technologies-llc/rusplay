@@ -1,16 +1,22 @@
 #![deny(unsafe_code)]
 
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::BPC;
-use crate::include::dav1d::headers::Rav1dMatrixCoefficients;
-use crate::include::dav1d::headers::Rav1dPixelLayout;
-use crate::include::dav1d::picture::Rav1dPicture;
-use crate::src::align::ArrayDefault;
-use crate::src::filmgrain::Rav1dFilmGrainDSPContext;
-use crate::src::filmgrain::FG_BLOCK_SIZE;
-use crate::src::internal::GrainBD;
-use crate::src::strided::Strided as _;
 use std::cmp;
+
+use crate::{
+    include::{
+        common::bitdepth::{BitDepth, BPC},
+        dav1d::{
+            headers::{Rav1dMatrixCoefficients, Rav1dPixelLayout},
+            picture::Rav1dPicture,
+        },
+    },
+    src::{
+        align::ArrayDefault,
+        filmgrain::{Rav1dFilmGrainDSPContext, FG_BLOCK_SIZE},
+        internal::GrainBD,
+        strided::Strided as _,
+    },
+};
 
 fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
     let mut scaling_array = ArrayDefault::default();
@@ -34,9 +40,12 @@ fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
         let by = p0[1] as isize;
         let ex = p1[0] as usize;
         let ey = p1[1] as isize;
+
         let dx = ex - bx;
         let dy = ey - by;
+
         assert!(dx > 0);
+
         let delta = dy * ((0x10000 + (dx >> 1)) / dx) as isize;
         let mut d = 0x8000;
         for x in 0..dx {
@@ -47,6 +56,7 @@ fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
 
     // Fill up the remaining entries with the final value
     let n = (points[points.len() - 1][0] as usize) << shift_x;
+
     scaling[n..][..scaling_size - n].fill(points[points.len() - 1][1]);
 
     if BD::BPC != BPC::BPC8 {
@@ -57,6 +67,7 @@ fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
             let [p0, p1] = ps.try_into().unwrap();
             let bx = (p0[0] as usize) << shift_x;
             let ex = (p1[0] as usize) << shift_x;
+
             let dx = ex - bx;
             for x in (0..dx).step_by(pad) {
                 let range = scaling[bx + x + pad] as isize - scaling[(bx + x) as usize] as isize;
@@ -87,6 +98,7 @@ pub(crate) fn rav1d_prep_grain<BD: BitDepth>(
 
     // Generate grain LUTs as needed
     let [grain_lut_0, grain_lut_1, grain_lut_2] = &mut grain_lut.0;
+
     dsp.generate_grain_y.call(grain_lut_0, data, bd);
     if data.num_uv_points[0] != 0 || data.chroma_scaling_from_luma {
         dsp.generate_grain_uv[layout()].call(grain_lut_1, grain_lut_0, data, false, bd);
@@ -97,6 +109,7 @@ pub(crate) fn rav1d_prep_grain<BD: BitDepth>(
 
     // Generate scaling LUTs as needed
     let bd = BD::from_c((1 << r#in.p.bpc) - 1);
+
     scaling[0] = generate_scaling::<BD>(bd, &data.y_points[..data.num_y_points as usize]);
     scaling[1] = generate_scaling::<BD>(bd, &data.uv_points[0][..data.num_uv_points[0] as usize]);
     scaling[2] = generate_scaling::<BD>(bd, &data.uv_points[1][..data.num_uv_points[1] as usize]);
@@ -104,10 +117,13 @@ pub(crate) fn rav1d_prep_grain<BD: BitDepth>(
     // Copy over the non-modified planes
     // TODO: eliminate in favor of per-plane refs
     assert!(out.stride[0] == r#in.stride[0]);
+
     let has_chroma = r#in.p.layout != Rav1dPixelLayout::I400 && !data.chroma_scaling_from_luma;
+
     if has_chroma {
         assert!(out.stride[1] == r#in.stride[1]);
     }
+
     let num_points = [
         data.num_y_points,
         data.num_uv_points[0],
@@ -148,6 +164,7 @@ pub(crate) fn rav1d_apply_grain_row<BD: BitDepth>(
 
     if data.num_y_points != 0 {
         let bh = cmp::min(h - row * FG_BLOCK_SIZE, FG_BLOCK_SIZE);
+
         dsp.fgy_32x32xn.call(
             &out_data[0],
             &in_data[0],
@@ -174,6 +191,7 @@ pub(crate) fn rav1d_apply_grain_row<BD: BitDepth>(
         for y in 0..bh {
             let luma = luma + (y as isize * (luma.pixel_stride::<BD>() << ss_y));
             let padding = &mut *(luma + (out.p.w as usize - 1)).slice_mut::<BD>(2);
+
             padding[1] = padding[0];
         }
     }

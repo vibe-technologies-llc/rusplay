@@ -1,31 +1,28 @@
-use crate::include::common::intops::apply_sign;
-use crate::include::dav1d::headers::Rav1dFilterMode;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
-use crate::include::dav1d::headers::Rav1dWarpedMotionType;
-use crate::src::align::Align8;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::disjoint_mut::DisjointMutSlice;
-use crate::src::internal::Bxy;
-use crate::src::levels::BlockLevel;
-use crate::src::levels::BlockPartition;
-use crate::src::levels::CompInterType;
-use crate::src::levels::Mv;
-use crate::src::levels::SegmentId;
-use crate::src::levels::TxfmSize;
-use crate::src::levels::TxfmType;
-use crate::src::levels::DCT_DCT;
-use crate::src::levels::H_ADST;
-use crate::src::levels::H_FLIPADST;
-use crate::src::levels::IDTX;
-use crate::src::levels::V_ADST;
-use crate::src::levels::V_FLIPADST;
-use crate::src::refmvs::RefMvsCandidate;
-use crate::src::tables::TxfmInfo;
-use std::cmp;
-use std::cmp::Ordering;
-use std::ffi::c_int;
-use std::ffi::c_uint;
+use std::{
+    cmp,
+    cmp::Ordering,
+    ffi::{c_int, c_uint},
+};
+
+use crate::{
+    include::{
+        common::intops::apply_sign,
+        dav1d::headers::{
+            Rav1dFilterMode, Rav1dFrameHeader, Rav1dWarpedMotionParams, Rav1dWarpedMotionType,
+        },
+    },
+    src::{
+        align::Align8,
+        disjoint_mut::{DisjointMut, DisjointMutSlice},
+        internal::Bxy,
+        levels::{
+            BlockLevel, BlockPartition, CompInterType, Mv, SegmentId, TxfmSize, TxfmType, DCT_DCT,
+            H_ADST, H_FLIPADST, IDTX, V_ADST, V_FLIPADST,
+        },
+        refmvs::RefMvsCandidate,
+        tables::TxfmInfo,
+    },
+};
 
 #[derive(Default)]
 pub struct BlockContext {
@@ -304,8 +301,10 @@ pub fn get_poc_diff(order_hint_n_bits: u8, poc0: c_int, poc1: c_int) -> c_int {
     if order_hint_n_bits == 0 {
         return 0;
     }
+
     let mask = 1 << order_hint_n_bits - 1;
     let diff = poc0 - poc1;
+
     return (diff & mask - 1) - (diff & mask);
 }
 
@@ -322,6 +321,7 @@ pub fn get_jnt_comp_ctx(
 ) -> u8 {
     let d0 = get_poc_diff(order_hint_n_bits, ref0poc as c_int, poc as c_int).abs();
     let d1 = get_poc_diff(order_hint_n_bits, poc as c_int, ref1poc as c_int).abs();
+
     let offset = (d0 == d1) as u8;
     let [a_ctx, l_ctx] = [(a, xb4), (l, yb4)].map(|(al, b4)| {
         (*al.comp_type.index(b4 as usize) >= Some(CompInterType::Avg)
@@ -396,9 +396,11 @@ pub fn av1_get_fwd_ref_ctx(
 
     if have_top && *a.intra.index(xb4 as usize) == 0 {
         let ref0 = *a.r#ref[0].index(xb4 as usize);
+
         if ref0 < 4 {
             cnt[ref0 as usize] += 1;
         }
+
         let ref1 = *a.r#ref[1].index(xb4 as usize);
         if a.comp_type.index(xb4 as usize).is_some() && ref1 < 4 {
             cnt[ref1 as usize] += 1;
@@ -407,9 +409,11 @@ pub fn av1_get_fwd_ref_ctx(
 
     if have_left && *l.intra.index(yb4 as usize) == 0 {
         let ref0 = *l.r#ref[0].index(yb4 as usize);
+
         if ref0 < 4 {
             cnt[ref0 as usize] += 1;
         }
+
         let ref1 = *l.r#ref[1].index(yb4 as usize);
         if l.comp_type.index(yb4 as usize).is_some() && ref1 < 4 {
             cnt[ref1 as usize] += 1;
@@ -435,9 +439,11 @@ pub fn av1_get_fwd_ref_1_ctx(
 
     if have_top && *a.intra.index(xb4 as usize) == 0 {
         let ref0 = *a.r#ref[0].index(xb4 as usize);
+
         if ref0 < 2 {
             cnt[ref0 as usize] += 1;
         }
+
         let ref1 = *a.r#ref[1].index(xb4 as usize);
         if a.comp_type.index(xb4 as usize).is_some() && ref1 < 2 {
             cnt[ref1 as usize] += 1;
@@ -446,9 +452,11 @@ pub fn av1_get_fwd_ref_1_ctx(
 
     if have_left && *l.intra.index(yb4 as usize) == 0 {
         let ref0 = *l.r#ref[0].index(yb4 as usize);
+
         if ref0 < 2 {
             cnt[ref0 as usize] += 1;
         }
+
         let ref1 = *l.r#ref[1].index(yb4 as usize);
         if l.comp_type.index(yb4 as usize).is_some() && ref1 < 2 {
             cnt[ref1 as usize] += 1;
@@ -471,9 +479,11 @@ pub fn av1_get_fwd_ref_2_ctx(
 
     if have_top && *a.intra.index(xb4 as usize) == 0 {
         let ref0 = *a.r#ref[0].index(xb4 as usize);
+
         if (ref0 ^ 2) < 2 {
             cnt[(ref0 - 2) as usize] += 1;
         }
+
         let ref1 = *a.r#ref[1].index(xb4 as usize);
         if a.comp_type.index(xb4 as usize).is_some() && (ref1 ^ 2) < 2 {
             cnt[(ref1 - 2) as usize] += 1;
@@ -482,9 +492,11 @@ pub fn av1_get_fwd_ref_2_ctx(
 
     if have_left && *l.intra.index(yb4 as usize) == 0 {
         let ref0 = *l.r#ref[0].index(yb4 as usize);
+
         if (ref0 ^ 2) < 2 {
             cnt[(ref0 - 2) as usize] += 1;
         }
+
         let ref1 = *l.r#ref[1].index(yb4 as usize);
         if l.comp_type.index(yb4 as usize).is_some() && (ref1 ^ 2) < 2 {
             cnt[(ref1 - 2) as usize] += 1;
@@ -507,9 +519,11 @@ pub fn av1_get_bwd_ref_ctx(
 
     if have_top && *a.intra.index(xb4 as usize) == 0 {
         let ref0 = *a.r#ref[0].index(xb4 as usize);
+
         if ref0 >= 4 {
             cnt[(ref0 - 4) as usize] += 1;
         }
+
         let ref1 = *a.r#ref[1].index(xb4 as usize);
         if a.comp_type.index(xb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
@@ -518,9 +532,11 @@ pub fn av1_get_bwd_ref_ctx(
 
     if have_left && *l.intra.index(yb4 as usize) == 0 {
         let ref0 = *l.r#ref[0].index(yb4 as usize);
+
         if ref0 >= 4 {
             cnt[(ref0 - 4) as usize] += 1;
         }
+
         let ref1 = *l.r#ref[1].index(yb4 as usize);
         if l.comp_type.index(yb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
@@ -545,9 +561,11 @@ pub fn av1_get_bwd_ref_1_ctx(
 
     if have_top && *a.intra.index(xb4 as usize) == 0 {
         let ref0 = *a.r#ref[0].index(xb4 as usize);
+
         if ref0 >= 4 {
             cnt[(ref0 - 4) as usize] += 1;
         }
+
         let ref1 = *a.r#ref[1].index(xb4 as usize);
         if a.comp_type.index(xb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
@@ -556,9 +574,11 @@ pub fn av1_get_bwd_ref_1_ctx(
 
     if have_left && *l.intra.index(yb4 as usize) == 0 {
         let ref0 = *l.r#ref[0].index(yb4 as usize);
+
         if ref0 >= 4 {
             cnt[(ref0 - 4) as usize] += 1;
         }
+
         let ref1 = *l.r#ref[1].index(yb4 as usize);
         if l.comp_type.index(yb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
@@ -632,6 +652,7 @@ pub fn get_cur_frame_segid(
             let l = *cur_seg_map.index(offset + stride);
             let a = *cur_seg_map.index(offset + 1);
             let al = *cur_seg_map.index(offset);
+
             let seg_ctx = if l == a && al == l {
                 2
             } else if l == a || al == l || a == al {
@@ -682,6 +703,7 @@ pub(crate) fn get_gmv_2d(
                 y: (gmv.matrix[0] >> 13) as i16,
                 x: (gmv.matrix[1] >> 13) as i16,
             };
+
             if hdr.force_integer_mv {
                 fix_int_mv_precision(&mut res);
             }
@@ -692,16 +714,20 @@ pub(crate) fn get_gmv_2d(
         }
         Rav1dWarpedMotionType::Affine => {}
     }
+
     let x = bx4 * 4 + bw4 * 2 - 1;
     let y = by4 * 4 + bh4 * 2 - 1;
+
     let xc = (gmv.matrix[2] - (1 << 16)) * x + gmv.matrix[3] * y + gmv.matrix[0];
     let yc = (gmv.matrix[5] - (1 << 16)) * y + gmv.matrix[4] * x + gmv.matrix[1];
     let shift = 16 - (3 - !hdr.hp as c_int);
     let round = 1 << shift >> 1;
+
     let mut res = Mv {
         y: apply_sign(yc.abs() + round >> shift << !hdr.hp as c_int, yc) as i16,
         x: apply_sign(xc.abs() + round >> shift << !hdr.hp as c_int, xc) as i16,
     };
+
     if hdr.force_integer_mv {
         fix_int_mv_precision(&mut res);
     }

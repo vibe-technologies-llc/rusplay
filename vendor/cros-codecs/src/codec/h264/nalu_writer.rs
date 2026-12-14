@@ -1,11 +1,9 @@
 // Copyright 2024 The ChromiumOS Authors
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
-use std::fmt;
-use std::io::Write;
+use std::{fmt, io::Write};
 
-use crate::bitstream_utils::BitWriter;
-use crate::bitstream_utils::BitWriterError;
+use crate::bitstream_utils::{BitWriter, BitWriterError};
 
 /// Internal wrapper over [`std::io::Write`] for possible emulation prevention
 struct EmulationPrevention<W: Write> {
@@ -195,8 +193,10 @@ mod tests {
     #[test]
     fn simple_bits() {
         let mut buf = Vec::<u8>::new();
+
         {
             let mut writer = NaluWriter::new(&mut buf, false);
+
             writer.write_f(1, true).unwrap();
             writer.write_f(1, false).unwrap();
             writer.write_f(1, false).unwrap();
@@ -206,6 +206,7 @@ mod tests {
             writer.write_f(1, true).unwrap();
             writer.write_f(1, true).unwrap();
         }
+
         assert_eq!(buf, vec![0b10001111u8]);
     }
 
@@ -213,8 +214,10 @@ mod tests {
     fn simple_first_few_ue() {
         fn single_ue(value: u32) -> Vec<u8> {
             let mut buf = Vec::<u8>::new();
+
             {
                 let mut writer = NaluWriter::new(&mut buf, false);
+
                 writer.write_ue(value).unwrap();
             }
             buf
@@ -235,8 +238,10 @@ mod tests {
     #[test]
     fn writer_reader() {
         let mut buf = Vec::<u8>::new();
+
         {
             let mut writer = NaluWriter::new(&mut buf, false);
+
             writer.write_ue(10u32).unwrap();
             writer.write_se(-42).unwrap();
             writer.write_se(3).unwrap();
@@ -251,8 +256,10 @@ mod tests {
         assert_eq!(reader.read_ue::<u32>().unwrap(), 5);
 
         let mut buf = Vec::<u8>::new();
+
         {
             let mut writer = NaluWriter::new(&mut buf, false);
+
             writer.write_se(30).unwrap();
             writer.write_ue(100u32).unwrap();
             writer.write_se(-402).unwrap();
@@ -271,12 +278,14 @@ mod tests {
     fn writer_emulation_prevention() {
         fn test(input: &[u8], bitstream: &[u8]) {
             let mut buf = Vec::<u8>::new();
+
             {
                 let mut writer = NaluWriter::new(&mut buf, true);
                 for byte in input {
                     writer.write_f(8, *byte).unwrap();
                 }
             }
+
             assert_eq!(buf, bitstream);
             {
                 let mut reader = BitReader::new(&buf, true);

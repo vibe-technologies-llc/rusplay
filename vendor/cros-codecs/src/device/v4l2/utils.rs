@@ -2,15 +2,16 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::ffi::c_char;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::{ffi::c_char, path::PathBuf, sync::Arc};
 
-use v4l2r::device::queue::Queue;
-use v4l2r::device::{Device as VideoDevice, DeviceConfig};
-use v4l2r::ioctl::Capability;
-use v4l2r::nix::fcntl::{open, OFlag};
-use v4l2r::nix::sys::stat::Mode;
+use v4l2r::{
+    device::{queue::Queue, Device as VideoDevice, DeviceConfig},
+    ioctl::Capability,
+    nix::{
+        fcntl::{open, OFlag},
+        sys::stat::Mode,
+    },
+};
 use zerocopy::FromZeros;
 
 const MAX_DEVICE_NO: usize = 128;
@@ -91,6 +92,7 @@ pub fn find_media_device(cap: &Capability) -> Option<PathBuf> {
         // MediaDeviceInfo is a struct which contains only fields for which 0 is a valid
         // bit pattern.
         let mut media_device_info = MediaDeviceInfo::new_zeroed();
+
         let media_device_info = unsafe {
             // SAFETY: This should be safe, as the `media_ioc_device_info` ioctl is called with
             //  `media_device` - a valid file descriptor  and `media_device_info` - a valid pointer

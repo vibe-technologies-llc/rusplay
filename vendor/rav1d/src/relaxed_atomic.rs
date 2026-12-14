@@ -1,6 +1,6 @@
-use atomig::Atom;
-use atomig::Atomic;
 use std::sync::atomic::Ordering;
+
+use atomig::{Atom, Atomic};
 
 /// A [`Atomic`] type that can only be accessed
 /// through [`Ordering::Relaxed`] loads and stores,
@@ -43,6 +43,7 @@ impl<T: Atom> RelaxedAtomic<T> {
 impl<T: Atom + Copy> RelaxedAtomic<T> {
     pub fn get_update(&self, f: impl Fn(T) -> T) -> T {
         let old = self.get();
+
         self.set(f(old));
         old
     }

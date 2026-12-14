@@ -2,14 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::Ref;
-use std::cell::RefCell;
-use std::cell::RefMut;
-use std::rc::Rc;
+use std::{
+    cell::{Ref, RefCell, RefMut},
+    rc::Rc,
+};
 
-use crate::codec::h265::parser::Sps;
-use crate::codec::h265::picture::PictureData;
-use crate::codec::h265::picture::Reference;
+use crate::codec::h265::{
+    parser::Sps,
+    picture::{PictureData, Reference},
+};
 
 // Shortcut to refer to a DPB entry.
 //
@@ -107,6 +108,7 @@ impl<T: Clone> Dpb<T> {
         log::debug!("Draining the DPB.");
 
         let mut pics = vec![];
+
         while let Some(pic) = self.bump(true) {
             pics.push(pic);
         }
@@ -207,6 +209,7 @@ impl<T: Clone> Dpb<T> {
         self.entries.retain(|e| {
             let pic = e.0.borrow();
             let retain = pic.needed_for_output || pic.is_ref();
+
             log::debug!("Retaining pic POC: {}: {}", pic.pic_order_cnt_val, retain);
             retain
         })
@@ -223,6 +226,7 @@ impl<T: Clone> Dpb<T> {
         }
 
         let mut pic = picture.borrow_mut();
+
         log::debug!(
             "Stored picture POC {:?}, the DPB length is {:?}",
             pic.pic_order_cnt_val,

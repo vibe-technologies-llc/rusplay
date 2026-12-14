@@ -2,22 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::Ref;
-use std::cell::RefMut;
-use std::fmt;
-use std::rc::Rc;
+use std::{
+    cell::{Ref, RefMut},
+    fmt,
+    rc::Rc,
+};
 
 use log::debug;
 
-use crate::codec::h264::parser::MaxLongTermFrameIdx;
-use crate::codec::h264::parser::RefPicMarkingInner;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::picture::Field;
-use crate::codec::h264::picture::FieldRank;
-use crate::codec::h264::picture::IsIdr;
-use crate::codec::h264::picture::PictureData;
-use crate::codec::h264::picture::RcPictureData;
-use crate::codec::h264::picture::Reference;
+use crate::codec::h264::{
+    parser::{MaxLongTermFrameIdx, RefPicMarkingInner, Sps},
+    picture::{Field, FieldRank, IsIdr, PictureData, RcPictureData, Reference},
+};
 
 pub type DpbPicRefList<'a, H> = Vec<&'a DpbEntry<H>>;
 
@@ -352,6 +348,7 @@ impl<T: Clone> Dpb<T> {
         }
 
         let non_idr_ref = to_insert.is_ref() && matches!(to_insert.is_idr, IsIdr::No);
+
         if non_idr_ref {
             return true;
         }
@@ -395,6 +392,7 @@ impl<T: Clone> Dpb<T> {
         // `find_lowest_poc_for_bumping_mut` always returns the first field, never the second.
         if let FieldRank::First(second_field) = pic.field_rank() {
             let second_field = second_field.upgrade();
+
             drop(pic);
             if let Some(second_field) =
                 second_field.and_then(|f| self.entries.iter_mut().find(|e| Rc::ptr_eq(&f, &e.pic)))
@@ -488,6 +486,7 @@ impl<T: Clone> Dpb<T> {
     /// Bumps the DPB if needed. DPB bumping is described on C.4.5.3.
     pub fn bump_as_needed(&mut self, current_pic: &PictureData) -> Vec<Option<T>> {
         let mut pics = vec![];
+
         while self.needs_bumping(current_pic) && self.len() >= self.max_num_reorder_frames {
             match self.bump() {
                 Some(pic) => pics.push(pic),
@@ -649,6 +648,7 @@ impl<T: Clone> Dpb<T> {
 
         let is_frame = matches!(pic.field, Field::Frame);
         let to_mark_as_long = &self.entries[to_mark_as_long_pos].pic;
+
         to_mark_as_long.borrow_mut().set_reference(Reference::LongTerm, is_frame);
         to_mark_as_long.borrow_mut().long_term_frame_idx = long_term_frame_idx;
 
@@ -876,6 +876,7 @@ impl<T: Clone> Dpb<T> {
     fn swap_b1_if_needed(b0: &DpbPicRefList<T>, b1: &mut DpbPicRefList<T>) {
         if b1.len() > 1 && b0.len() == b1.len() {
             let mut equals = true;
+
             for (x1, x2) in b0.iter().zip(b1.iter()) {
                 if !Rc::ptr_eq(&x1.pic, &x2.pic) {
                     equals = false;
@@ -918,6 +919,7 @@ impl<T: Clone> Dpb<T> {
             found
         }) {
             let pic = ref_frame_list.remove(position);
+
             ref_pic_list.push(pic);
         }
 
@@ -950,9 +952,11 @@ impl<T: Clone> Dpb<T> {
         let mut ref_pic_list_p0 = vec![];
 
         let mut ref_frame_list_0_short_term: Vec<_> = self.short_term_refs_iter().collect();
+
         Self::sort_frame_num_wrap_descending(&mut ref_frame_list_0_short_term);
 
         let mut ref_frame_list_long_term: Vec<_> = self.long_term_refs_iter().collect();
+
         Self::sort_long_term_pic_num_ascending(&mut ref_frame_list_long_term);
 
         // 8.2.4.2.5
@@ -977,7 +981,10 @@ impl<T: Clone> Dpb<T> {
 
     // 8.2.4.2.3 Initialization process for reference picture lists for B slices
     // in frames
-    fn build_ref_pic_list_b(&self, cur_pic: &PictureData) -> (DpbPicRefList<'_, T>, DpbPicRefList<'_, T>) {
+    fn build_ref_pic_list_b(
+        &self,
+        cur_pic: &PictureData,
+    ) -> (DpbPicRefList<'_, T>, DpbPicRefList<'_, T>) {
         let mut short_term_refs: Vec<_> =
             self.short_term_refs_iter().filter(|h| !h.pic.borrow().is_second_field()).collect();
 
@@ -1014,6 +1021,7 @@ impl<T: Clone> Dpb<T> {
             .filter(|h| !h.pic.borrow().nonexisting)
             .filter(|h| !h.pic.borrow().is_second_field())
             .collect();
+
         Self::sort_long_term_pic_num_ascending(&mut long_term_refs);
 
         ref_pic_list_b0.extend(long_term_refs.clone());
@@ -1141,6 +1149,7 @@ impl<T: Clone> Dpb<T> {
 
         // 8.2.4.2.5
         let field = cur_pic.field;
+
         Self::init_ref_field_pic_list(
             field,
             Reference::ShortTerm,

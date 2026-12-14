@@ -9,52 +9,36 @@ mod v4l2;
 #[cfg(feature = "vaapi")]
 mod vaapi;
 
-use std::collections::btree_map::Entry;
-use std::io::Cursor;
-use std::os::fd::AsFd;
-use std::os::fd::BorrowedFd;
-use std::rc::Rc;
+use std::{
+    collections::btree_map::Entry,
+    io::Cursor,
+    os::fd::{AsFd, BorrowedFd},
+    rc::Rc,
+};
 
-use anyhow::anyhow;
-use anyhow::Context;
+use anyhow::{anyhow, Context};
 use log::debug;
 use thiserror::Error;
 
-use crate::codec::h264::dpb::Dpb;
-use crate::codec::h264::dpb::DpbEntry;
-use crate::codec::h264::dpb::DpbPicRefList;
-use crate::codec::h264::dpb::MmcoError;
-use crate::codec::h264::dpb::ReferencePicLists;
-use crate::codec::h264::parser::MaxLongTermFrameIdx;
-use crate::codec::h264::parser::Nalu;
-use crate::codec::h264::parser::NaluType;
-use crate::codec::h264::parser::Parser;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::RefPicListModification;
-use crate::codec::h264::parser::Slice;
-use crate::codec::h264::parser::SliceHeader;
-use crate::codec::h264::parser::SliceType;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::picture::Field;
-use crate::codec::h264::picture::FieldRank;
-use crate::codec::h264::picture::IsIdr;
-use crate::codec::h264::picture::PictureData;
-use crate::codec::h264::picture::RcPictureData;
-use crate::codec::h264::picture::Reference;
-use crate::decoder::stateless::DecodeError;
-use crate::decoder::stateless::DecodingState;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessCodec;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::stateless::StatelessVideoDecoder;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::decoder::DecoderEvent;
-use crate::decoder::StreamInfo;
-use crate::Resolution;
+use crate::{
+    codec::h264::{
+        dpb::{Dpb, DpbEntry, DpbPicRefList, MmcoError, ReferencePicLists},
+        parser::{
+            MaxLongTermFrameIdx, Nalu, NaluType, Parser, Pps, RefPicListModification, Slice,
+            SliceHeader, SliceType, Sps,
+        },
+        picture::{Field, FieldRank, IsIdr, PictureData, RcPictureData, Reference},
+    },
+    decoder::{
+        stateless::{
+            DecodeError, DecodingState, NewPictureResult, StatelessBackendResult, StatelessCodec,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+            StatelessVideoDecoder,
+        },
+        BlockingMode, DecodedHandle, DecoderEvent, StreamInfo,
+    },
+    Resolution,
+};
 
 pub fn get_raster_from_zigzag_8x8(src: [u8; 64], dst: &mut [u8; 64]) {
     const ZIGZAG_8X8: [usize; 64] = [
@@ -167,7 +151,7 @@ impl From<&Sps> for NegotiationInfo {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum RefPicList {
     RefPicList0,
     RefPicList1,
@@ -410,6 +394,7 @@ where
                         (abs_frame_num - 1) / sps.num_ref_frames_in_pic_order_cnt_cycle as u32;
                     let frame_num_in_pic_order_cnt_cycle =
                         (abs_frame_num - 1) % sps.num_ref_frames_in_pic_order_cnt_cycle as u32;
+
                     expected_pic_order_cnt =
                         pic_order_cnt_cycle_cnt as i32 * sps.expected_delta_per_pic_order_cnt_cycle;
 
@@ -826,6 +811,7 @@ where
         let max_dpb_frames = sps.max_dpb_frames();
         let interlaced = !sps.frame_mbs_only_flag;
         let max_num_order_frames = sps.max_num_order_frames() as usize;
+
         let max_num_reorder_frames =
             if max_num_order_frames > max_dpb_frames { 0 } else { max_num_order_frames };
 
@@ -963,10 +949,12 @@ where
 
         let mut unused_short_term_frame_num =
             (self.codec.prev_ref_pic_info.frame_num + 1) % sps.max_frame_num();
+
         while unused_short_term_frame_num != frame_num {
             let max_frame_num = sps.max_frame_num();
 
             let mut pic = PictureData::new_non_existing(unused_short_term_frame_num, timestamp);
+
             self.codec.compute_pic_order_count(&mut pic, sps)?;
 
             self.codec.dpb.update_pic_nums(unused_short_term_frame_num, max_frame_num, &pic);
@@ -1000,6 +988,7 @@ where
         timestamp: u64,
     ) -> anyhow::Result<PictureData> {
         let mut pic = PictureData::new_from_slice(slice, sps, timestamp, first_field);
+
         self.codec.compute_pic_order_count(&mut pic, sps)?;
 
         if matches!(pic.is_idr, IsIdr::Yes { .. }) {
@@ -1113,6 +1102,7 @@ where
                     }
                     Entry::Occupied(mut current_macroblock) => {
                         let current_macroblock = current_macroblock.get_mut();
+
                         if slice.header.first_mb_in_slice >= *current_macroblock {
                             log::trace!("first_mb_in_slice does not increase monotically, expect corrupted output");
                         }
@@ -1142,6 +1132,7 @@ where
         // A slice can technically refer to another PPS.
         let pps =
             self.codec.parser.get_pps(slice.header.pic_parameter_set_id).context("Invalid PPS")?;
+
         cur_pic.pps = Rc::clone(pps);
 
         // Make sure that no negotiation is possible mid-picture. How could it?
@@ -1258,6 +1249,7 @@ where
         self.wait_for_drc_flush()?;
 
         let mut cursor = Cursor::new(bitstream);
+
         let nalu = Nalu::next(&mut cursor).map_err(|err| DecodeError::ParseFrameError(err))?;
 
         if nalu.header.type_ == NaluType::Sps {
@@ -1347,16 +1339,20 @@ where
 
 #[cfg(test)]
 pub mod tests {
-    use crate::bitstream_utils::NalIterator;
-    use crate::codec::h264::parser::Nalu;
-    use crate::decoder::stateless::h264::H264;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use crate::{
+        bitstream_utils::NalIterator,
+        codec::h264::parser::Nalu,
+        decoder::{
+            stateless::{
+                h264::H264,
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the dummy decoder, in both blocking and non-blocking modes.
     fn test_decoder_dummy(test: &TestStream, blocking_mode: BlockingMode) {

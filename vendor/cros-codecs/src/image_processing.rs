@@ -2,17 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#[cfg(feature = "v4l2")]
+use std::arch::aarch64::*;
 use std::cmp::min;
-
-use crate::video_frame::{VideoFrame, UV_PLANE, U_PLANE, V_PLANE, Y_PLANE};
-use crate::DecodedFormat;
 
 /// TODO(greenjustin): This entire file should be replaced with LibYUV.
 use byteorder::ByteOrder;
 use byteorder::LittleEndian;
 
-#[cfg(feature = "v4l2")]
-use std::arch::aarch64::*;
+use crate::{
+    video_frame::{VideoFrame, UV_PLANE, U_PLANE, V_PLANE, Y_PLANE},
+    DecodedFormat,
+};
 
 pub const MM21_TILE_WIDTH: usize = 16;
 pub const MM21_TILE_HEIGHT: usize = 32;
@@ -52,6 +53,7 @@ pub fn extend_border_nv12(
 ) {
     assert!(visible_width > 1);
     assert!(visible_height > 1);
+
     for y in 0..visible_height {
         let row_start = y * coded_width;
         for x in visible_width..coded_width {
@@ -60,6 +62,7 @@ pub fn extend_border_nv12(
     }
     for y in visible_height..coded_height {
         let (src, dst) = y_plane.split_at_mut(y * coded_width);
+
         dst[0..coded_width].copy_from_slice(&src[((y - 1) * coded_width)..(y * coded_width)]);
     }
     for y in 0..(visible_height / 2) {
@@ -71,6 +74,7 @@ pub fn extend_border_nv12(
     }
     for y in (visible_height / 2)..(coded_height / 2) {
         let (src, dst) = uv_plane.split_at_mut(y * coded_width);
+
         dst[0..coded_width].copy_from_slice(&src[((y - 1) * coded_width)..(y * coded_width)]);
     }
 }
@@ -151,6 +155,7 @@ pub fn y410_to_i410(
             let y = LittleEndian::read_u16(&[src[1] >> 2 | src[2] << 6, src[2] >> 2 & 0b11]);
             let u = LittleEndian::read_u16(&[src[0], src[1] & 0b11]);
             let v = LittleEndian::read_u16(&[src[2] >> 4 | src[3] << 4, src[3] >> 4 & 0b11]);
+
             LittleEndian::write_u16(dst_y, y);
             LittleEndian::write_u16(dst_u, u);
             LittleEndian::write_u16(dst_v, v);
@@ -170,6 +175,7 @@ pub unsafe fn align_detile(src: *const u8, src_tile_stride: isize, dst: *mut u8,
 
     let remainder = width & mask;
     let width_aligned_down = width & !mask;
+
     if width_aligned_down > 0 {
         detile_row(src, src_tile_stride, dst, width_aligned_down);
     }
@@ -177,6 +183,7 @@ pub unsafe fn align_detile(src: *const u8, src_tile_stride: isize, dst: *mut u8,
     let index = (width_aligned_down / MM21_TILE_WIDTH * (src_tile_stride as usize)) as usize;
     let input_slice =
         std::slice::from_raw_parts(src.offset(index as isize), remainder * bytes_per_pixel);
+
     (&mut vin[0..remainder * bytes_per_pixel])
         .copy_from_slice(&input_slice[0..remainder * bytes_per_pixel]);
 
@@ -186,6 +193,7 @@ pub unsafe fn align_detile(src: *const u8, src_tile_stride: isize, dst: *mut u8,
         dst.offset(width_aligned_down as isize),
         remainder * bytes_per_pixel,
     );
+
     output_slice[0..remainder * bytes_per_pixel]
         .copy_from_slice(&vout[0..remainder * bytes_per_pixel]);
 }
@@ -202,6 +210,7 @@ pub unsafe fn detile_row(
     let mut w = width;
     while w > 0 {
         let v0: uint8x16_t = vld1q_u8(src);
+
         src = src.offset(src_tile_stride as isize);
         w = w - MM21_TILE_WIDTH;
         vst1q_u8(dst, v0);
@@ -229,6 +238,7 @@ pub fn detile_plane(
     }
 
     let mut aligned = true;
+
     if (width & (MM21_TILE_WIDTH - 1)) > 0 {
         aligned = false;
     }
@@ -497,7 +507,9 @@ mod tests {
         let test_expected_output = include_bytes!("test_data/puppets-480x270_20230825.nv12.yuv");
 
         let mut test_output = [0u8; 480 * 288 * 3 / 2];
+
         let (test_y_output, test_uv_output) = test_output.split_at_mut(480 * 288);
+
         mm21_to_nv12(
             &test_input[0..480 * 288],
             480,
@@ -511,6 +523,7 @@ mod tests {
             288,
         )
         .expect("Failed to detile!");
+
         assert_eq!(test_output, *test_expected_output);
     }
 
@@ -520,8 +533,10 @@ mod tests {
         let test_expected_output = include_bytes!("test_data/puppets-480x270_20230825.i420.yuv");
 
         let mut test_output = [0u8; 480 * 288 * 3 / 2];
+
         let (test_y_output, test_uv_output) = test_output.split_at_mut(480 * 288);
         let (test_u_output, test_v_output) = test_uv_output.split_at_mut(480 * 288 / 4);
+
         nv12_to_i420(
             &test_input[0..480 * 288],
             test_y_output,
@@ -529,6 +544,7 @@ mod tests {
             test_u_output,
             test_v_output,
         );
+
         assert_eq!(test_output, *test_expected_output);
     }
 
@@ -538,7 +554,9 @@ mod tests {
         let test_expected_output = include_bytes!("test_data/puppets-480x270_20230825.nv12.yuv");
 
         let mut test_output = [0u8; 480 * 288 * 3 / 2];
+
         let (test_y_output, test_uv_output) = test_output.split_at_mut(480 * 288);
+
         i420_to_nv12(
             &test_input[0..(480 * 288)],
             test_y_output,
@@ -546,6 +564,7 @@ mod tests {
             &test_input[(480 * 288 * 5 / 4)..(480 * 288 * 3 / 2)],
             test_uv_output,
         );
+
         assert_eq!(test_output, *test_expected_output);
     }
 }

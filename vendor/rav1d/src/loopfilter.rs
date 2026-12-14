@@ -1,22 +1,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::common::bitdepth::AsPrimitive;
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::DynPixel;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::align::Align16;
-use crate::src::cpu::CpuFlags;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::ffi_safe::FFISafe;
-use crate::src::internal::Rav1dFrameData;
-use crate::src::lf_mask::Av1FilterLUT;
-use crate::src::strided::Strided as _;
-use crate::src::with_offset::WithOffset;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
+use std::{cmp, ffi::c_int};
+
 use libc::ptrdiff_t;
-use std::cmp;
-use std::ffi::c_int;
 use strum::FromRepr;
 
 #[cfg(all(
@@ -24,6 +10,20 @@ use strum::FromRepr;
     not(any(target_arch = "riscv64", target_arch = "riscv32"))
 ))]
 use crate::include::common::bitdepth::bd_fn;
+use crate::{
+    include::{
+        common::{
+            bitdepth::{AsPrimitive, BitDepth, DynPixel},
+            intops::iclip,
+        },
+        dav1d::picture::Rav1dPictureDataComponentOffset,
+    },
+    src::{
+        align::Align16, cpu::CpuFlags, disjoint_mut::DisjointMut, ffi_safe::FFISafe,
+        internal::Rav1dFrameData, lf_mask::Av1FilterLUT, strided::Strided as _,
+        with_offset::WithOffset, wrap_fn_ptr::wrap_fn_ptr,
+    },
+};
 
 wrap_fn_ptr!(pub unsafe extern "C" fn loopfilter_sb(
     dst_ptr: *mut DynPixel,
@@ -49,6 +49,7 @@ impl loopfilter_sb::Fn {
     ) {
         let dst_ptr = dst.as_mut_ptr::<BD>().cast();
         let stride = dst.stride();
+
         assert!(lvl.offset <= lvl.data.len());
         // SAFETY: `lvl.offset` is in bounds, just checked above.
         let lvl_ptr = unsafe { lvl.data.as_mut_ptr().add(lvl.offset) };
@@ -268,6 +269,7 @@ fn loop_filter<BD: BitDepth>(
                 set_dst_clipped(0, q0 - f1);
 
                 let f = (f1 + 1) >> 1;
+
                 set_dst_clipped(-2, p1 + f);
                 set_dst_clipped(1, q1 - f);
             }
@@ -319,6 +321,7 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
             if vm & xy == 0 {
                 break 'block;
             }
+
             let l = *lvl.data.index(lvl.offset);
             let l = if l != 0 {
                 l
@@ -326,9 +329,11 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
                 let lvl = lvl - 4 * b4_strideb;
                 *lvl.data.index(lvl.offset)
             };
+
             if l == 0 {
                 break 'block;
             }
+
             let h = l >> 4;
             let e = lut.0.e[l as usize];
             let i = lut.0.i[l as usize];
@@ -346,6 +351,7 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
                     4 + 2 * idx
                 }
             };
+
             loop_filter(dst, e, i, h, stridea, strideb, idx, bd);
         }
         xy <<= 1;

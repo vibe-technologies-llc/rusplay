@@ -1,24 +1,25 @@
-use crate::include::common::intops::clip;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::include::dav1d::headers::Rav1dLoopfilterModeRefDeltas;
-use crate::include::dav1d::headers::Rav1dPixelLayout;
-use crate::include::dav1d::headers::Rav1dRestorationType;
-use crate::src::align::Align16;
-use crate::src::align::ArrayDefault;
-use crate::src::ctx::CaseSet;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::internal::Bxy;
-use crate::src::levels::BlockSize;
-use crate::src::levels::SegmentId;
-use crate::src::levels::TxfmSize;
-use crate::src::relaxed_atomic::RelaxedAtomic;
-use crate::src::tables::dav1d_txfm_dimensions;
+use std::{cmp, ffi::c_int, mem::MaybeUninit};
+
 use libc::ptrdiff_t;
 use parking_lot::RwLock;
-use std::cmp;
-use std::ffi::c_int;
-use std::mem::MaybeUninit;
+
+use crate::{
+    include::{
+        common::intops::{clip, iclip},
+        dav1d::headers::{
+            Rav1dFrameHeader, Rav1dLoopfilterModeRefDeltas, Rav1dPixelLayout, Rav1dRestorationType,
+        },
+    },
+    src::{
+        align::{Align16, ArrayDefault},
+        ctx::CaseSet,
+        disjoint_mut::DisjointMut,
+        internal::Bxy,
+        levels::{BlockSize, SegmentId, TxfmSize},
+        relaxed_atomic::RelaxedAtomic,
+        tables::dav1d_txfm_dimensions,
+    },
+};
 
 #[repr(C)]
 pub struct Av1FilterLUT {
@@ -108,6 +109,7 @@ fn decomp_tx(
     tx_masks: &[u16; 2],
 ) {
     debug_assert!(depth <= 2);
+
     let t_dim = &dav1d_txfm_dimensions[from as usize];
 
     let y0 = (y_off * t_dim.h) as usize;
@@ -118,6 +120,7 @@ fn decomp_tx(
     } else {
         (tx_masks[depth] >> (y_off * 4 + x_off)) & 1 != 0
     };
+
     if is_split {
         let sub = t_dim.sub;
 
@@ -136,6 +139,7 @@ fn decomp_tx(
         let lh = cmp::min(2, t_dim.lh);
 
         debug_assert!(t_dim.w == 1 << t_dim.lw && t_dim.w <= 16);
+
         CaseSet::<16, false>::one((), t_dim.w as usize, x0, |case, ()| {
             for y in 0..t_dim.h as usize {
                 case.set(&mut txa[0][0][y0 + y], MaybeUninit::new(lw));
@@ -184,9 +188,11 @@ fn mask_edges_inter(
     for y in 0..h4 {
         let mask = 1u32 << (by4 + y);
         let sidx = (mask >= 0x10000) as usize;
+
         let smask = mask >> (sidx << 4);
         // SAFETY: y < h4 so txa[0][0][y][0] is initialized.
         let txa_y = unsafe { txa[0][0][y][0].assume_init() };
+
         masks[0][bx4][cmp::min(txa_y, l[y]) as usize][sidx].update(|it| it | smask as u16);
     }
 
@@ -194,9 +200,11 @@ fn mask_edges_inter(
     for x in 0..w4 {
         let mask = 1u32 << (bx4 + x);
         let sidx = (mask >= 0x10000) as usize;
+
         let smask = mask >> (sidx << 4);
         // SAFETY: x < h4 so txa[1][0][0][x] is initialized.
         let txa_x = unsafe { txa[1][0][0][x].assume_init() };
+
         masks[1][by4][cmp::min(txa_x, a[x]) as usize][sidx].update(|it| it | smask as u16);
     }
     if !skip {
@@ -204,6 +212,7 @@ fn mask_edges_inter(
         for y in 0..h4 {
             let mask = 1u32 << (by4 + y);
             let sidx = (mask >= 0x10000) as usize;
+
             let smask = mask >> (sidx << 4);
             // SAFETY: y < h4 so txa[0][0][y][0] is initialized.
             let mut ltx = unsafe { txa[0][0][y][0].assume_init() };
@@ -213,12 +222,14 @@ fn mask_edges_inter(
             while x < w4 {
                 // SAFETY: x < w4 and y < h4 so txa[0][0][y][x] is initialized.
                 let rtx = unsafe { txa[0][0][y][x].assume_init() };
+
                 masks[0][bx4 + x][cmp::min(rtx, ltx) as usize][sidx].update(|it| it | smask as u16);
                 ltx = rtx;
                 // SAFETY: x is incremented by tdim.w from previously
                 // initialized element, so we know that this element is a block
                 // edge and also initialized.
                 let step = unsafe { txa[0][1][y][x].assume_init() } as usize;
+
                 x += step;
             }
         }
@@ -229,6 +240,7 @@ fn mask_edges_inter(
         for x in 0..w4 {
             let mask = 1u32 << (bx4 + x);
             let sidx = (mask >= 0x10000) as usize;
+
             let smask = mask >> (sidx << 4);
             // SAFETY: x < w4 so txa[1][0][0][x] is initialized.
             let mut ttx = unsafe { txa[1][0][0][x].assume_init() };
@@ -238,12 +250,14 @@ fn mask_edges_inter(
             while y < h4 {
                 // SAFETY: x < w4 and y < h4 so txa[1][0][y][x] is initialized.
                 let btx = unsafe { txa[1][0][y][x].assume_init() };
+
                 masks[1][by4 + y][cmp::min(ttx, btx) as usize][sidx].update(|it| it | smask as u16);
                 ttx = btx;
                 // SAFETY: y is incremented by tdim.h from previously
                 // initialized element, so we know that this element is a block
                 // edge and also initialized.
                 let step = unsafe { txa[1][1][y][x].assume_init() } as usize;
+
                 y += step;
             }
         }
@@ -258,6 +272,7 @@ fn mask_edges_inter(
     // `MaybeUninit::slice_assume_init_ref` if it is stabilized.
     let txa_slice =
         unsafe { &*(&txa[1][0][h4 - 1][..w4] as *const [MaybeUninit<u8>] as *const [u8]) };
+
     a[..w4].copy_from_slice(txa_slice);
 }
 
@@ -282,7 +297,9 @@ fn mask_edges_intra(
     for y in 0..h4 {
         let mask = 1u32 << (by4 + y);
         let sidx = (mask >= 0x10000) as usize;
+
         let smask = mask >> (sidx << 4);
+
         masks[0][bx4][cmp::min(twl4c, l[y]) as usize][sidx].update(|it| it | smask as u16);
     }
 
@@ -290,6 +307,7 @@ fn mask_edges_intra(
     for x in 0..w4 {
         let mask = 1u32 << (bx4 + x);
         let sidx = (mask >= 0x10000) as usize;
+
         let smask = mask >> (sidx << 4);
         // SAFETY: No other mutable references to this sub-slice exist on other
         // threads.
@@ -301,6 +319,7 @@ fn mask_edges_intra(
     let t = 1u32 << by4;
     let inner = (((t as u64) << h4) - (t as u64)) as u32;
     let inner = [inner as u16, (inner >> 16) as u16];
+
     for x in (hstep..w4).step_by(hstep) {
         // SAFETY: No other mutable references to this sub-slice exist on other
         // threads.
@@ -319,6 +338,7 @@ fn mask_edges_intra(
     let t = 1u32 << bx4;
     let inner = (((t as u64) << w4) - (t as u64)) as u32;
     let inner = [inner as u16, (inner >> 16) as u16];
+
     for y in (vstep..h4).step_by(vstep) {
         if inner[0] != 0 {
             masks[1][by4 + y][thl4c as usize][0].update(|it| it | inner[0]);
@@ -367,7 +387,9 @@ fn mask_edges_chroma(
     for y in 0..ch4 {
         let mask = 1u32 << (cby4 + y);
         let sidx = (mask >= vmax) as usize;
+
         let smask = mask >> (sidx << vbits);
+
         masks[0][cbx4][cmp::min(twl4c, l[y]) as usize][sidx].update(|it| it | smask as u16);
     }
 
@@ -375,7 +397,9 @@ fn mask_edges_chroma(
     for x in 0..cw4 {
         let mask = 1u32 << (cbx4 + x);
         let sidx = (mask >= hmax) as usize;
+
         let smask = mask >> (sidx << hbits);
+
         masks[1][cby4][cmp::min(thl4c, a[x]) as usize][sidx].update(|it| it | smask as u16);
     }
 
@@ -385,6 +409,7 @@ fn mask_edges_chroma(
         let t = 1u32 << cby4;
         let inner = (((t as u64) << ch4) - (t as u64)) as u32;
         let inner = [(inner & ((1 << vmask) - 1)) as u16, (inner >> vmask) as u16];
+
         for x in (hstep..cw4).step_by(hstep) {
             if inner[0] != 0 {
                 masks[0][cbx4 + x][twl4c as usize][0].update(|it| it | inner[0]);
@@ -451,11 +476,13 @@ pub(crate) fn rav1d_create_lf_mask_intra(
 
     if bw4 != 0 && bh4 != 0 {
         let mut level_cache_off = by * b4_stride + bx;
+
         for _y in 0..bh4 {
             for x in 0..bw4 {
                 let idx = 4 * (level_cache_off + x);
                 // `0.., ..2` is for Y
                 let lvl = &mut *level_cache.index_mut((idx + 0.., ..2));
+
                 lvl[0] = filter_level[0][0][0];
                 lvl[1] = filter_level[1][0][0];
             }
@@ -489,11 +516,13 @@ pub(crate) fn rav1d_create_lf_mask_intra(
     let cby4 = by4 >> ss_ver;
 
     let mut level_cache_off = (by >> ss_ver) * b4_stride + (bx >> ss_hor);
+
     for _y in 0..cbh4 {
         for x in 0..cbw4 {
             let idx = 4 * (level_cache_off + x);
             // `2.., ..2` is for UV
             let lvl = &mut *level_cache.index_mut((idx + 2.., ..2));
+
             lvl[0] = filter_level[2][0][0];
             lvl[1] = filter_level[3][0][0];
         }
@@ -549,11 +578,13 @@ pub(crate) fn rav1d_create_lf_mask_inter(
 
     if bw4 != 0 && bh4 != 0 {
         let mut level_cache_off = by * b4_stride + bx;
+
         for _y in 0..bh4 {
             for x in 0..bw4 {
                 let idx = 4 * (level_cache_off + x);
                 // `0.., ..2` is for Y
                 let lvl = &mut *level_cache.index_mut((idx + 0.., ..2));
+
                 lvl[0] = filter_level[0][r#ref][is_gmv];
                 lvl[1] = filter_level[1][r#ref][is_gmv];
             }
@@ -598,11 +629,13 @@ pub(crate) fn rav1d_create_lf_mask_inter(
     let cby4 = by4 >> ss_ver;
 
     let mut level_cache_off = (by >> ss_ver) * b4_stride + (bx >> ss_hor);
+
     for _y in 0..cbh4 {
         for x in 0..cbw4 {
             let idx = 4 * (level_cache_off + x);
             // `2.., ..2` is for UV
             let lvl = &mut *level_cache.index_mut((idx + 2.., ..2));
+
             lvl[0] = filter_level[2][r#ref][is_gmv];
             lvl[1] = filter_level[3][r#ref][is_gmv];
         }
@@ -627,6 +660,7 @@ pub(crate) fn rav1d_create_lf_mask_inter(
 pub fn rav1d_calc_eih(lim_lut: &mut Av1FilterLUT, filter_sharpness: u8) {
     // set E/I/H values from loopfilter level
     let sharp = filter_sharpness;
+
     for level in 0..64 {
         let mut limit = level;
 
@@ -639,7 +673,9 @@ pub fn rav1d_calc_eih(lim_lut: &mut Av1FilterLUT, filter_sharpness: u8) {
         lim_lut.i[level as usize] = limit;
         lim_lut.e[level as usize] = 2 * (level + 2) + limit;
     }
+
     let sharp = sharp as u64;
+
     lim_lut.sharp[0] = sharp + 3 >> 2;
     lim_lut.sharp[1] = if sharp != 0 { 9 - sharp } else { 0xff };
 }
@@ -659,10 +695,12 @@ fn calc_lf_value(
 
     if let Some(mr_delta) = mr_delta {
         let sh = (base >= 32) as c_int;
+
         lflvl_values[0] = [clip(base + mr_delta.ref_delta[0] as i32 * (1 << sh), 0, 63); 2];
         for r in 1..8 {
             for m in 0..2 {
                 let delta = mr_delta.mode_delta[m] + mr_delta.ref_delta[r];
+
                 lflvl_values[r][m] = clip(base + delta as i32 * (1 << sh), 0, 63);
             }
         }

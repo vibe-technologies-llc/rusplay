@@ -2,61 +2,38 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::any::Any;
-use std::borrow::Borrow;
-use std::rc::Rc;
+use std::{any::Any, borrow::Borrow, rc::Rc};
 
 use anyhow::Context;
-use libva::BufferType;
-use libva::Display;
-use libva::EncCodedBuffer;
-use libva::EncPictureParameter;
-use libva::EncPictureParameterBufferH264;
-use libva::EncSequenceParameter;
-use libva::EncSequenceParameterBufferH264;
-use libva::EncSliceParameter;
-use libva::EncSliceParameterBufferH264;
-use libva::H264EncFrameCropOffsets;
-use libva::H264EncPicFields;
-use libva::H264EncSeqFields;
-use libva::H264VuiFields;
-use libva::Picture;
-use libva::PictureH264;
-use libva::Surface;
-use libva::SurfaceMemoryDescriptor;
-use libva::VAProfile;
-use libva::VA_INVALID_ID;
-use libva::VA_PICTURE_H264_LONG_TERM_REFERENCE;
-use libva::VA_PICTURE_H264_SHORT_TERM_REFERENCE;
+use libva::{
+    BufferType, Display, EncCodedBuffer, EncPictureParameter, EncPictureParameterBufferH264,
+    EncSequenceParameter, EncSequenceParameterBufferH264, EncSliceParameter,
+    EncSliceParameterBufferH264, H264EncFrameCropOffsets, H264EncPicFields, H264EncSeqFields,
+    H264VuiFields, Picture, PictureH264, Surface, SurfaceMemoryDescriptor, VAProfile,
+    VA_INVALID_ID, VA_PICTURE_H264_LONG_TERM_REFERENCE, VA_PICTURE_H264_SHORT_TERM_REFERENCE,
+};
 
-use crate::backend::vaapi::encoder::tunings_to_libva_rc;
-use crate::backend::vaapi::encoder::CodedOutputPromise;
-use crate::backend::vaapi::encoder::Reconstructed;
-use crate::backend::vaapi::encoder::VaapiBackend;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::Profile;
-use crate::codec::h264::parser::SliceHeader;
-use crate::codec::h264::parser::Sps;
-use crate::encoder::h264::EncoderConfig;
-use crate::encoder::h264::H264;
-use crate::encoder::stateless::h264::predictor::MAX_QP;
-use crate::encoder::stateless::h264::predictor::MIN_QP;
-use crate::encoder::stateless::h264::BackendRequest;
-use crate::encoder::stateless::h264::DpbEntry;
-use crate::encoder::stateless::h264::DpbEntryMeta;
-use crate::encoder::stateless::h264::IsReference;
-use crate::encoder::stateless::h264::StatelessEncoder;
-use crate::encoder::stateless::h264::StatelessH264EncoderBackend;
-use crate::encoder::stateless::ReadyPromise;
-use crate::encoder::stateless::StatelessBackendError;
-use crate::encoder::stateless::StatelessBackendResult;
-use crate::encoder::stateless::StatelessVideoEncoderBackend;
-use crate::encoder::EncodeResult;
-use crate::encoder::RateControl;
-use crate::video_frame::VideoFrame;
-use crate::BlockingMode;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::encoder::{
+        tunings_to_libva_rc, CodedOutputPromise, Reconstructed, VaapiBackend,
+    },
+    codec::h264::parser::{Pps, Profile, SliceHeader, Sps},
+    encoder::{
+        h264::{EncoderConfig, H264},
+        stateless::{
+            h264::{
+                predictor::{MAX_QP, MIN_QP},
+                BackendRequest, DpbEntry, DpbEntryMeta, IsReference, StatelessEncoder,
+                StatelessH264EncoderBackend,
+            },
+            ReadyPromise, StatelessBackendError, StatelessBackendResult,
+            StatelessVideoEncoderBackend,
+        },
+        EncodeResult, RateControl,
+    },
+    video_frame::VideoFrame,
+    BlockingMode, Fourcc, Resolution,
+};
 
 type Request<'l, H> = BackendRequest<H, Reconstructed>;
 
@@ -147,6 +124,7 @@ where
         };
 
         let mut offset_for_ref_frame = [0i32; 256];
+
         offset_for_ref_frame[..255].copy_from_slice(&sps.offset_for_ref_frame[..]);
 
         BufferType::EncSequenceParameter(EncSequenceParameter::H264(
@@ -418,6 +396,7 @@ where
         // TODO: Use packed headers to supply slice header with nalu start code of size 4 and get
         // rid of this hack.
         let mut coded_output = request.coded_output;
+
         coded_output.push(0);
 
         // libva will handle the synchronization of reconstructed surface with implicit fences.
@@ -461,35 +440,31 @@ impl<V: VideoFrame> StatelessEncoder<V, VaapiBackend<V::MemDescriptor, Surface<V
 
 #[cfg(test)]
 pub(super) mod tests {
-    use libva::Display;
-    use libva::UsageHint;
-    use libva::VAEntrypoint::VAEntrypointEncSliceLP;
-    use libva::VAProfile::VAProfileH264Main;
-    use libva::VA_RT_FORMAT_YUV420;
+    use libva::{
+        Display, UsageHint, VAEntrypoint::VAEntrypointEncSliceLP, VAProfile::VAProfileH264Main,
+        VA_RT_FORMAT_YUV420,
+    };
 
     use super::*;
-    use crate::backend::vaapi::encoder::tests::upload_test_frame_nv12;
-    use crate::backend::vaapi::encoder::tests::TestFrameGenerator;
-    use crate::backend::vaapi::surface_pool::PooledVaSurface;
-    use crate::backend::vaapi::surface_pool::VaSurfacePool;
-    use crate::codec::h264::parser::Level;
-    use crate::codec::h264::parser::PpsBuilder;
-    use crate::codec::h264::parser::Profile;
-    use crate::codec::h264::parser::SliceHeaderBuilder;
-    use crate::codec::h264::parser::SliceType;
-    use crate::codec::h264::parser::SpsBuilder;
-    use crate::decoder::FramePool;
-    use crate::encoder::simple_encode_loop;
-    use crate::encoder::stateless::h264::BackendRequest;
-    use crate::encoder::stateless::h264::EncoderConfig;
-    use crate::encoder::stateless::h264::StatelessEncoder;
-    use crate::encoder::stateless::BackendPromise;
-    use crate::encoder::stateless::StatelessEncoderBackendImport;
-    use crate::encoder::FrameMetadata;
-    use crate::encoder::Tunings;
-    use crate::FrameLayout;
-    use crate::PlaneLayout;
-    use crate::Resolution;
+    use crate::{
+        backend::vaapi::{
+            encoder::tests::{upload_test_frame_nv12, TestFrameGenerator},
+            surface_pool::{PooledVaSurface, VaSurfacePool},
+        },
+        codec::h264::parser::{
+            Level, PpsBuilder, Profile, SliceHeaderBuilder, SliceType, SpsBuilder,
+        },
+        decoder::FramePool,
+        encoder::{
+            simple_encode_loop,
+            stateless::{
+                h264::{BackendRequest, EncoderConfig, StatelessEncoder},
+                BackendPromise, StatelessEncoderBackendImport,
+            },
+            FrameMetadata, Tunings,
+        },
+        FrameLayout, PlaneLayout, Resolution,
+    };
 
     #[test]
     // Ignore this test by default as it requires libva-compatible hardware.
@@ -499,6 +474,7 @@ pub(super) mod tests {
         type Surface = libva::Surface<Descriptor>;
         const WIDTH: u32 = 256;
         const HEIGHT: u32 = 256;
+
         let fourcc = b"NV12".into();
 
         let frame_layout = FrameLayout {
@@ -609,6 +585,7 @@ pub(super) mod tests {
             use std::io::Write;
 
             use crate::codec::h264::synthesizer::Synthesizer;
+
             let mut out = std::fs::File::create("test_simple_encode_slice.h264").unwrap();
 
             Synthesizer::<'_, Sps, &mut std::fs::File>::synthesize(3, &sps, &mut out, true)
@@ -687,7 +664,9 @@ pub(super) mod tests {
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
         if write_to_file {
             use std::io::Write;
+
             let mut out = std::fs::File::create("test_vaapi_encoder.h264").unwrap();
+
             out.write_all(&bitstream).unwrap();
             out.flush().unwrap();
         }

@@ -1,10 +1,13 @@
-use crate::src::const_fn::const_for;
+use std::{
+    ffi::c_uint,
+    num::NonZero,
+    sync::atomic::{AtomicU32, Ordering},
+    thread::available_parallelism,
+};
+
 use bitflags::bitflags;
-use std::ffi::c_uint;
-use std::num::NonZero;
-use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering;
-use std::thread::available_parallelism;
+
+use crate::src::const_fn::const_for;
 
 #[cfg(not(any(
     target_arch = "x86",
@@ -101,6 +104,7 @@ impl CpuFlags {
         ];
 
         let mut combined_flags = Self::empty();
+
         const_for!(i in 0..individual_flags.len() => {
             combined_flags = combined_flags.union(individual_flags[i]);
         });
@@ -156,6 +160,7 @@ impl CpuFlags {
 
                 let vendor = cpu_id.get_vendor_info()?;
                 let is_amd = vendor.as_str() == "AuthenticAMD";
+
                 if !is_amd {
                     return None;
                 }

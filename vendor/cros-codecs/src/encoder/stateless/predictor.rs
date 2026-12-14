@@ -2,15 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::collections::VecDeque;
-use std::rc::Rc;
+use std::{collections::VecDeque, rc::Rc};
 
-use crate::encoder::stateless::Predictor;
-use crate::encoder::EncodeError;
-use crate::encoder::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::RateControl;
-use crate::encoder::Tunings;
+use crate::encoder::{
+    stateless::Predictor, EncodeError, EncodeResult, FrameMetadata, RateControl, Tunings,
+};
 
 /// Implementation of [`LowDelay`] prediction structure. See [`LowDelay`] for details.
 ///
@@ -89,6 +85,7 @@ where
 
             // SAFETY: checked in loop condition
             let (_, tunings) = self.tunings_queue.pop_front().unwrap();
+
             log::info!("Applying tuning {tunings:?}");
             self.apply_tunings(&tunings)?;
             self.tunings = tunings;
@@ -101,6 +98,7 @@ where
         log::trace!("Pending frames in the queue: {}", self.queue.len());
 
         let mut requests = Vec::new();
+
         while let Some((input, meta)) = self.queue.pop_front() {
             self.pop_tunings()?;
 
@@ -122,6 +120,7 @@ where
                 break;
             } else {
                 log::trace!("Requesting interframe for timestamp={}", meta.timestamp);
+
                 let request = self.request_interframe(input, meta)?;
 
                 requests.push(request);
@@ -182,6 +181,7 @@ where
         self.try_tunings(&tunings)?;
 
         let when_counter = self.counter + self.queue.len();
+
         self.tunings_queue.push_back((when_counter, tunings));
 
         Ok(())
@@ -195,9 +195,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::Fourcc;
-
     use super::*;
+    use crate::Fourcc;
 
     #[derive(Debug, PartialEq, Eq)]
     enum MockRequest {
@@ -284,9 +283,11 @@ mod tests {
         requests.extend(predictor.reconstructed(2).unwrap());
 
         assert_eq!(predictor.tunings, tunings_prev);
+
         requests.extend(predictor.reconstructed(3).unwrap());
 
         assert_eq!(predictor.tunings, tunings_next);
+
         requests.extend(predictor.reconstructed(4).unwrap());
 
         assert_eq!(
@@ -325,6 +326,7 @@ mod tests {
 
         for i in 0..FRAME_COUNT {
             let keyframe = i % KEYFRAME_REQUEST_PERIOD == 0;
+
             requests.extend(predictor.new_frame(i, dummy_frame_meta(i as u64, keyframe)).unwrap());
         }
 
@@ -333,6 +335,7 @@ mod tests {
         }
 
         let mut expected = Vec::new();
+
         for i in 0..FRAME_COUNT {
             if (i % IDR_PERIOD as u32 == 0) || (i % KEYFRAME_REQUEST_PERIOD) == 0 {
                 expected.push(MockRequest::KeyFrameRequest(i, tunings.clone()));

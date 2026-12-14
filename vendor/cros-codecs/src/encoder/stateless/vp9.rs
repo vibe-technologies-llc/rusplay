@@ -4,21 +4,18 @@
 
 use std::rc::Rc;
 
-use crate::codec::vp9::parser::Header;
-use crate::encoder::stateless::vp9::predictor::LowDelayVP9;
-use crate::encoder::stateless::BitstreamPromise;
-use crate::encoder::stateless::Predictor;
-use crate::encoder::stateless::StatelessBackendResult;
-use crate::encoder::stateless::StatelessCodec;
-use crate::encoder::stateless::StatelessEncoderExecute;
-use crate::encoder::stateless::StatelessVideoEncoderBackend;
-use crate::encoder::vp9::EncoderConfig;
-use crate::encoder::vp9::VP9;
-use crate::encoder::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::PredictionStructure;
-use crate::encoder::Tunings;
-use crate::BlockingMode;
+use crate::{
+    codec::vp9::parser::Header,
+    encoder::{
+        stateless::{
+            vp9::predictor::LowDelayVP9, BitstreamPromise, Predictor, StatelessBackendResult,
+            StatelessCodec, StatelessEncoderExecute, StatelessVideoEncoderBackend,
+        },
+        vp9::{EncoderConfig, VP9},
+        EncodeResult, FrameMetadata, PredictionStructure, Tunings,
+    },
+    BlockingMode,
+};
 
 mod predictor;
 
@@ -95,6 +92,7 @@ where
         self.predictor_frame_count -= 1;
 
         log::trace!("submitting new request");
+
         let (recon, bitstream) = self.backend.encode_frame(request)?;
 
         // Wrap promise from backend with headers and metadata

@@ -2,9 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+use std::{
+    ptr,
+    time::{Duration, Instant},
+};
+
 use cros_codecs::image_processing::*;
-use std::ptr;
-use std::time::{Duration, Instant};
 
 const K_NUMBER_OF_TEST_CYCLES: u64 = 2000;
 const K_ADDR_ALIGN: usize = 16;
@@ -17,17 +20,23 @@ fn test_mm21_to_nv12_perf() {
 
     // Byte align test input.
     let mut aligned_input = [0u8; (K_DATA_LEN + K_ADDR_ALIGN)];
+
     let mut index = K_ADDR_ALIGN - (ptr::addr_of!(aligned_input[0]) as usize % K_ADDR_ALIGN);
+
     let input_data = aligned_input.get_mut(index..(index + K_DATA_LEN)).unwrap();
+
     input_data.copy_from_slice(test_input);
 
     // Byte align test output.
     let mut aligned_output = [0u8; (K_DATA_LEN + K_ADDR_ALIGN)];
+
     index = K_ADDR_ALIGN - (ptr::addr_of!(aligned_output[0]) as usize % K_ADDR_ALIGN);
+
     let output_data = aligned_output.get_mut(index..(index + K_DATA_LEN)).unwrap();
     let (test_y_output, test_uv_output) = output_data.split_at_mut(480 * 288);
 
     let start_time = Instant::now();
+
     for _cycle in 0..K_NUMBER_OF_TEST_CYCLES {
         let _ = mm21_to_nv12(
             &input_data[0..480 * 288],
@@ -61,10 +70,12 @@ fn test_nv12_to_i420_perf() {
     let test_expected_output = include_bytes!("../src/test_data/puppets-480x270_20230825.i420.yuv");
 
     let mut test_output = [0u8; 480 * 288 * 3 / 2];
+
     let (test_y_output, test_uv_output) = test_output.split_at_mut(480 * 288);
     let (test_u_output, test_v_output) = test_uv_output.split_at_mut(480 * 288 / 4);
 
     let start_time = Instant::now();
+
     for _cycle in 0..K_NUMBER_OF_TEST_CYCLES {
         let _ = nv12_to_i420(
             &test_input[0..480 * 288],
@@ -100,9 +111,11 @@ fn test_i420_to_nv12_perf() {
     let test_expected_output = include_bytes!("../src/test_data/puppets-480x270_20230825.nv12.yuv");
 
     let mut test_output = [0u8; 480 * 288 * 3 / 2];
+
     let (test_y_output, test_uv_output) = test_output.split_at_mut(480 * 288);
 
     let start_time = Instant::now();
+
     for _cycle in 0..K_NUMBER_OF_TEST_CYCLES {
         let _ = i420_to_nv12(
             &test_input[0..(480 * 288)],

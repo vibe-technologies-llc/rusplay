@@ -2,21 +2,20 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::ops::Deref;
-use std::rc::Rc;
-use std::rc::Weak;
+use std::{
+    cell::RefCell,
+    ops::Deref,
+    rc::{Rc, Weak},
+};
 
 use log::debug;
 
-use crate::codec::h264::parser::MaxLongTermFrameIdx;
-use crate::codec::h264::parser::RefPicMarking;
-use crate::codec::h264::parser::Slice;
-use crate::codec::h264::parser::SliceType;
-use crate::codec::h264::parser::Sps;
-use crate::Resolution;
+use crate::{
+    codec::h264::parser::{MaxLongTermFrameIdx, RefPicMarking, Slice, SliceType, Sps},
+    Resolution,
+};
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Field {
     #[default]
     Frame,
@@ -35,7 +34,7 @@ impl Field {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Reference {
     #[default]
     None,
@@ -43,7 +42,7 @@ pub enum Reference {
     LongTerm,
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IsIdr {
     #[default]
     No,
@@ -54,7 +53,7 @@ pub enum IsIdr {
 
 /// The rank of a field, i.e. whether it is the first or second one to be parsed from the stream.
 /// This is unrelated to the `Field` type, as the first field can be either `Top` or `Bottom`.
-#[derive(Default, Debug)]
+#[derive(Debug, Default)]
 pub enum FieldRank {
     /// Frame has a single field.
     #[default]
@@ -119,7 +118,7 @@ pub struct PictureData {
 /// the first field can only point to the second one after the latter is available as a Rc. Methods
 /// [`PictureData::into_rc`] and [`PictureData::split_frame`] take care of this, and is this only
 /// producer of this type, ensuring all instances are correct.
-#[derive(Default, Debug, Clone)]
+#[derive(Clone, Debug, Default)]
 pub struct RcPictureData {
     pic: Rc<RefCell<PictureData>>,
 }

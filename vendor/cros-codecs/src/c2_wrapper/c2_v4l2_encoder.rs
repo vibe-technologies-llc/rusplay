@@ -4,22 +4,21 @@
 
 use std::sync::Arc;
 
-use crate::backend::v4l2::encoder::find_device_with_capture;
-use crate::backend::v4l2::encoder::MmapingCapture;
-use crate::c2_wrapper::c2_encoder::C2EncoderBackend;
-use crate::encoder::stateful::h264::v4l2::V4L2StatefulH264Encoder;
-use crate::encoder::stateful::vp8::v4l2::V4L2StatefulVP8Encoder;
-use crate::encoder::stateful::vp9::v4l2::V4L2StatefulVP9Encoder;
-use crate::encoder::VideoEncoder;
-use crate::video_frame::V4l2VideoFrame;
-use crate::video_frame::VideoFrame;
-use crate::DecodedFormat;
-use crate::EncodedFormat;
-use crate::Fourcc;
-use crate::Resolution;
+use v4l2r::device::{Device, DeviceConfig};
 
-use v4l2r::device::Device;
-use v4l2r::device::DeviceConfig;
+use crate::{
+    backend::v4l2::encoder::{find_device_with_capture, MmapingCapture},
+    c2_wrapper::c2_encoder::C2EncoderBackend,
+    encoder::{
+        stateful::{
+            h264::v4l2::V4L2StatefulH264Encoder, vp8::v4l2::V4L2StatefulVP8Encoder,
+            vp9::v4l2::V4L2StatefulVP9Encoder,
+        },
+        VideoEncoder,
+    },
+    video_frame::{V4l2VideoFrame, VideoFrame},
+    DecodedFormat, EncodedFormat, Fourcc, Resolution,
+};
 
 fn v4l2_format_to_coded_size(format: &v4l2r::Format) -> Resolution {
     let stride = format.plane_fmt[0].bytesperline;
@@ -69,6 +68,7 @@ impl C2EncoderBackend for C2V4L2Encoder {
                     Default::default(),
                 )
                 .map_err(|err| format!("Error initializing encoder! {:?}", err))?;
+
                 let coded_format = encoder
                     .backend()
                     .output_format()
@@ -92,6 +92,7 @@ impl C2EncoderBackend for C2V4L2Encoder {
                     Default::default(),
                 )
                 .map_err(|err| format!("Error initializing encoder! {:?}", err))?;
+
                 let coded_format = encoder
                     .backend()
                     .output_format()
@@ -115,6 +116,7 @@ impl C2EncoderBackend for C2V4L2Encoder {
                     Default::default(),
                 )
                 .map_err(|err| format!("Error initializing encoder! {:?}", err))?;
+
                 let coded_format = encoder
                     .backend()
                     .output_format()

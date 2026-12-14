@@ -2,25 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use v4l2r::bindings::v4l2_ctrl_vp8_frame;
-use v4l2r::bindings::V4L2_VP8_FRAME_FLAG_KEY_FRAME;
-use v4l2r::bindings::V4L2_VP8_FRAME_FLAG_MB_NO_SKIP_COEFF;
-use v4l2r::bindings::V4L2_VP8_FRAME_FLAG_SHOW_FRAME;
-use v4l2r::bindings::V4L2_VP8_FRAME_FLAG_SIGN_BIAS_ALT;
-use v4l2r::bindings::V4L2_VP8_FRAME_FLAG_SIGN_BIAS_GOLDEN;
-use v4l2r::bindings::V4L2_VP8_LF_ADJ_ENABLE;
-use v4l2r::bindings::V4L2_VP8_LF_DELTA_UPDATE;
-use v4l2r::bindings::V4L2_VP8_LF_FILTER_TYPE_SIMPLE;
-use v4l2r::bindings::V4L2_VP8_SEGMENT_FLAG_DELTA_VALUE_MODE;
-use v4l2r::bindings::V4L2_VP8_SEGMENT_FLAG_ENABLED;
-use v4l2r::bindings::V4L2_VP8_SEGMENT_FLAG_UPDATE_FEATURE_DATA;
-use v4l2r::bindings::V4L2_VP8_SEGMENT_FLAG_UPDATE_MAP;
-use v4l2r::controls::codec::Vp8Frame;
-use v4l2r::controls::SafeExtControl;
+use v4l2r::{
+    bindings::{
+        v4l2_ctrl_vp8_frame, V4L2_VP8_FRAME_FLAG_KEY_FRAME, V4L2_VP8_FRAME_FLAG_MB_NO_SKIP_COEFF,
+        V4L2_VP8_FRAME_FLAG_SHOW_FRAME, V4L2_VP8_FRAME_FLAG_SIGN_BIAS_ALT,
+        V4L2_VP8_FRAME_FLAG_SIGN_BIAS_GOLDEN, V4L2_VP8_LF_ADJ_ENABLE, V4L2_VP8_LF_DELTA_UPDATE,
+        V4L2_VP8_LF_FILTER_TYPE_SIMPLE, V4L2_VP8_SEGMENT_FLAG_DELTA_VALUE_MODE,
+        V4L2_VP8_SEGMENT_FLAG_ENABLED, V4L2_VP8_SEGMENT_FLAG_UPDATE_FEATURE_DATA,
+        V4L2_VP8_SEGMENT_FLAG_UPDATE_MAP,
+    },
+    controls::{codec::Vp8Frame, SafeExtControl},
+};
 
-use crate::codec::vp8::parser::Header;
-use crate::codec::vp8::parser::MbLfAdjustments;
-use crate::codec::vp8::parser::Segmentation;
+use crate::codec::vp8::parser::{Header, MbLfAdjustments, Segmentation};
 
 #[derive(Default)]
 pub struct V4l2CtrlVp8FrameParams {
@@ -47,6 +41,7 @@ impl V4l2CtrlVp8FrameParams {
         self.handle.lf.padding = 0;
 
         let mut flags: u32 = 0;
+
         if hdr.filter_type {
             flags |= V4L2_VP8_LF_FILTER_TYPE_SIMPLE;
         }
@@ -91,6 +86,7 @@ impl V4l2CtrlVp8FrameParams {
         self.handle.segment.padding = 0;
 
         let mut flags: u32 = 0;
+
         if segmentation.segmentation_enabled {
             flags |= V4L2_VP8_SEGMENT_FLAG_ENABLED;
         }
@@ -154,6 +150,7 @@ impl V4l2CtrlVp8FrameParams {
         self.handle.alt_frame_ts = alt_frame_ts * 1000;
 
         let mut flags: u32 = 0;
+
         if hdr.key_frame {
             flags |= V4L2_VP8_FRAME_FLAG_KEY_FRAME;
         }

@@ -36,6 +36,7 @@ const DIV_LUT_PREC_BITS: u32 = 14;
 /// This function extracts the location of the most significant bit in x.
 pub fn floor_log2(mut x: u32) -> u32 {
     assert!(x > 0);
+
     let mut s = 0;
 
     while x != 0 {
@@ -105,6 +106,7 @@ pub fn find_latest_forward(
     latest_order_hint: &mut i32,
 ) -> i32 {
     let mut _ref = -1;
+
     for i in 0..NUM_REF_FRAMES {
         let hint = shifted_order_hints[i];
         if !used_frame[i] && hint < cur_frame_hint && (_ref < 0 || hint >= *latest_order_hint) {
@@ -167,6 +169,7 @@ pub fn round2signed(x: i32, n: u32) -> Result<i32, String> {
 pub fn resolve_divisor(d: i32) -> Result<(u32, i32), String> {
     let abs_d = u32::try_from(d.abs()).unwrap(); // abs cannot return a negative
     let n = floor_log2(abs_d);
+
     let e = abs_d - (1 << n);
 
     let f = if n > DIV_LUT_BITS { round2(e, n - DIV_LUT_BITS) } else { e << (DIV_LUT_BITS - n) };

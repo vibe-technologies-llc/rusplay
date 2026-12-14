@@ -5,17 +5,20 @@
 #[cfg(test)]
 mod tests {
     const CCDEC_BINARY: &str = "ccdec";
-    use std::env::current_exe;
-    use std::fs;
-    use std::path::Path;
-    use std::path::PathBuf;
-    use std::process::{Command, ExitStatus};
+    use std::{
+        env::current_exe,
+        fs,
+        path::{Path, PathBuf},
+        process::{Command, ExitStatus},
+    };
 
     fn cros_codecs_decode(codec_path: &str, input_format: &str) {
         let (test_binary_path, test_file_path) = get_test_paths(codec_path);
+
         assert!(Path::new(codec_path).is_dir(), "{} is not a valid path", codec_path);
 
         let mut all_execute_success = true;
+
         for entry in fs::read_dir(codec_path).unwrap().flatten() {
             let path = entry.path();
             // Only run the test on bitstreams with available json file containing its md5 checksum.
@@ -40,13 +43,16 @@ mod tests {
                 }
             }
         }
+
         assert!(all_execute_success, "One or more cros-codecs decode tests failed.");
     }
 
     type ExecuteResult = Result<ExitStatus, String>;
     fn execute(test_binary_path: &PathBuf, args: &[&str]) -> ExecuteResult {
         let mut command = Command::new(test_binary_path);
+
         command.args(args);
+
         let output = command.status();
 
         match output {
@@ -94,12 +100,14 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     fn av1_decode() {
         const AV1_DATA_PATH: &str = "src/codec/av1/test_data";
+
         cros_codecs_decode(AV1_DATA_PATH, "av1");
     }
 
     #[test]
     fn h264_decode() {
         const H264_DATA_PATH: &str = "src/codec/h264/test_data";
+
         cros_codecs_decode(H264_DATA_PATH, "h264");
     }
 
@@ -107,18 +115,21 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     fn h265_decode() {
         const H265_DATA_PATH: &str = "src/codec/h265/test_data";
+
         cros_codecs_decode(H265_DATA_PATH, "h265");
     }
 
     #[test]
     fn vp8_decode() {
         const VP8_DATA_PATH: &str = "src/codec/vp8/test_data";
+
         cros_codecs_decode(VP8_DATA_PATH, "vp8");
     }
 
     #[test]
     fn vp9_decode() {
         const VP9_DATA_PATH: &str = "src/codec/vp9/test_data";
+
         cros_codecs_decode(VP9_DATA_PATH, "vp9");
     }
 }

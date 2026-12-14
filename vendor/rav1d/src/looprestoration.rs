@@ -1,43 +1,39 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::common::bitdepth::AsPrimitive;
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::DynPixel;
-use crate::include::common::bitdepth::LeftPixelRow;
-use crate::include::common::bitdepth::ToPrimitive;
-use crate::include::common::bitdepth::BPC;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::align::AlignedVec64;
-use crate::src::cpu::CpuFlags;
-use crate::src::cursor::CursorMut;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::ffi_safe::FFISafe;
-use crate::src::strided::Strided as _;
-use crate::src::tables::dav1d_sgr_x_by_x;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
+use std::{
+    cmp,
+    ffi::{c_int, c_uint},
+    iter, mem,
+    ops::Add,
+    slice,
+};
+
 use bitflags::bitflags;
 use libc::ptrdiff_t;
-use std::cmp;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::iter;
-use std::mem;
-use std::ops::Add;
-use std::slice;
 use to_method::To;
-use zerocopy::AsBytes;
-use zerocopy::FromBytes;
-use zerocopy::FromZeroes;
+use zerocopy::{AsBytes, FromBytes, FromZeroes};
 
 #[cfg(all(
     feature = "asm",
     any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
 ))]
 use crate::include::common::bitdepth::bd_fn;
-
 #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
 use crate::include::common::bitdepth::bpc_fn;
+use crate::{
+    include::{
+        common::{
+            bitdepth::{AsPrimitive, BitDepth, DynPixel, LeftPixelRow, ToPrimitive, BPC},
+            intops::iclip,
+        },
+        dav1d::picture::Rav1dPictureDataComponentOffset,
+    },
+    src::{
+        align::AlignedVec64, cpu::CpuFlags, cursor::CursorMut, disjoint_mut::DisjointMut,
+        ffi_safe::FFISafe, strided::Strided as _, tables::dav1d_sgr_x_by_x,
+        wrap_fn_ptr::wrap_fn_ptr,
+    },
+};
 
 bitflags! {
     #[derive(Clone, Copy)]
@@ -60,7 +56,7 @@ impl LrEdgeFlags {
     }
 }
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C)]
 pub struct LooprestorationParamsSgr {
     pub s0: u32,
@@ -90,6 +86,7 @@ impl LooprestorationParams {
         const _: () = assert!(
             mem::size_of::<LooprestorationParams>() >= mem::size_of::<LooprestorationParamsSgr>()
         );
+
         let _: () = assert!(
             mem::align_of::<LooprestorationParams>() >= mem::align_of::<LooprestorationParamsSgr>()
         );
@@ -191,7 +188,9 @@ fn padding<BD: BitDepth>(
     edges: LrEdgeFlags,
 ) {
     let left = &left[..stripe_h];
+
     assert!(stripe_h > 0);
+
     let stride = p.pixel_stride::<BD>();
 
     let [have_left, have_right, have_top, have_bottom] = [
@@ -201,6 +200,7 @@ fn padding<BD: BitDepth>(
         LrEdgeFlags::BOTTOM,
     ]
     .map(|lr_have| edges.contains(lr_have));
+
     let [have_left_3, have_right_3] = [have_left, have_right].map(|have| 3 * have as usize);
 
     // Copy more pixels if we don't have to pad them
@@ -216,26 +216,31 @@ fn padding<BD: BitDepth>(
         let (above_1, above_2) = if stride < 0 {
             lpf_guard = lpf
                 .slice_as::<_, BD::Pixel>(((lpf_off + stride) as usize.., ..abs_stride + unit_w));
+
             let above_2 = &*lpf_guard;
             let above_1 = &above_2[abs_stride..];
             (above_1, above_2)
         } else {
             lpf_guard = lpf.slice_as((lpf_off as usize.., ..abs_stride + unit_w));
+
             let above_1 = &*lpf_guard;
             let above_2 = &above_1[abs_stride..];
             (above_1, above_2)
         };
+
         BD::pixel_copy(dst_l, above_1, unit_w);
         BD::pixel_copy(&mut dst_l[REST_UNIT_STRIDE..], above_1, unit_w);
         BD::pixel_copy(&mut dst_l[2 * REST_UNIT_STRIDE..], above_2, unit_w);
     } else {
         // Pad with first row
         let p = &*p.slice::<BD>(unit_w);
+
         BD::pixel_copy(dst_l, p, unit_w);
         BD::pixel_copy(&mut dst_l[REST_UNIT_STRIDE..], p, unit_w);
         BD::pixel_copy(&mut dst_l[2 * REST_UNIT_STRIDE..], p, unit_w);
         if have_left {
             let left = &left[0][1..];
+
             BD::pixel_copy(dst_l, left, 3);
             BD::pixel_copy(&mut dst_l[REST_UNIT_STRIDE..], left, left.len());
             BD::pixel_copy(&mut dst_l[2 * REST_UNIT_STRIDE..], left, left.len());
@@ -243,6 +248,7 @@ fn padding<BD: BitDepth>(
     }
 
     let dst_tl = &mut dst_l[3 * REST_UNIT_STRIDE..];
+
     if have_bottom {
         // Copy next loop filtered rows
         let offset = lpf_off + (6 + if stride < 0 { 1 } else { 0 }) * stride;
@@ -252,6 +258,7 @@ fn padding<BD: BitDepth>(
         } else {
             (lpf, &lpf[abs_stride..])
         };
+
         BD::pixel_copy(&mut dst_tl[stripe_h * REST_UNIT_STRIDE..], below_1, unit_w);
         BD::pixel_copy(
             &mut dst_tl[(stripe_h + 1) * REST_UNIT_STRIDE..],
@@ -267,6 +274,7 @@ fn padding<BD: BitDepth>(
         // Pad with last row
         let src = p + ((stripe_h - 1) as isize * stride);
         let src = &*src.slice::<BD>(unit_w);
+
         BD::pixel_copy(&mut dst_tl[stripe_h * REST_UNIT_STRIDE..], src, unit_w);
         BD::pixel_copy(
             &mut dst_tl[(stripe_h + 1) * REST_UNIT_STRIDE..],
@@ -280,6 +288,7 @@ fn padding<BD: BitDepth>(
         );
         if have_left {
             let left = &left[stripe_h - 1][1..];
+
             BD::pixel_copy(&mut dst_tl[stripe_h * REST_UNIT_STRIDE..], left, left.len());
             BD::pixel_copy(
                 &mut dst_tl[(stripe_h + 1) * REST_UNIT_STRIDE..],
@@ -296,8 +305,10 @@ fn padding<BD: BitDepth>(
 
     // Inner UNIT_WxSTRIPE_H
     let len = unit_w - have_left_3;
+
     for j in 0..stripe_h {
         let p = p + have_left_3 + (j as isize * stride);
+
         BD::pixel_copy(
             &mut dst_tl[j * REST_UNIT_STRIDE + have_left_3..],
             &p.slice::<BD>(len),
@@ -310,6 +321,7 @@ fn padding<BD: BitDepth>(
         for j in 0..stripe_h + 6 {
             let row_last = dst_l[(unit_w - 1) + j * REST_UNIT_STRIDE];
             let pad = &mut dst_l[unit_w + j * REST_UNIT_STRIDE..];
+
             BD::pixel_set(pad, row_last, 3);
         }
     }
@@ -323,6 +335,7 @@ fn padding<BD: BitDepth>(
             // so we recalculate `dst_l` here.
             // `3 * (have_left == 0) as c_int` simplifies to `3 * 1` and then `3`.
             let val = dst[3 + offset];
+
             BD::pixel_set(&mut dst[offset..], val, 3);
         }
     } else {
@@ -372,6 +385,7 @@ unsafe extern "C" fn wiener_c_erased<BD: BitDepth>(
     // SAFETY: Was passed as `FFISafe::new(_)` in `loop_restoration_filter::Fn::call`.
     let lpf = unsafe { FFISafe::get(lpf) };
     let lpf_ptr = lpf_ptr.cast();
+
     let lpf_off = reconstruct_lpf_offset::<BD>(lpf, lpf_ptr);
     let bd = BD::from_c(bitdepth_max);
     let w = w as usize;
@@ -410,7 +424,9 @@ fn wiener_rust<BD: BitDepth>(
     let bitdepth = bd.bitdepth().as_::<c_int>();
     let round_bits_h = 3 + (bitdepth == 12) as c_int * 2;
     let rounding_off_h = 1 << round_bits_h - 1;
+
     let clip_limit = 1 << bitdepth + 1 + 7 - round_bits_h;
+
     for (tmp, hor) in tmp
         .chunks_exact(REST_UNIT_STRIDE)
         .zip(hor.chunks_exact_mut(REST_UNIT_STRIDE))
@@ -444,6 +460,7 @@ fn wiener_rust<BD: BitDepth>(
             }
 
             let p = p + (j as isize * p.pixel_stride::<BD>()) + i;
+
             *p.index_mut::<BD>() =
                 iclip(sum + rounding_off_v >> round_bits_v, 0, bd.into_c()).as_();
         }
@@ -491,17 +508,22 @@ fn boxsum3<BD: BitDepth>(
         let mut sum_v = &mut sum[x..];
         let mut sumsq_v = &mut sumsq[x..];
         let mut s = &src[x..];
+
         let mut a: c_int = s[0].as_();
+
         let mut a2 = a * a;
         let mut b: c_int = s[REST_UNIT_STRIDE].as_();
+
         let mut b2 = b * b;
 
         // We skip the first 2 rows, as they are skipped in the next loop and
         // we don't need the last 2 row as it is skipped in the next loop
         for _ in 2..h - 2 {
             s = &s[REST_UNIT_STRIDE..];
+
             let c: c_int = s[REST_UNIT_STRIDE].as_();
             let c2 = c * c;
+
             sum_v = &mut sum_v[REST_UNIT_STRIDE..];
             sumsq_v = &mut sumsq_v[REST_UNIT_STRIDE..];
             sum_v[0] = (a + b + c).as_();
@@ -529,6 +551,7 @@ fn boxsum3<BD: BitDepth>(
         for x in 2..w - 2 {
             let c = sum[x + 1];
             let c2 = sumsq[x + 1];
+
             sum[x] = a + b + c;
             sumsq[x] = a2 + b2 + c2;
             a = b;
@@ -580,12 +603,16 @@ fn boxsum5<BD: BitDepth>(
         let mut sumsq_v = &mut sumsq[x..];
         let s = &src[x..];
         let mut a: c_int = (s[0]).as_();
+
         let mut a2 = a * a;
         let mut b: c_int = (s[1 * REST_UNIT_STRIDE]).as_();
+
         let mut b2 = b * b;
         let mut c: c_int = (s[2 * REST_UNIT_STRIDE]).as_();
+
         let mut c2 = c * c;
         let mut d: c_int = (s[3 * REST_UNIT_STRIDE]).as_();
+
         let mut d2 = d * d;
 
         let mut s = &src[3 * REST_UNIT_STRIDE + x..];
@@ -594,8 +621,10 @@ fn boxsum5<BD: BitDepth>(
         // we don't need the last 2 row as it is skipped in the next loop
         for _ in 2..h - 2 {
             s = &s[REST_UNIT_STRIDE..];
+
             let e: c_int = s[0].as_();
             let e2 = e * e;
+
             sum_v = &mut sum_v[REST_UNIT_STRIDE..];
             sumsq_v = &mut sumsq_v[REST_UNIT_STRIDE..];
             sum_v[0] = (a + b + c + d + e).as_();
@@ -627,6 +656,7 @@ fn boxsum5<BD: BitDepth>(
         for x in 2..w - 2 {
             let e = sum[x + 2];
             let e2 = sumsq[x + 2];
+
             sum[x] = a + b + c + d + e;
             sumsq[x] = a2 + b2 + c2 + d2 + e2;
             a = b;
@@ -662,11 +692,13 @@ fn selfguided_filter<BD: BitDepth>(
     let mut sum = [0.as_::<BD::Coef>(); (64 + 2 + 2) * REST_UNIT_STRIDE];
 
     let step = (n == 25) as usize + 1;
+
     if n == 25 {
         boxsum5::<BD>(&mut sumsq, &mut sum, src, w + 6, h + 6);
     } else {
         boxsum3::<BD>(&mut sumsq, &mut sum, src, w + 6, h + 6);
     }
+
     let bitdepth_min_8 = bd.bitdepth() - 8;
 
     let mut a = CursorMut::new(&mut sumsq) + 2 * REST_UNIT_STRIDE + 3;
@@ -674,6 +706,7 @@ fn selfguided_filter<BD: BitDepth>(
 
     let mut aa = a.clone() - REST_UNIT_STRIDE;
     let mut bb = b.clone() - REST_UNIT_STRIDE;
+
     for _ in (-1..h as isize + 1).step_by(step) {
         for i in -1..w as isize + 1 {
             let a = aa[i] + (1 << 2 * bitdepth_min_8 >> 1) >> 2 * bitdepth_min_8;
@@ -717,11 +750,14 @@ fn selfguided_filter<BD: BitDepth>(
 
     let mut src = &src[3 * REST_UNIT_STRIDE + 3..];
     let mut dst = dst.as_mut_slice();
+
     if n == 25 {
         let mut j = 0;
+
         while j < h - 1 {
             for i in 0..w {
                 let (a, b) = (six_neighbors(&b, i as isize), six_neighbors(&a, i as isize));
+
                 dst[i] = ((b - a * src[i].as_::<c_int>() + (1 << 8)) >> 9).as_();
             }
             dst = &mut dst[MAX_RESTORATION_WIDTH..];
@@ -733,6 +769,7 @@ fn selfguided_filter<BD: BitDepth>(
                     b[i].as_::<c_int>() * 6 + (b[i as isize - 1] + b[i + 1]).as_::<c_int>() * 5,
                     a[i] * 6 + (a[i as isize - 1] + a[i + 1]) * 5,
                 );
+
                 dst[i] = (b - a * src[i].as_::<c_int>() + (1 << 7) >> 8).as_();
             }
             dst = &mut dst[MAX_RESTORATION_WIDTH..];
@@ -745,6 +782,7 @@ fn selfguided_filter<BD: BitDepth>(
         if j + 1 == h {
             for i in 0..w {
                 let (a, b) = (six_neighbors(&b, i as isize), six_neighbors(&a, i as isize));
+
                 dst[i] = (b - a * src[i].as_::<c_int>() + (1 << 8) >> 9).as_();
             }
         }
@@ -755,6 +793,7 @@ fn selfguided_filter<BD: BitDepth>(
                     eight_neighbors(&b, i as isize),
                     eight_neighbors(&a, i as isize),
                 );
+
                 dst[i] = (b - a * src[i].as_::<c_int>() + (1 << 8) >> 9).as_();
             }
             dst = &mut dst[384..];
@@ -788,6 +827,7 @@ unsafe extern "C" fn sgr_5x5_c_erased<BD: BitDepth>(
     // SAFETY: Was passed as `FFISafe::new(_)` in `loop_restoration_filter::Fn::call`.
     let lpf = unsafe { FFISafe::get(lpf) };
     let lpf_ptr = lpf_ptr.cast();
+
     let lpf_off = reconstruct_lpf_offset::<BD>(lpf, lpf_ptr);
     let w = w as usize;
     let h = h as usize;
@@ -817,7 +857,9 @@ fn sgr_5x5_rust<BD: BitDepth>(
     let mut dst = [0.as_(); 64 * 384];
 
     padding::<BD>(&mut tmp, p, left, lpf, lpf_off, w, h, edges);
+
     let sgr = params.sgr();
+
     selfguided_filter(&mut dst, &mut tmp, w, h, 25, sgr.s0, bd);
 
     let w0 = sgr.w0 as c_int;
@@ -826,6 +868,7 @@ fn sgr_5x5_rust<BD: BitDepth>(
         let p = &mut *p.slice_mut::<BD>(w);
         for i in 0..w {
             let v = w0 * dst[j * 384 + i].as_::<c_int>();
+
             p[i] = bd.iclip_pixel(p[i].as_::<c_int>() + (v + (1 << 10) >> 11));
         }
     }
@@ -854,6 +897,7 @@ unsafe extern "C" fn sgr_3x3_c_erased<BD: BitDepth>(
     // SAFETY: Was passed as `FFISafe::new(_)` in `loop_restoration_filter::Fn::call`.
     let lpf = unsafe { FFISafe::get(lpf) };
     let lpf_ptr = lpf_ptr.cast();
+
     let lpf_off = reconstruct_lpf_offset::<BD>(lpf, lpf_ptr);
     let w = w as usize;
     let h = h as usize;
@@ -878,7 +922,9 @@ fn sgr_3x3_rust<BD: BitDepth>(
     let mut dst = [0.as_(); 64 * 384];
 
     padding::<BD>(&mut tmp, p, left, lpf, lpf_off, w, h, edges);
+
     let sgr = params.sgr();
+
     selfguided_filter(&mut dst, &mut tmp, w, h, 9, sgr.s1, bd);
 
     let w1 = sgr.w1 as c_int;
@@ -887,6 +933,7 @@ fn sgr_3x3_rust<BD: BitDepth>(
         let p = &mut *p.slice_mut::<BD>(w);
         for i in 0..w {
             let v = w1 * dst[j * 384 + i].as_::<c_int>();
+
             p[i] = bd.iclip_pixel(p[i].as_::<c_int>() + (v + (1 << 10) >> 11));
         }
     }
@@ -915,6 +962,7 @@ unsafe extern "C" fn sgr_mix_c_erased<BD: BitDepth>(
     // SAFETY: Was passed as `FFISafe::new(_)` in `loop_restoration_filter::Fn::call`.
     let lpf = unsafe { FFISafe::get(lpf) };
     let lpf_ptr = lpf_ptr.cast();
+
     let lpf_off = reconstruct_lpf_offset::<BD>(lpf, lpf_ptr);
     let w = w as usize;
     let h = h as usize;
@@ -940,7 +988,9 @@ fn sgr_mix_rust<BD: BitDepth>(
     let mut dst1 = [0.as_(); 64 * 384];
 
     padding::<BD>(&mut tmp, p, left, lpf, lpf_off, w, h, edges);
+
     let sgr = params.sgr();
+
     selfguided_filter(&mut dst0, &mut tmp, w, h, 25, sgr.s0, bd);
     selfguided_filter(&mut dst1, &mut tmp, w, h, 9, sgr.s1, bd);
 
@@ -951,6 +1001,7 @@ fn sgr_mix_rust<BD: BitDepth>(
         let p = &mut *p.slice_mut::<BD>(w);
         for i in 0..w {
             let v = w0 * dst0[j * 384 + i].as_::<c_int>() + w1 * dst1[j * 384 + i].as_::<c_int>();
+
             p[i] = bd.iclip_pixel(p[i].as_::<c_int>() + (v + (1 << 10) >> 11));
         }
     }
@@ -959,12 +1010,12 @@ fn sgr_mix_rust<BD: BitDepth>(
 #[deny(unsafe_op_in_unsafe_fn)]
 #[cfg(all(feature = "asm", target_arch = "arm"))]
 mod neon {
-    use super::*;
-
-    use crate::include::common::bitdepth::bd_fn;
-    use crate::src::align::Align16;
-    use libc::intptr_t;
     use std::ptr;
+
+    use libc::intptr_t;
+
+    use super::*;
+    use crate::{include::common::bitdepth::bd_fn, src::align::Align16};
 
     wrap_fn_ptr!(unsafe extern "C" fn wiener_filter_h(
         dst: *mut i16,
@@ -1073,6 +1124,7 @@ mod neon {
         let filter = &params.filter;
         let mut mid = Align16([0; 68 * 384]);
         let mid_stride = w as usize + 7 & !7;
+
         bd_fn!(wiener_filter_h::decl_fn, BD, wiener_filter_h, neon).call(
             &mut mid.0[2 * mid_stride..],
             left,
@@ -1275,9 +1327,12 @@ mod neon {
         const STRIDE: usize = 384 + 16;
 
         let mut sumsq_mem = Align16([0; STRIDE * 68 + 8]);
+
         let sumsq = &mut sumsq_mem.0[8..];
         let mut sum_mem = Align16([0; STRIDE * 68 + 16]);
+
         let sum = &mut sum_mem.0[16..];
+
         sgr_box3_h::Fn::neon::<BD>().call::<BD>(
             &mut sumsq[2 * STRIDE..],
             &mut sum[2 * STRIDE..],
@@ -1302,6 +1357,7 @@ mod neon {
         }
         if edges.contains(LrEdgeFlags::BOTTOM) {
             let h = h as usize;
+
             sgr_box3_h::Fn::neon::<BD>().call::<BD>(
                 &mut sumsq[(h + 2) * STRIDE..],
                 &mut sum[(h + 2) * STRIDE..],
@@ -1321,8 +1377,10 @@ mod neon {
             h,
             edges,
         );
+
         let a = &mut sumsq[2 * STRIDE..];
         let b = &mut sum[2 * STRIDE..];
+
         sgr_calc_ab::Fn::neon1().call(a, b, w, h, strength, bd);
         sgr_finish_filter::Fn::neon1::<BD>().call::<BD>(tmp, src, a, b, w, h);
     }
@@ -1380,9 +1438,12 @@ mod neon {
         const STRIDE: usize = 384 + 16;
 
         let mut sumsq_mem = Align16([0; STRIDE * 68 + 8]);
+
         let sumsq = &mut sumsq_mem.0[8..];
         let mut sum_mem = Align16([0; STRIDE * 68 + 16]);
+
         let sum = &mut sum_mem.0[16..];
+
         sgr_box5_h::Fn::neon::<BD>().call::<BD>(
             &mut sumsq[2 * STRIDE..],
             &mut sum[2 * STRIDE..],
@@ -1407,6 +1468,7 @@ mod neon {
         }
         if edges.contains(LrEdgeFlags::BOTTOM) {
             let h = h as usize;
+
             sgr_box5_h::Fn::neon::<BD>().call::<BD>(
                 &mut sumsq[(h + 2) * STRIDE..],
                 &mut sum[(h + 2) * STRIDE..],
@@ -1426,8 +1488,10 @@ mod neon {
             h,
             edges,
         );
+
         let a = &mut sumsq[2 * STRIDE..];
         let b = &mut sum[2 * STRIDE..];
+
         sgr_calc_ab::Fn::neon2().call(a, b, w, h, strength, bd);
         sgr_finish_filter::Fn::neon2::<BD>().call::<BD>(tmp, src, a, b, w, h);
     }
@@ -1527,6 +1591,7 @@ mod neon {
         let h = h as c_int;
         let mut tmp = Align16([0; 64 * 384]);
         let sgr = params.sgr();
+
         rav1d_sgr_filter2_neon(&mut tmp, dst, left, lpf, w, h, sgr.s0, edges, bd);
         sgr_weighted1::Fn::neon::<BD>().call(dst, dst, &mut tmp, w, h, sgr.w0, bd);
     }
@@ -1545,6 +1610,7 @@ mod neon {
         let h = h as c_int;
         let mut tmp = Align16([0; 64 * 384]);
         let sgr = params.sgr();
+
         rav1d_sgr_filter1_neon(&mut tmp, dst, left, lpf, w, h, sgr.s1, edges, bd);
         sgr_weighted1::Fn::neon::<BD>().call(dst, dst, &mut tmp, w, h, sgr.w1, bd);
     }
@@ -1564,9 +1630,12 @@ mod neon {
         let mut tmp1 = Align16([0; 64 * 384]);
         let mut tmp2 = Align16([0; 64 * 384]);
         let sgr = params.sgr();
+
         rav1d_sgr_filter2_neon(&mut tmp1, dst, left, lpf, w, h, sgr.s0, edges, bd);
         rav1d_sgr_filter1_neon(&mut tmp2, dst, left, lpf, w, h, sgr.s1, edges, bd);
+
         let wt = [sgr.w0, sgr.w1];
+
         sgr_weighted2::Fn::neon::<BD>().call(dst, dst, &mut tmp1, &mut tmp2, w, h, &wt, bd);
     }
 }
@@ -1574,11 +1643,10 @@ mod neon {
 #[deny(unsafe_op_in_unsafe_fn)]
 #[cfg(all(feature = "asm", target_arch = "aarch64"))]
 mod neon {
-    use super::*;
+    use std::{array, ptr};
 
+    use super::*;
     use crate::src::align::Align16;
-    use std::array;
-    use std::ptr;
 
     fn rotate<const LEN: usize, const MID: usize>(
         a: &mut [*mut i32; LEN],
@@ -1688,6 +1756,7 @@ mod neon {
             bd: BD,
         ) {
             const { assert!(N == 3 || N == 5) };
+
             let sumsq = sumsq.as_mut_ptr();
             let sum = sum.as_mut_ptr();
             let bd = bd.into_c();
@@ -1831,6 +1900,7 @@ mod neon {
             bd: BD,
         ) {
             const { assert!(N == 2 || N == 4) };
+
             let tmp = tmp.0.as_mut_ptr();
             let src_ptr = src.as_ptr::<BD>().cast();
             let src_stride = src.stride();
@@ -1963,6 +2033,7 @@ mod neon {
             .call(&mut tmp3, *dst, a3_ptrs, b3_ptrs, w, h, bd);
 
         let wt = [w0 as i16, w1 as i16];
+
         sgr_weighted2::Fn::neon::<BD>().call(*dst, &tmp5, &tmp3, w, h, &wt, bd);
 
         *dst += h as isize * dst.pixel_stride::<BD>();
@@ -2012,6 +2083,7 @@ mod neon {
             Vert1,
             Vert2,
         }
+
         let mut track = Track::Main;
 
         let sgr = params.sgr();
@@ -2295,6 +2367,7 @@ mod neon {
             Vert2,
             Odd,
         }
+
         let mut track = Track::Main;
 
         let sgr = params.sgr();
@@ -2724,6 +2797,7 @@ mod neon {
             Vert2,
             Odd,
         }
+
         let mut track = Track::Main;
 
         let lr_have_top = edges.contains(LrEdgeFlags::TOP);

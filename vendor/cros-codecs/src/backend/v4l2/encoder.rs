@@ -2,80 +2,55 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::collections::BTreeMap;
-use std::fmt::Debug;
-use std::marker::PhantomData;
-use std::os::fd::AsRawFd;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::{
+    collections::BTreeMap, fmt::Debug, marker::PhantomData, os::fd::AsRawFd, path::PathBuf,
+    sync::Arc,
+};
 
 use nix::sys::stat::fstat;
 use thiserror::Error;
-use v4l2r::bindings::v4l2_streamparm;
-use v4l2r::controls::codec::VideoBitrate;
-use v4l2r::controls::codec::VideoBitrateMode;
-use v4l2r::controls::codec::VideoConstantQuality;
-use v4l2r::controls::codec::VideoForceKeyFrame;
-use v4l2r::controls::codec::VideoHeaderMode;
-use v4l2r::controls::ExtControlTrait;
-use v4l2r::controls::SafeExtControl;
-use v4l2r::device::poller::DeviceEvent;
-use v4l2r::device::poller::PollError;
-use v4l2r::device::poller::Poller;
-use v4l2r::device::queue::direction::Capture;
-use v4l2r::device::queue::direction::Output;
-use v4l2r::device::queue::dqbuf::DqBuffer;
-use v4l2r::device::queue::qbuf::QBuffer;
-use v4l2r::device::queue::BuffersAllocated;
-use v4l2r::device::queue::CreateQueueError;
-use v4l2r::device::queue::GetFreeBufferError;
-use v4l2r::device::queue::GetFreeCaptureBuffer;
-use v4l2r::device::queue::GetFreeOutputBuffer;
-use v4l2r::device::queue::OutputQueueable;
-use v4l2r::device::queue::OutputQueueableProvider;
-use v4l2r::device::queue::Queue;
-use v4l2r::device::queue::RequestBuffersError;
-use v4l2r::device::AllocatedQueue;
-use v4l2r::device::Device;
-use v4l2r::device::DeviceConfig;
-use v4l2r::device::Stream;
-use v4l2r::device::TryDequeue;
-use v4l2r::ioctl;
-use v4l2r::ioctl::BufferFlags;
-use v4l2r::ioctl::EncoderCommand;
-use v4l2r::ioctl::StreamOnError;
-use v4l2r::ioctl::V4l2BufferFromError;
-use v4l2r::memory::BufferHandles;
-use v4l2r::memory::DmaBufHandle;
-use v4l2r::memory::MmapHandle;
-use v4l2r::memory::PlaneHandle;
-use v4l2r::memory::PrimitiveBufferHandles;
-use v4l2r::memory::UserPtrHandle;
-use v4l2r::nix::errno::Errno;
-use v4l2r::nix::sys::time::TimeVal;
-use v4l2r::Format;
-use v4l2r::PixelFormat;
-use v4l2r::QueueDirection;
-use v4l2r::QueueType;
+use v4l2r::{
+    bindings::v4l2_streamparm,
+    controls::{
+        codec::{
+            VideoBitrate, VideoBitrateMode, VideoConstantQuality, VideoForceKeyFrame,
+            VideoHeaderMode,
+        },
+        ExtControlTrait, SafeExtControl,
+    },
+    device::{
+        poller::{DeviceEvent, PollError, Poller},
+        queue::{
+            direction::{Capture, Output},
+            dqbuf::DqBuffer,
+            qbuf::QBuffer,
+            BuffersAllocated, CreateQueueError, GetFreeBufferError, GetFreeCaptureBuffer,
+            GetFreeOutputBuffer, OutputQueueable, OutputQueueableProvider, Queue,
+            RequestBuffersError,
+        },
+        AllocatedQueue, Device, DeviceConfig, Stream, TryDequeue,
+    },
+    ioctl,
+    ioctl::{BufferFlags, EncoderCommand, StreamOnError, V4l2BufferFromError},
+    memory::{
+        BufferHandles, DmaBufHandle, MmapHandle, PlaneHandle, PrimitiveBufferHandles, UserPtrHandle,
+    },
+    nix::{errno::Errno, sys::time::TimeVal},
+    Format, PixelFormat, QueueDirection, QueueType,
+};
 
-use crate::encoder::stateful::BackendOutput;
-use crate::encoder::stateful::BackendRequest;
-use crate::encoder::stateful::BackendRequestId;
-use crate::encoder::stateful::StatefulBackendError;
-use crate::encoder::stateful::StatefulBackendResult;
-use crate::encoder::stateful::StatefulVideoEncoderBackend;
-use crate::encoder::CodedBitstreamBuffer;
-use crate::encoder::EncodeError;
-use crate::encoder::FrameMetadata;
-use crate::encoder::RateControl;
-use crate::encoder::Tunings;
-use crate::utils::DmabufFrame;
-use crate::utils::UserPtrFrame;
-use crate::video_frame::V4l2VideoFrame;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::FrameLayout;
-use crate::Resolution;
+use crate::{
+    encoder::{
+        stateful::{
+            BackendOutput, BackendRequest, BackendRequestId, StatefulBackendError,
+            StatefulBackendResult, StatefulVideoEncoderBackend,
+        },
+        CodedBitstreamBuffer, EncodeError, FrameMetadata, RateControl, Tunings,
+    },
+    utils::{DmabufFrame, UserPtrFrame},
+    video_frame::{V4l2VideoFrame, VideoFrame},
+    Fourcc, FrameLayout, Resolution,
+};
 
 #[derive(Debug, Error)]
 pub enum UnsupportedError {
@@ -240,8 +215,10 @@ where
 
     fn queue(self, buffer: OutputBuffer<'_, Self>) -> anyhow::Result<()> {
         let mut bytes_used = Vec::new();
+
         for i in 0..self.len() {
             let mut plane = v4l2r::bindings::v4l2_plane::default();
+
             self.fill_v4l2_plane(i, &mut plane);
             bytes_used.push(plane.length as usize);
         }
@@ -435,6 +412,7 @@ where
         };
 
         let desired: i32 = value.into();
+
         if current.value() == desired {
             log::debug!("Control {name} already has desired value");
         }
@@ -655,11 +633,13 @@ where
         }
 
         log::debug!("CAPTURE: Requesting buffers");
+
         let capture_queue = capture_queue
             .request_buffers::<_>(16)
             .map_err(InitializationError::RequestBufferOutput)?;
 
         log::debug!("OUTPUT: Requesting buffers");
+
         let output_queue = output_queue
             .request_buffers::<Handle::PrimitiveBufferHandles>(16)
             .map_err(InitializationError::RequestBufferOutput)?;
@@ -742,6 +722,7 @@ where
         };
 
         let timestamp = Timestamp::from(buffer.data.timestamp());
+
         log::debug!(
             "CAPTRUE: Dequeued buffer index={} timestamp={:?} is_last={} bytesused={}, flags={:?}",
             buffer.data.index(),
@@ -823,6 +804,7 @@ where
 
         if request.meta.force_keyframe {
             let mut force = SafeExtControl::<VideoForceKeyFrame>::from_value(1);
+
             ioctl::s_ext_ctrls(&self.device, ioctl::CtrlWhich::Current, &mut force).map_err(
                 |error| ControlError { which: "force keyframe", error: error.error.into() },
             )?;
@@ -907,6 +889,7 @@ where
             .map_err(BackendError::DrainCommand)?;
 
         let mut drained_output = Vec::new();
+
         while !self.currently_processed.is_empty() {
             self.poll_device()?;
             self.handle_buffers()?;
@@ -932,6 +915,7 @@ where
 
 pub fn find_device_with_capture(pixfmt: v4l2r::PixelFormat) -> Option<PathBuf> {
     const MAX_DEVICE_NO: usize = 128;
+
     for dev_no in 0..MAX_DEVICE_NO {
         let device_path = PathBuf::from(format!("/dev/video{dev_no}"));
         let Ok(device) = Device::open(&device_path, DeviceConfig::new()) else {
@@ -983,25 +967,26 @@ pub fn v4l2_format_to_frame_layout(format: &v4l2r::Format) -> FrameLayout {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::os::fd::AsFd;
-    use std::os::fd::BorrowedFd;
-    use std::os::fd::OwnedFd;
-    use std::path::Path;
-    use std::path::PathBuf;
+    use std::{
+        os::fd::{AsFd, BorrowedFd, OwnedFd},
+        path::{Path, PathBuf},
+    };
 
     use anyhow::Context;
-    use v4l2r::device::queue::CaptureQueueable;
-    use v4l2r::device::DeviceConfig;
-    use v4l2r::memory::DmaBufSource;
+    use v4l2r::{
+        device::{queue::CaptureQueueable, DeviceConfig},
+        memory::DmaBufSource,
+    };
 
     use super::*;
-
-    use crate::backend::v4l2::encoder::CaptureBuffers;
-    use crate::encoder::simple_encode_loop;
-    use crate::encoder::stateful::StatefulEncoder;
-    use crate::encoder::tests::fill_test_frame_nm12;
-    use crate::encoder::tests::fill_test_frame_nv12;
-    use crate::encoder::tests::get_test_frame_t;
+    use crate::{
+        backend::v4l2::encoder::CaptureBuffers,
+        encoder::{
+            simple_encode_loop,
+            stateful::StatefulEncoder,
+            tests::{fill_test_frame_nm12, fill_test_frame_nv12, get_test_frame_t},
+        },
+    };
 
     /// A simple wrapper for a GBM device node.
     pub struct GbmDevice(std::fs::File);
@@ -1088,6 +1073,7 @@ pub(crate) mod tests {
             let len = 2 * 1024 * 1024;
 
             log::trace!("Allocating new bo");
+
             let bo = self
                 .gbm
                 .create_buffer_object::<()>(
@@ -1320,6 +1306,7 @@ pub(crate) mod tests {
                 size: self.visible_size,
                 planes,
             };
+
             dbg!(&layout);
 
             let meta = FrameMetadata {

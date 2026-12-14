@@ -4,42 +4,33 @@
 
 use std::rc::Rc;
 
-use anyhow::anyhow;
-use anyhow::Context;
+use anyhow::{anyhow, Context};
 use libva::{
     BufferType, Display, HevcSliceExtFlags, IQMatrix, IQMatrixBufferHEVC, PictureHEVC,
     PictureParameterBufferHEVC, SliceParameter, SliceParameterBufferHEVC,
     SliceParameterBufferHEVCRext,
 };
 
-use crate::backend::vaapi::decoder::DecodedHandle as VADecodedHandle;
-use crate::backend::vaapi::decoder::VaStreamInfo;
-use crate::backend::vaapi::decoder::VaapiBackend;
-use crate::backend::vaapi::decoder::VaapiPicture;
-use crate::codec::h265::dpb::Dpb;
-use crate::codec::h265::parser::NaluType;
-use crate::codec::h265::parser::Pps;
-use crate::codec::h265::parser::Profile;
-use crate::codec::h265::parser::Slice;
-use crate::codec::h265::parser::Sps;
-use crate::codec::h265::picture::PictureData;
-use crate::codec::h265::picture::Reference;
-use crate::decoder::stateless::h265::RefPicListEntry;
-use crate::decoder::stateless::h265::RefPicSet;
-use crate::decoder::stateless::h265::StatelessH265DecoderBackend;
-use crate::decoder::stateless::h265::H265;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::video_frame::VideoFrame;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::decoder::{
+        DecodedHandle as VADecodedHandle, VaStreamInfo, VaapiBackend, VaapiPicture,
+    },
+    codec::h265::{
+        dpb::Dpb,
+        parser::{NaluType, Pps, Profile, Slice, Sps},
+        picture::{PictureData, Reference},
+    },
+    decoder::{
+        stateless::{
+            h265::{RefPicListEntry, RefPicSet, StatelessH265DecoderBackend, H265},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendResult,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    video_frame::VideoFrame,
+    Rect, Resolution,
+};
 
 // Equation 5-8
 fn clip3(x: i32, y: i32, z: i32) -> i32 {
@@ -380,6 +371,7 @@ fn build_pic_param<V: VideoFrame>(
     for ref_pic in dpb.get_all_references() {
         let surface_id = ref_pic.1.borrow().surface().id();
         let ref_pic = fill_va_hevc_pic(&ref_pic.0.borrow(), surface_id, rps);
+
         reference_frames.push(ref_pic);
     }
 
@@ -524,6 +516,7 @@ fn build_iq_matrix(sps: &Sps, pps: &Pps) -> BufferType {
     }
 
     let mut scaling_list_dc_32x32 = [0; 2];
+
     for i in (0..6).step_by(3) {
         scaling_list_dc_32x32[i / 3] =
             (scaling_lists.scaling_list_dc_coef_minus8_32x32[i] + 8) as u8;
@@ -576,17 +569,20 @@ impl<V: VideoFrame> VaapiBackend<V> {
 
             let slice_param = BufferType::SliceParameter(SliceParameter::HEVC(last_slice.0));
             let slice_param = context.create_buffer(slice_param)?;
+
             picture.add_buffer(slice_param);
 
             if let Some(slice_param_rext) = last_slice.1 {
                 let slice_param_rext =
                     BufferType::SliceParameter(SliceParameter::HEVCRext(slice_param_rext));
                 let slice_param_rext = context.create_buffer(slice_param_rext)?;
+
                 picture.add_buffer(slice_param_rext);
             }
 
             let slice_data = BufferType::SliceData(last_slice.2);
             let slice_data = context.create_buffer(slice_data)?;
+
             picture.add_buffer(slice_data);
         }
 
@@ -666,6 +662,7 @@ impl<V: VideoFrame> StatelessH265DecoderBackend for VaapiBackend<V> {
         }
 
         let va_profile = sps.va_profile()?;
+
         if is_range_extension_profile(va_profile) || is_scc_ext_profile(va_profile) {
             let rext = build_picture_rext(sps, pps)?;
             let rext = context
@@ -697,6 +694,7 @@ impl<V: VideoFrame> StatelessH265DecoderBackend for VaapiBackend<V> {
         ref_pic_list1: &[Option<RefPicListEntry<Self::Handle>>; 16],
     ) -> crate::decoder::stateless::StatelessBackendResult<()> {
         self.submit_last_slice(picture)?;
+
         let hdr = &slice.header;
 
         let va_references = &picture.va_references;
@@ -743,6 +741,7 @@ impl<V: VideoFrame> StatelessH265DecoderBackend for VaapiBackend<V> {
 
             for j in 0..2 {
                 delta_chroma_weight_l0[i][j] = pwt.delta_chroma_weight_l0[i][j];
+
                 let delta_chroma_offset = pwt.delta_chroma_offset_l0[i][j];
 
                 let chroma_weight_l0 = (1 << pwt.chroma_log2_weight_denom)
@@ -760,6 +759,7 @@ impl<V: VideoFrame> StatelessH265DecoderBackend for VaapiBackend<V> {
 
                 if hdr.type_.is_b() {
                     delta_chroma_weight_l1[i][j] = pwt.delta_chroma_weight_l1[i][j];
+
                     let delta_chroma_offset = pwt.delta_chroma_offset_l1[i][j];
 
                     let chroma_weight_l1 = (1 << pwt.chroma_log2_weight_denom)
@@ -868,16 +868,20 @@ impl<V: VideoFrame> StatelessDecoder<H265, VaapiBackend<V>> {
 mod tests {
     use libva::Display;
 
-    use crate::bitstream_utils::NalIterator;
-    use crate::codec::h265::parser::Nalu;
-    use crate::decoder::stateless::h265::H265;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use crate::{
+        bitstream_utils::NalIterator,
+        codec::h265::parser::Nalu,
+        decoder::{
+            stateless::{
+                h265::H265,
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the vaapi decoder, in both blocking and non-blocking modes.
     fn test_decoder_vaapi(
@@ -911,6 +915,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_block() {
         use crate::decoder::stateless::h265::tests::DECODE_64X64_PROGRESSIVE_I;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I,
             DecodedFormat::NV12,
@@ -923,6 +928,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_nonblock() {
         use crate::decoder::stateless::h265::tests::DECODE_64X64_PROGRESSIVE_I;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I,
             DecodedFormat::NV12,
@@ -935,6 +941,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_block() {
         use crate::decoder::stateless::h265::tests::DECODE_64X64_PROGRESSIVE_I_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P,
             DecodedFormat::NV12,
@@ -947,6 +954,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_nonblock() {
         use crate::decoder::stateless::h265::tests::DECODE_64X64_PROGRESSIVE_I_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P,
             DecodedFormat::NV12,
@@ -959,6 +967,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_b_p_block() {
         use crate::decoder::stateless::h265::tests::DECODE_64X64_PROGRESSIVE_I_P_B_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P_B_P,
             DecodedFormat::NV12,
@@ -971,6 +980,7 @@ mod tests {
     #[ignore]
     fn test_64x64_progressive_i_p_b_p_nonblock() {
         use crate::decoder::stateless::h265::tests::DECODE_64X64_PROGRESSIVE_I_P_B_P;
+
         test_decoder_vaapi(
             &DECODE_64X64_PROGRESSIVE_I_P_B_P,
             DecodedFormat::NV12,

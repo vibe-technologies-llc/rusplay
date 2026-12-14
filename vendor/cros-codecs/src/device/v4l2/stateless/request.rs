@@ -2,21 +2,26 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::os::fd::AsRawFd;
-use std::rc::{Rc, Weak};
+use std::{
+    cell::RefCell,
+    os::fd::AsRawFd,
+    rc::{Rc, Weak},
+};
 
-use v4l2r::controls::ExtControlTrait;
-use v4l2r::controls::SafeExtControl;
-use v4l2r::ioctl;
+use v4l2r::{
+    controls::{ExtControlTrait, SafeExtControl},
+    ioctl,
+};
 
-use crate::backend::v4l2::decoder::stateless::V4l2Picture;
-use crate::decoder::stateless::StatelessBackendError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::device::v4l2::stateless::device::V4l2Device;
-use crate::device::v4l2::stateless::queue::V4l2CaptureBuffer;
-use crate::device::v4l2::stateless::queue::V4l2OutputBuffer;
-use crate::video_frame::VideoFrame;
+use crate::{
+    backend::v4l2::decoder::stateless::V4l2Picture,
+    decoder::stateless::{StatelessBackendError, StatelessBackendResult},
+    device::v4l2::stateless::{
+        device::V4l2Device,
+        queue::{V4l2CaptureBuffer, V4l2OutputBuffer},
+    },
+    video_frame::VideoFrame,
+};
 
 struct InitRequestHandle<V: VideoFrame> {
     device: V4l2Device<V>,
@@ -46,6 +51,7 @@ impl<V: VideoFrame> InitRequestHandle<V> {
         T: ExtControlTrait,
     {
         let mut ctrl: SafeExtControl<T> = ctrl.into();
+
         ioctl::s_ext_ctrls(&self.device, self.which(), &mut ctrl)
             .map_err(|e| StatelessBackendError::Other(anyhow::anyhow!(e)))?;
         Ok(self)

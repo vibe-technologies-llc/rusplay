@@ -1,59 +1,48 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::common::bitdepth::AsPrimitive;
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::DynPixel;
-use crate::include::common::bitdepth::BPC;
-use crate::include::common::intops::apply_sign;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::headers::Rav1dPixelLayoutSubSampled;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::cpu::CpuFlags;
-use crate::src::enum_map::enum_map;
-use crate::src::enum_map::enum_map_ty;
-use crate::src::enum_map::DefaultValue;
-use crate::src::ffi_safe::FFISafe;
-use crate::src::internal::SCRATCH_AC_TXTP_LEN;
-use crate::src::internal::SCRATCH_EDGE_LEN;
-use crate::src::levels::DC_128_PRED;
-use crate::src::levels::DC_PRED;
-use crate::src::levels::FILTER_PRED;
-use crate::src::levels::HOR_PRED;
-use crate::src::levels::LEFT_DC_PRED;
-use crate::src::levels::N_IMPL_INTRA_PRED_MODES;
-use crate::src::levels::PAETH_PRED;
-use crate::src::levels::SMOOTH_H_PRED;
-use crate::src::levels::SMOOTH_PRED;
-use crate::src::levels::SMOOTH_V_PRED;
-use crate::src::levels::TOP_DC_PRED;
-use crate::src::levels::VERT_PRED;
-use crate::src::levels::Z1_PRED;
-use crate::src::levels::Z2_PRED;
-use crate::src::levels::Z3_PRED;
-use crate::src::strided::Strided as _;
-use crate::src::tables::dav1d_dr_intra_derivative;
-use crate::src::tables::dav1d_filter_intra_taps;
-use crate::src::tables::dav1d_sm_weights;
-use crate::src::tables::filter_fn;
-use crate::src::tables::FLT_INCR;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
+use std::{
+    cmp,
+    ffi::{c_int, c_uint},
+    slice,
+};
+
 use libc::ptrdiff_t;
-use std::cmp;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::slice;
 use strum::FromRepr;
-use zerocopy::AsBytes;
-use zerocopy::FromBytes;
+use zerocopy::{AsBytes, FromBytes};
 
 #[cfg(all(
     feature = "asm",
     not(any(target_arch = "riscv64", target_arch = "riscv32"))
 ))]
 use crate::include::common::bitdepth::bd_fn;
-
 #[cfg(all(feature = "asm", target_arch = "x86_64"))]
 use crate::include::common::bitdepth::bpc_fn;
+use crate::{
+    include::{
+        common::{
+            bitdepth::{AsPrimitive, BitDepth, DynPixel, BPC},
+            intops::{apply_sign, iclip},
+        },
+        dav1d::{headers::Rav1dPixelLayoutSubSampled, picture::Rav1dPictureDataComponentOffset},
+    },
+    src::{
+        cpu::CpuFlags,
+        enum_map::{enum_map, enum_map_ty, DefaultValue},
+        ffi_safe::FFISafe,
+        internal::{SCRATCH_AC_TXTP_LEN, SCRATCH_EDGE_LEN},
+        levels::{
+            DC_128_PRED, DC_PRED, FILTER_PRED, HOR_PRED, LEFT_DC_PRED, N_IMPL_INTRA_PRED_MODES,
+            PAETH_PRED, SMOOTH_H_PRED, SMOOTH_PRED, SMOOTH_V_PRED, TOP_DC_PRED, VERT_PRED, Z1_PRED,
+            Z2_PRED, Z3_PRED,
+        },
+        strided::Strided as _,
+        tables::{
+            dav1d_dr_intra_derivative, dav1d_filter_intra_taps, dav1d_sm_weights, filter_fn,
+            FLT_INCR,
+        },
+        wrap_fn_ptr::wrap_fn_ptr,
+    },
+};
 
 wrap_fn_ptr!(pub unsafe extern "C" fn angular_ipred(
     dst_ptr: *mut DynPixel,
@@ -238,13 +227,17 @@ fn splat_dc<BD: BitDepth>(
 ) {
     let height = height as isize;
     let width = width as usize;
+
     assert!(dc <= bd.bitdepth_max().as_::<c_int>());
+
     let dc = dc.as_::<BD::Pixel>();
+
     if BD::BPC == BPC::BPC8 && width > 4 {
         for y in 0..height {
             let dst = dst + y * dst.pixel_stride::<BD>();
             let dst = &mut *dst.slice_mut::<BD>(width);
             let dst = FromBytes::mut_slice_from(AsBytes::as_bytes_mut(dst)).unwrap();
+
             dst.fill([dc; 8]);
         }
     } else {
@@ -252,6 +245,7 @@ fn splat_dc<BD: BitDepth>(
             let dst = dst + y * dst.pixel_stride::<BD>();
             let dst = &mut *dst.slice_mut::<BD>(width);
             let dst = FromBytes::mut_slice_from(AsBytes::as_bytes_mut(dst)).unwrap();
+
             dst.fill([dc; 4]);
         }
     };
@@ -269,12 +263,15 @@ fn cfl_pred<BD: BitDepth>(
 ) {
     let width = width as usize;
     let height = height as usize;
+
     let mut ac = &ac[..width * height];
     for y in 0..height {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(width);
+
         for x in 0..width {
             let diff = alpha * ac[x] as c_int;
+
             dst[x] = bd.iclip_pixel(dc + apply_sign(diff.abs() + 32 >> 6, diff));
         }
         ac = &ac[width..];
@@ -287,6 +284,7 @@ fn dc_gen_top<BD: BitDepth>(
     width: c_int,
 ) -> c_uint {
     let mut dc = width as u32 >> 1;
+
     for i in 0..width as usize {
         dc += topleft[offset + 1 + i].as_::<c_uint>();
     }
@@ -299,6 +297,7 @@ fn dc_gen_left<BD: BitDepth>(
     height: c_int,
 ) -> c_uint {
     let mut dc = height as u32 >> 1;
+
     for i in 0..height as usize {
         dc += topleft[offset - (1 + i)].as_::<c_uint>();
     }
@@ -317,6 +316,7 @@ fn dc_gen<BD: BitDepth>(
     };
 
     let mut dc = (width + height >> 1) as u32;
+
     for i in 0..width as usize {
         dc += topleft[offset + i + 1].as_::<c_uint>();
     }
@@ -500,6 +500,7 @@ fn ipred_v_rust<BD: BitDepth>(
 
     for y in 0..height {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
+
         BD::pixel_copy(
             &mut *dst.slice_mut::<BD>(width),
             &topleft[topleft_off + 1..][..width],
@@ -544,6 +545,7 @@ fn ipred_h_rust<BD: BitDepth>(
 
     for y in 0..height {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
+
         BD::pixel_set(
             &mut *dst.slice_mut::<BD>(width),
             topleft[topleft_off - (1 + y)],
@@ -595,6 +597,7 @@ fn ipred_paeth_rust<BD: BitDepth>(
             let top = tl[tl_off + 1 + x].as_::<c_int>();
             let base = left + top - topleft;
             let ldiff = (left - base).abs();
+
             let tdiff = (top - base).abs();
             let tldiff = (topleft - base).abs();
 
@@ -656,6 +659,7 @@ fn ipred_smooth_rust<BD: BitDepth>(
                 + (256 - weights_ver[y] as c_int) * bottom
                 + weights_hor[x] as c_int * topleft[topleft_off - (1 + y)].as_::<c_int>()
                 + (256 - weights_hor[x] as c_int) * right;
+
             dst[x] = (pred + 256 >> 9).as_::<BD::Pixel>();
         }
     }
@@ -703,6 +707,7 @@ fn ipred_smooth_v_rust<BD: BitDepth>(
         for x in 0..width {
             let pred = weights_ver[y] as c_int * topleft[topleft_off + 1 + x].as_::<c_int>()
                 + (256 - weights_ver[y] as c_int) * bottom;
+
             dst[x] = (pred + 128 >> 8).as_::<BD::Pixel>();
         }
     }
@@ -750,6 +755,7 @@ fn ipred_smooth_h_rust<BD: BitDepth>(
         for x in 0..width {
             let pred = weights_hor[x] as c_int * topleft[topleft_off - (y + 1)].as_::<c_int>()
                 + (256 - weights_hor[x] as c_int) * right;
+
             dst[x] = (pred + 128 >> 8).as_::<BD::Pixel>();
         }
     }
@@ -826,13 +832,16 @@ fn filter_edge<BD: BitDepth>(
     static kernel: [[u8; 5]; 3] = [[0, 4, 8, 4, 0], [0, 5, 6, 5, 0], [2, 4, 4, 4, 2]];
 
     assert!(strength > 0);
+
     let mut i = 0;
+
     while i < cmp::min(sz, lim_from) {
         out[i as usize] = r#in[in_off + iclip(i, from, to - 1) as usize];
         i += 1;
     }
     while i < cmp::min(lim_to, sz) {
         let mut s = 0;
+
         for j in 0..5 {
             s += r#in[in_off.wrapping_add_signed(iclip(i - 2 + j, from, to - 1) as isize)]
                 .as_::<c_int>()
@@ -863,9 +872,12 @@ fn upsample_edge<BD: BitDepth>(
     bd: BD,
 ) {
     static kernel: [i8; 4] = [-1, 9, 9, -1];
+
     for i in 0..hsz - 1 {
         out[(i * 2) as usize] = r#in[in_off + iclip(i, from, to - 1) as usize];
+
         let mut s = 0;
+
         for j in 0..4 {
             s += r#in[in_off.wrapping_add_signed(iclip(i + j - 1, from, to - 1) as isize)]
                 .as_::<c_int>()
@@ -874,7 +886,9 @@ fn upsample_edge<BD: BitDepth>(
         out[(i * 2 + 1) as usize] =
             iclip(s + 8 >> 4, 0, bd.bitdepth_max().as_::<c_int>()).as_::<BD::Pixel>();
     }
+
     let i = hsz - 1;
+
     out[(i * 2) as usize] = r#in[in_off + iclip(i, from, to - 1) as usize];
 }
 
@@ -891,8 +905,11 @@ fn ipred_z1_rust<BD: BitDepth>(
 ) {
     let is_sm = (angle >> 9) & 1 != 0;
     let enable_intra_edge_filter = (angle >> 10) != 0;
+
     angle &= 511;
+
     assert!(angle < 90);
+
     let mut dx = dav1d_dr_intra_derivative[(angle >> 1) as usize] as c_int;
     let mut top_out = [0.into(); 64 + 64];
     let upsample_above = if enable_intra_edge_filter {
@@ -900,6 +917,7 @@ fn ipred_z1_rust<BD: BitDepth>(
     } else {
         false
     };
+
     let (top, max_base_x) = if upsample_above {
         upsample_edge::<BD>(
             &mut top_out,
@@ -953,6 +971,7 @@ fn ipred_z1_rust<BD: BitDepth>(
             if base < max_base_x {
                 let v =
                     top[base].as_::<c_int>() * (64 - frac) + top[base + 1].as_::<c_int>() * frac;
+
                 dst[x] = (v + 32 >> 6).as_::<BD::Pixel>();
             } else {
                 BD::pixel_set(&mut dst[x..], top[max_base_x], width - x);
@@ -975,8 +994,11 @@ fn ipred_z2_rust<BD: BitDepth>(
 ) {
     let is_sm = (angle >> 9) & 1 != 0;
     let enable_intra_edge_filter = angle >> 10;
+
     angle &= 511;
+
     assert!(angle > 90 && angle < 180);
+
     let mut dy = dav1d_dr_intra_derivative[(angle - 90 >> 1) as usize] as c_int;
     let mut dx = dav1d_dr_intra_derivative[(180 - angle >> 1) as usize] as c_int;
     let upsample_left = if enable_intra_edge_filter != 0 {
@@ -1023,6 +1045,7 @@ fn ipred_z2_rust<BD: BitDepth>(
             );
         } else {
             let width = width as usize;
+
             BD::pixel_copy(
                 &mut edge[topleft + 1..][..width],
                 &topleft_in[topleft_in_off + 1..][..width],
@@ -1061,6 +1084,7 @@ fn ipred_z2_rust<BD: BitDepth>(
             );
         } else {
             let height = height as usize;
+
             BD::pixel_copy(
                 &mut edge[topleft - height..][..height],
                 &topleft_in[topleft_in_off - height..][..height],
@@ -1083,16 +1107,20 @@ fn ipred_z2_rust<BD: BitDepth>(
         for x in 0..width {
             let ypos = (y << 6 + upsample_left as c_int) - (dy * (x + 1) as c_int);
             let base_x = base_x + (base_inc_x * x) as c_int;
+
             let v = if base_x >= 0 {
                 edge[topleft + base_x as usize].as_::<c_int>() * (64 - frac_x)
                     + edge[topleft + base_x as usize + 1].as_::<c_int>() * frac_x
             } else {
                 let base_y = ypos >> 6;
+
                 assert!(base_y >= -(1 + upsample_left as c_int));
+
                 let frac_y = ypos & 0x3e;
                 edge[left.wrapping_add_signed(-base_y as isize)].as_::<c_int>() * (64 - frac_y)
                     + edge[left.wrapping_add_signed(-(base_y + 1) as isize)].as_::<c_int>() * frac_y
             };
+
             dst[x] = (v + 32 >> 6).as_::<BD::Pixel>();
         }
     }
@@ -1111,8 +1139,11 @@ fn ipred_z3_rust<BD: BitDepth>(
 ) {
     let is_sm = (angle >> 9) & 1 != 0;
     let enable_intra_edge_filter = angle >> 10;
+
     angle &= 511;
+
     assert!(angle > 180);
+
     let mut dy = dav1d_dr_intra_derivative[(270 - angle >> 1) as usize] as usize;
     let mut left_out = [0.into(); 64 + 64];
     let left;
@@ -1123,6 +1154,7 @@ fn ipred_z3_rust<BD: BitDepth>(
     } else {
         false
     };
+
     if upsample_left {
         upsample_edge::<BD>(
             &mut left_out,
@@ -1165,6 +1197,7 @@ fn ipred_z3_rust<BD: BitDepth>(
             max_base_y = height + cmp::min(width, height) - 1;
         }
     }
+
     let base_inc = 1 + upsample_left as usize;
     let width = width as usize;
     let height = height as usize;
@@ -1178,6 +1211,7 @@ fn ipred_z3_rust<BD: BitDepth>(
             if base < max_base_y {
                 let v = left[left_off - base].as_::<i32>() * (64 - frac)
                     + left[left_off - (base + 1)].as_::<i32>() * frac;
+
                 *(dst + y as isize * dst.pixel_stride::<BD>() + x).index_mut::<BD>() =
                     (v + 32 >> 6).as_::<BD::Pixel>();
             } else {
@@ -1249,28 +1283,35 @@ fn ipred_filter_rust<BD: BitDepth>(
     for y in (0..height).step_by(2) {
         let topleft_off = topleft_off - y;
         let mut topleft = topleft_in[topleft_off];
+
         for x in (0..width).step_by(4) {
             let p0 = topleft;
             let [p1, p2, p3, p4] = top[x..][..4].try_into().unwrap();
             let p5;
             let p6;
+
             if x == 0 {
                 let left = &topleft_in[topleft_off - 1 - 1..][..2];
+
                 p5 = left[1];
                 p6 = left[0];
             } else {
                 let left = dst + (x - 1);
+
                 p5 = *left.index::<BD>();
                 p6 = *(left + stride).index::<BD>();
             }
+
             let p = [p0, p1, p2, p3, p4, p5, p6].map(|p| p.as_::<i32>());
             let mut ptr = dst + x;
             let mut flt_ptr = filter.0.as_slice();
 
             for _yy in 0..2 {
                 let ptr_slice = &mut *ptr.slice_mut::<BD>(4);
+
                 for xx in ptr_slice {
                     let acc = filter_fn(flt_ptr, p);
+
                     *xx = bd.iclip_pixel(acc + 8 >> 4);
                     flt_ptr = &flt_ptr[FLT_INCR..];
                 }
@@ -1329,8 +1370,10 @@ fn cfl_ac_rust<BD: BitDepth>(
 ) {
     let ac = &mut ac[..width * height];
     let [w_pad, h_pad] = [w_pad, h_pad].map(|pad| usize::try_from(pad).unwrap() * 4);
+
     assert!(w_pad < width);
     assert!(h_pad < height);
+
     let [ss_hor, ss_ver] = [is_ss_hor, is_ss_ver].map(|is_ss| is_ss as u8);
     let y_pxstride = y_src.pixel_stride::<BD>();
 
@@ -1338,9 +1381,11 @@ fn cfl_ac_rust<BD: BitDepth>(
         let y_src = y_src + (y as isize * y_pxstride << ss_ver);
         let aci = y * width;
         let y_src = |i: isize| (*(y_src + i).index::<BD>()).as_::<i32>();
+
         for x in 0..width - w_pad {
             let sx = (x << ss_hor) as isize;
             let mut ac_sum = y_src(sx);
+
             if is_ss_hor {
                 ac_sum += y_src(sx + 1);
             }
@@ -1359,17 +1404,20 @@ fn cfl_ac_rust<BD: BitDepth>(
     for y in height - h_pad..height {
         let aci = y * width;
         let (src, dst) = ac.split_at_mut(aci);
+
         dst[..width].copy_from_slice(&src[src.len() - width..]);
     }
 
     let log2sz = width.trailing_zeros() + height.trailing_zeros();
     let mut sum = 1 << log2sz >> 1;
+
     for y in 0..height {
         let aci = y * width;
         for x in 0..width {
             sum += ac[aci + x] as i32;
         }
     }
+
     let sum = (sum >> log2sz) as i16;
 
     // subtract DC
@@ -1399,6 +1447,7 @@ unsafe extern "C" fn cfl_ac_c_erased<BD: BitDepth, const IS_SS_HOR: bool, const 
     let y = *unsafe { FFISafe::get(y) };
     let cw = cw as usize;
     let ch = ch as usize;
+
     cfl_ac_rust::<BD>(ac, y, w_pad, h_pad, cw, ch, IS_SS_HOR, IS_SS_VER);
 }
 
@@ -1411,6 +1460,7 @@ fn pal_pred_rust<BD: BitDepth>(
 ) {
     let w = w as usize;
     let h = h as usize;
+
     let idx = &idx[..w * h / 2];
 
     let mut j = 0;
@@ -1418,9 +1468,13 @@ fn pal_pred_rust<BD: BitDepth>(
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         for x in (0..w).step_by(2) {
             let i = idx[j];
+
             j += 1;
+
             assert!((i & 0x88) == 0);
+
             let dst = &mut *(dst + x).slice_mut::<BD>(2);
+
             dst[0] = pal[(i & 7) as usize];
             dst[1] = pal[(i >> 4) as usize];
         }
@@ -1451,15 +1505,13 @@ unsafe extern "C" fn pal_pred_c_erased<BD: BitDepth>(
 
 #[cfg(all(feature = "asm", target_arch = "aarch64"))]
 mod neon {
-    use super::*;
-
     use to_method::To;
 
-    #[cfg(feature = "bitdepth_8")]
-    use crate::include::common::bitdepth::BitDepth8;
-
+    use super::*;
     #[cfg(feature = "bitdepth_16")]
     use crate::include::common::bitdepth::BitDepth16;
+    #[cfg(feature = "bitdepth_8")]
+    use crate::include::common::bitdepth::BitDepth8;
 
     wrap_fn_ptr!(unsafe extern "C" fn z13_fill(
         dst: *mut DynPixel,
@@ -1659,9 +1711,13 @@ mod neon {
         let topleft_in = &topleft_in[topleft_off..];
         let is_sm = (angle >> 9) & 1 != 0;
         let enable_intra_edge_filter = angle >> 10;
+
         angle &= 511;
+
         let mut dx = dav1d_dr_intra_derivative[(angle >> 1) as usize] as c_int;
+
         const TOP_OUT_SIZE: usize = 64 + 64 * (64 + 15) * 2 + 16;
+
         let mut top_out = [0.into(); TOP_OUT_SIZE];
         let max_base_x;
         let upsample_above = if enable_intra_edge_filter != 0 {
@@ -1669,6 +1725,7 @@ mod neon {
         } else {
             false
         };
+
         if upsample_above {
             bd_fn!(z1_upsample_edge::decl_fn, BD, ipred_z1_upsample_edge, neon).call(
                 &mut top_out,
@@ -1696,13 +1753,17 @@ mod neon {
                 max_base_x = width + height - 1;
             } else {
                 max_base_x = width + cmp::min(width, height) - 1;
+
                 let len = max_base_x as usize + 1;
+
                 top_out[..len].copy_from_slice(&topleft_in[1..][..len]);
             }
         }
+
         let base_inc = 1 + upsample_above as c_int;
         let pad_pixels = width + 15;
         let px = top_out[max_base_x as usize];
+
         rav1d_ipred_pixel_set_neon::<BD>(
             &mut top_out[max_base_x as usize + 1..],
             px,
@@ -1732,8 +1793,11 @@ mod neon {
         let topleft_in = &topleft_in[topleft_off..];
         let is_sm = (angle >> 9) & 1 != 0;
         let enable_intra_edge_filter = angle >> 10;
+
         angle &= 511;
+
         assert!(angle > 90 && angle < 180);
+
         let mut dy = dav1d_dr_intra_derivative[((angle - 90) >> 1) as usize] as c_int;
         let mut dx = dav1d_dr_intra_derivative[((180 - angle) >> 1) as usize] as c_int;
         let mut buf = [0.to::<BD::Pixel>(); 3 * (64 + 1)]; // NOTE: C code doesn't initialize
@@ -1781,6 +1845,7 @@ mod neon {
 
                 if max_width < width {
                     let len = (width - max_width) as usize;
+
                     buf[top_offset + 1 + max_width as usize..][..len]
                         .copy_from_slice(&topleft_in[1 + max_width as usize..][..len]);
                 }
@@ -1800,7 +1865,9 @@ mod neon {
                 topleft_in,
                 height,
             );
+
             let (src, dst) = buf.split_at_mut(left_offset);
+
             bd_fn!(z2_upsample_edge::decl_fn, BD, ipred_z2_upsample_edge, neon).call(
                 dst,
                 height,
@@ -1821,7 +1888,9 @@ mod neon {
                     topleft_in,
                     height,
                 );
+
                 let (src, dst) = buf.split_at_mut(1 + left_offset);
+
                 bd_fn!(z1_filter_edge::decl_fn, BD, ipred_z1_filter_edge, neon).call::<BD>(
                     dst,
                     cmp::min(max_height, height),
@@ -1832,6 +1901,7 @@ mod neon {
                 if max_height < height {
                     let len = (height - max_height) as usize;
                     let (src, dst) = buf[1 + max_height as usize..].split_at_mut(left_offset);
+
                     dst[..len].copy_from_slice(&src[flipped_offset..][..len]);
                 }
             } else {
@@ -1898,8 +1968,11 @@ mod neon {
         let topleft_in = &topleft_in[topleft_off..];
         let is_sm = (angle >> 9) & 1 != 0;
         let enable_intra_edge_filter = angle >> 10;
+
         angle &= 511;
+
         assert!(angle > 180);
+
         let mut dy = dav1d_dr_intra_derivative[(270 - angle >> 1) as usize] as c_int;
         let mut flipped = [0.into(); 64 + 64 + 16];
         let mut left_out = [0.into(); 64 + 64 + (64 + 15) * 2];
@@ -1909,6 +1982,7 @@ mod neon {
         } else {
             false
         };
+
         if upsample_left {
             flipped[0] = topleft_in[0];
             bd_fn!(reverse::decl_fn, BD, ipred_reverse, neon).call::<BD>(
@@ -1955,9 +2029,11 @@ mod neon {
                 max_base_y = height + cmp::min(width, height) - 1;
             }
         }
+
         let base_inc = 1 + upsample_left as c_int;
         let pad_pixels = cmp::max(64 - max_base_y - 1, height + 15);
         let px = left_out[max_base_y as usize];
+
         rav1d_ipred_pixel_set_neon::<BD>(
             &mut left_out[max_base_y as usize + 1..],
             px,
@@ -2013,6 +2089,7 @@ impl Rav1dIntraPredDSPContext {
         Self {
             intra_pred: {
                 let mut a = [DefaultValue::DEFAULT; N_IMPL_INTRA_PRED_MODES];
+
                 a[DC_PRED as usize] =
                     angular_ipred::Fn::new(ipred_dc_c_erased::<BD, { DcGen::TopLeft as u8 }>);
                 a[DC_128_PRED as usize] = angular_ipred::Fn::new(ipred_dc_128_c_erased::<BD>);
@@ -2043,6 +2120,7 @@ impl Rav1dIntraPredDSPContext {
                 // The defaults just call `unimplemented!()`,
                 // which shouldn't slow down the other code paths at all.
                 let mut a = [DefaultValue::DEFAULT; 6];
+
                 a[DC_PRED as usize] =
                     cfl_pred::Fn::new(ipred_cfl_c_erased::<BD, { DcGen::TopLeft as u8 }>);
                 a[DC_128_PRED as usize] = cfl_pred::Fn::new(ipred_cfl_128_c_erased::<BD>);

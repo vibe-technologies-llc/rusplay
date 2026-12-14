@@ -2,22 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::collections::VecDeque;
 #[cfg(feature = "vaapi")]
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::Weak;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex, Weak},
+};
 
-use crate::decoder::StreamInfo;
-use crate::video_frame::ReadMapping;
-use crate::video_frame::VideoFrame;
-use crate::video_frame::WriteMapping;
-use crate::Fourcc;
-use crate::Resolution;
-
-#[cfg(feature = "v4l2")]
-use crate::v4l2r::device::Device;
 #[cfg(feature = "vaapi")]
 use libva::Display;
 #[cfg(feature = "v4l2")]
@@ -26,6 +17,14 @@ use v4l2r::bindings::v4l2_plane;
 use v4l2r::ioctl::V4l2Buffer;
 #[cfg(feature = "v4l2")]
 use v4l2r::Format;
+
+#[cfg(feature = "v4l2")]
+use crate::v4l2r::device::Device;
+use crate::{
+    decoder::StreamInfo,
+    video_frame::{ReadMapping, VideoFrame, WriteMapping},
+    Fourcc, Resolution,
+};
 
 #[derive(Debug)]
 pub struct PooledVideoFrame<V: VideoFrame> {
@@ -99,6 +98,7 @@ impl<V: VideoFrame> FramePool<V> {
 
     pub fn resize(&mut self, stream_info: &StreamInfo) {
         let mut pool: VecDeque<V> = VecDeque::new();
+
         for _i in 0..stream_info.min_num_frames {
             pool.push_back((self.alloc_cb)(stream_info));
         }

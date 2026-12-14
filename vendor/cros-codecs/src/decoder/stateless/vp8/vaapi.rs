@@ -2,38 +2,25 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::convert::TryFrom;
-use std::rc::Rc;
+use std::{convert::TryFrom, rc::Rc};
 
-use anyhow::anyhow;
-use anyhow::Context;
-use libva::BufferType;
-use libva::Display;
-use libva::IQMatrix;
-use libva::IQMatrixBufferVP8;
-use libva::ProbabilityDataBufferVP8;
+use anyhow::{anyhow, Context};
+use libva::{BufferType, Display, IQMatrix, IQMatrixBufferVP8, ProbabilityDataBufferVP8};
 
-use crate::backend::vaapi::decoder::va_surface_id;
-use crate::backend::vaapi::decoder::VaStreamInfo;
-use crate::backend::vaapi::decoder::VaapiBackend;
-use crate::backend::vaapi::decoder::VaapiPicture;
-use crate::codec::vp8::parser::Header;
-use crate::codec::vp8::parser::MbLfAdjustments;
-use crate::codec::vp8::parser::Segmentation;
-use crate::decoder::stateless::vp8::StatelessVp8DecoderBackend;
-use crate::decoder::stateless::vp8::Vp8;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::video_frame::VideoFrame;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::decoder::{va_surface_id, VaStreamInfo, VaapiBackend, VaapiPicture},
+    codec::vp8::parser::{Header, MbLfAdjustments, Segmentation},
+    decoder::{
+        stateless::{
+            vp8::{StatelessVp8DecoderBackend, Vp8},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendResult,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    video_frame::VideoFrame,
+    Rect, Resolution,
+};
 
 /// The number of surfaces to allocate for this codec. Same as GStreamer's vavp8dec.
 const NUM_SURFACES: usize = 7;
@@ -90,6 +77,7 @@ fn build_iq_matrix(
         }
 
         let mut qi = qi_base;
+
         quantization_index[0] = u16::try_from(clamp(qi, 0, 127))?;
         qi = qi_base + i16::from(frame_hdr.quant_indices.y_dc_delta);
         quantization_index[1] = u16::try_from(clamp(qi, 0, 127))?;
@@ -125,6 +113,7 @@ fn build_pic_param(
 
     for i in 0..4 {
         let mut level;
+
         if seg.segmentation_enabled {
             level = seg.lf_update_value[i];
             if !seg.segment_feature_mode {
@@ -299,24 +288,22 @@ impl<V: VideoFrame> StatelessDecoder<Vp8, VaapiBackend<V>> {
 
 #[cfg(test)]
 mod tests {
-    use libva::BufferType;
-    use libva::Display;
-    use libva::IQMatrix;
-    use libva::PictureParameter;
-    use libva::SliceParameter;
-
-    use crate::bitstream_utils::IvfIterator;
-    use crate::codec::vp8::parser::Parser;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
-    use crate::Resolution;
+    use libva::{BufferType, Display, IQMatrix, PictureParameter, SliceParameter};
 
     use super::*;
+    use crate::{
+        bitstream_utils::IvfIterator,
+        codec::vp8::parser::Parser,
+        decoder::{
+            stateless::{
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat, Resolution,
+    };
 
     /// Run `test` using the vaapi decoder, in both blocking and non-blocking modes.
     fn test_decoder_vaapi(
@@ -350,6 +337,7 @@ mod tests {
     #[ignore]
     fn test_25fps_block() {
         use crate::decoder::stateless::vp8::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::Blocking);
     }
 
@@ -358,6 +346,7 @@ mod tests {
     #[ignore]
     fn test_25fps_nonblock() {
         use crate::decoder::stateless::vp8::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::NonBlocking);
     }
 
@@ -378,6 +367,7 @@ mod tests {
         // FRAME 0
 
         let packet = ivf_iter.next().unwrap();
+
         assert_eq!(packet.len(), 14788);
 
         let frame = parser.parse_frame(packet).unwrap();
@@ -419,6 +409,7 @@ mod tests {
         };
 
         assert_eq!(iq_matrix.inner().quantization_index, [[4; 6]; 4]);
+
         for i in 0..4 {
             for j in 0..8 {
                 for k in 0..3 {
@@ -495,6 +486,7 @@ mod tests {
         // FRAME 1
 
         let packet = ivf_iter.next().unwrap();
+
         assert_eq!(packet.len(), 257);
 
         let frame = parser.parse_frame(packet).unwrap();
@@ -533,6 +525,7 @@ mod tests {
         };
 
         assert_eq!(iq_matrix.inner().quantization_index, [[0x7f; 6]; 4]);
+
         for i in 0..4 {
             for j in 0..8 {
                 for k in 0..3 {
@@ -550,6 +543,7 @@ mod tests {
                 }
             }
         }
+
         assert_eq!(pic_param.inner().frame_width, 320);
         assert_eq!(pic_param.inner().frame_height, 240);
         assert_eq!(pic_param.inner().last_ref_frame, 0);
@@ -601,6 +595,7 @@ mod tests {
         // FRAME 2
 
         let packet = ivf_iter.next().unwrap();
+
         assert_eq!(packet.len(), 131);
 
         let frame = parser.parse_frame(packet).unwrap();
@@ -639,6 +634,7 @@ mod tests {
         };
 
         assert_eq!(iq_matrix.inner().quantization_index, [[0x7f; 6]; 4]);
+
         for i in 0..4 {
             for j in 0..8 {
                 for k in 0..3 {
@@ -656,6 +652,7 @@ mod tests {
                 }
             }
         }
+
         assert_eq!(pic_param.inner().frame_width, 320);
         assert_eq!(pic_param.inner().frame_height, 240);
         assert_eq!(pic_param.inner().last_ref_frame, 1);

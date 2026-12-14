@@ -1,13 +1,13 @@
-use crate::src::align::Align16;
-use crate::src::align::Align32;
-use crate::src::align::Align64;
-use crate::src::const_fn::const_for;
-use crate::src::const_fn::const_min;
-use crate::src::levels::BlockSize;
-use crate::src::levels::InterIntraPredMode;
-use paste::paste;
 use std::cmp::Ordering;
+
+use paste::paste;
 use strum::EnumCount;
+
+use crate::src::{
+    align::{Align16, Align32, Align64},
+    const_fn::{const_for, const_min},
+    levels::{BlockSize, InterIntraPredMode},
+};
 
 #[derive(Clone, Copy, EnumCount)]
 enum WedgeDirectionType {
@@ -141,6 +141,7 @@ const fn insert_border(
         let dst_off = ctr.saturating_sub(4);
         let src_off = 4usize.saturating_sub(ctr);
         let len = const_min!(64 - ctr, 8);
+
         const_for!(i in 0..len => {
             dst[y][dst_off + i] = src[src_off + i];
         });
@@ -171,6 +172,7 @@ const fn transposed<const N: usize, const M: usize>(src: &[[u8; N]; M]) -> [[u8;
 
 const fn hflip(src: &[[u8; 64]; 64]) -> [[u8; 64]; 64] {
     let mut dst = [[0; 64]; 64];
+
     const_for!(y in 0..dst.len() => {
         const_for!(x in 0..dst[y].len() => {
             dst[y][dst[y].len() - 1 - x] = src[y][x];
@@ -181,6 +183,7 @@ const fn hflip(src: &[[u8; 64]; 64]) -> [[u8; 64]; 64] {
 
 const fn invert<const N: usize>(src: &[u8; N], w: usize, h: usize) -> [u8; N] {
     assert!(w * h == N);
+
     let mut dst = [0; N];
 
     const_for!(y in 0..h => {
@@ -201,6 +204,7 @@ const fn copy2d<const N: usize>(
     y_off: usize,
 ) -> [u8; N] {
     let mut dst = [0; N];
+
     const_for!(y in 0..h => {
         const_for!(x in 0..w => {
             dst[y * w + x] = src[y_off + y][x_off + x];
@@ -223,6 +227,7 @@ const fn init_chroma<const LEN_LUMA: usize, const LEN_CHROMA: usize>(
 
     let mut luma_off = 0;
     let mut chroma_off = 0;
+
     const_for!(_y in 0..h, step_by 1 + ss_ver => {
         const_for!(x in 0..w, step_by 2 => {
             let mut sum = luma[luma_off + x] as u16 + luma[luma_off + x + 1] as u16 + 1;
@@ -335,6 +340,7 @@ const fn build_master() -> [[[u8; 64]; 64]; WedgeDirectionType::COUNT] {
         [1, 4, 11, 27, 46, 58, 62, 63],
         [0, 2, 7, 21, 43, 57, 62, 64],
     ];
+
     let mut master = [[[0; 64]; 64]; WedgeDirectionType::COUNT];
 
     // create master templates

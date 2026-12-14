@@ -6,27 +6,20 @@ use std::rc::Rc;
 
 use log::trace;
 
-use crate::codec::h264::parser::Level;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::PpsBuilder;
-use crate::codec::h264::parser::Profile;
-use crate::codec::h264::parser::SliceHeaderBuilder;
-use crate::codec::h264::parser::SliceType;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::parser::SpsBuilder;
-use crate::codec::h264::synthesizer::Synthesizer;
-use crate::encoder::stateless::h264::BackendRequest;
-use crate::encoder::stateless::h264::DpbEntry;
-use crate::encoder::stateless::h264::DpbEntryMeta;
-use crate::encoder::stateless::h264::EncoderConfig;
-use crate::encoder::stateless::h264::IsReference;
-use crate::encoder::stateless::predictor::LowDelay;
-use crate::encoder::stateless::predictor::LowDelayDelegate;
-use crate::encoder::stateless::FrameMetadata;
-use crate::encoder::EncodeError;
-use crate::encoder::EncodeResult;
-use crate::encoder::RateControl;
-use crate::encoder::Tunings;
+use crate::{
+    codec::h264::{
+        parser::{Level, Pps, PpsBuilder, Profile, SliceHeaderBuilder, SliceType, Sps, SpsBuilder},
+        synthesizer::Synthesizer,
+    },
+    encoder::{
+        stateless::{
+            h264::{BackendRequest, DpbEntry, DpbEntryMeta, EncoderConfig, IsReference},
+            predictor::{LowDelay, LowDelayDelegate},
+            FrameMetadata,
+        },
+        EncodeError, EncodeResult, RateControl, Tunings,
+    },
+};
 
 pub(crate) const MIN_QP: u8 = 1;
 pub(crate) const MAX_QP: u8 = 51;
@@ -72,6 +65,7 @@ impl<Picture, Reference> LowDelayH264<Picture, Reference> {
 
     fn new_sequence(&mut self) {
         trace!("beginning new sequence");
+
         let config = &self.delegate.config;
 
         let mut sps = SpsBuilder::new().seq_parameter_set_id(0).profile_idc(config.profile);
@@ -157,6 +151,7 @@ impl<Picture, Reference>
             .build();
 
         let mut headers = vec![];
+
         if idr || self.delegate.update_params_sets {
             Synthesizer::<Sps, &mut Vec<u8>>::synthesize(3, &sps, &mut headers, true)?;
             Synthesizer::<Pps, &mut Vec<u8>>::synthesize(3, &pps, &mut headers, true)?;
@@ -221,6 +216,7 @@ impl<Picture, Reference>
             .build();
 
         let mut headers = Vec::new();
+
         if self.delegate.update_params_sets {
             Synthesizer::<Sps, &mut Vec<u8>>::synthesize(3, &sps, &mut headers, true)?;
             Synthesizer::<Pps, &mut Vec<u8>>::synthesize(3, &pps, &mut headers, true)?;

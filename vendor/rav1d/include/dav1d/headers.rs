@@ -1,20 +1,17 @@
-use crate::src::align::ArrayDefault;
-use crate::src::enum_map::EnumKey;
-use crate::src::levels::SegmentId;
-use crate::src::relaxed_atomic::RelaxedAtomic;
+use std::{
+    ffi::{c_int, c_uint},
+    fmt,
+    fmt::{Debug, Display, Formatter},
+    ops::{BitAnd, Deref, Sub},
+    sync::Arc,
+};
+
 use parking_lot::Mutex;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::fmt;
-use std::fmt::Debug;
-use std::fmt::Display;
-use std::fmt::Formatter;
-use std::ops::BitAnd;
-use std::ops::Deref;
-use std::ops::Sub;
-use std::sync::Arc;
-use strum::EnumCount;
-use strum::FromRepr;
+use strum::{EnumCount, FromRepr};
+
+use crate::src::{
+    align::ArrayDefault, enum_map::EnumKey, levels::SegmentId, relaxed_atomic::RelaxedAtomic,
+};
 
 /// This is so we can store both `*mut D` and `*mut R`
 /// for maintaining `dav1d` ABI compatibility,
@@ -107,7 +104,7 @@ pub const DAV1D_TX_4X4_ONLY: Dav1dTxfmMode = Rav1dTxfmMode::Only4x4 as Dav1dTxfm
 pub const DAV1D_TX_LARGEST: Dav1dTxfmMode = Rav1dTxfmMode::Largest as Dav1dTxfmMode;
 pub const DAV1D_TX_SWITCHABLE: Dav1dTxfmMode = Rav1dTxfmMode::Switchable as Dav1dTxfmMode;
 
-#[derive(Clone, Copy, PartialEq, Eq, FromRepr, EnumCount, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, EnumCount, FromRepr)]
 pub enum Rav1dTxfmMode {
     #[default] // Not really a real default.
     Only4x4 = 0,
@@ -140,7 +137,7 @@ pub const DAV1D_FILTER_8TAP_SMOOTH: Dav1dFilterMode =
 pub const DAV1D_FILTER_8TAP_REGULAR: Dav1dFilterMode =
     Rav1dFilterMode::Regular8Tap as Dav1dFilterMode;
 
-#[derive(Clone, Copy, PartialEq, Eq, FromRepr, Default, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, FromRepr)]
 pub enum Rav1dFilterMode {
     #[default] // Not really a real default.
     Regular8Tap = 0,
@@ -251,7 +248,7 @@ impl Debug for SgrIdx {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rav1dRestorationType {
     #[default]
     None,
@@ -383,7 +380,7 @@ impl From<Rav1dWarpedMotionParams> for Dav1dWarpedMotionParams {
 }
 
 // TODO(kkysen) Eventually the [`impl Default`] might not be needed.
-#[derive(Clone, Copy, PartialEq, Eq, EnumCount, FromRepr, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, EnumCount, FromRepr)]
 pub enum Rav1dPixelLayout {
     #[default]
     I400 = 0,
@@ -482,7 +479,7 @@ impl From<Rav1dPixelLayoutSubSampled> for Rav1dPixelLayout {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, FromRepr, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, FromRepr)]
 pub enum Rav1dFrameType {
     #[default] // Not really a real default.
     Key = 0,

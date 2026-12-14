@@ -2,46 +2,21 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::fmt;
-use std::io::Write;
-use std::num::TryFromIntError;
+use std::{fmt, io::Write, num::TryFromIntError};
 
-use crate::codec::av1::helpers::clip3;
-use crate::codec::av1::parser::BitDepth;
-use crate::codec::av1::parser::ChromaSamplePosition;
-use crate::codec::av1::parser::ColorPrimaries;
-use crate::codec::av1::parser::FrameHeaderObu;
-use crate::codec::av1::parser::FrameRestorationType;
-use crate::codec::av1::parser::FrameType;
-use crate::codec::av1::parser::InterpolationFilter;
-use crate::codec::av1::parser::MatrixCoefficients;
-use crate::codec::av1::parser::ObuHeader;
-use crate::codec::av1::parser::ObuType;
-use crate::codec::av1::parser::Profile;
-use crate::codec::av1::parser::ReferenceFrameType;
-use crate::codec::av1::parser::SequenceHeaderObu;
-use crate::codec::av1::parser::TemporalDelimiterObu;
-use crate::codec::av1::parser::TransferCharacteristics;
-use crate::codec::av1::parser::TxMode;
-use crate::codec::av1::parser::WarpModelType;
-use crate::codec::av1::parser::FEATURE_BITS;
-use crate::codec::av1::parser::FEATURE_MAX;
-use crate::codec::av1::parser::FEATURE_SIGNED;
-use crate::codec::av1::parser::MAX_NUM_OPERATING_POINTS;
-use crate::codec::av1::parser::MAX_NUM_PLANES;
-use crate::codec::av1::parser::MAX_SEGMENTS;
-use crate::codec::av1::parser::NUM_REF_FRAMES;
-use crate::codec::av1::parser::PRIMARY_REF_NONE;
-use crate::codec::av1::parser::REFS_PER_FRAME;
-use crate::codec::av1::parser::SEG_LVL_MAX;
-use crate::codec::av1::parser::SELECT_INTEGER_MV;
-use crate::codec::av1::parser::SELECT_SCREEN_CONTENT_TOOLS;
-use crate::codec::av1::parser::SUPERRES_DENOM_BITS;
-use crate::codec::av1::parser::SUPERRES_DENOM_MIN;
-use crate::codec::av1::parser::SUPERRES_NUM;
-use crate::codec::av1::parser::TOTAL_REFS_PER_FRAME;
-use crate::codec::av1::writer::ObuWriter;
-use crate::codec::av1::writer::ObuWriterError;
+use crate::codec::av1::{
+    helpers::clip3,
+    parser::{
+        BitDepth, ChromaSamplePosition, ColorPrimaries, FrameHeaderObu, FrameRestorationType,
+        FrameType, InterpolationFilter, MatrixCoefficients, ObuHeader, ObuType, Profile,
+        ReferenceFrameType, SequenceHeaderObu, TemporalDelimiterObu, TransferCharacteristics,
+        TxMode, WarpModelType, FEATURE_BITS, FEATURE_MAX, FEATURE_SIGNED, MAX_NUM_OPERATING_POINTS,
+        MAX_NUM_PLANES, MAX_SEGMENTS, NUM_REF_FRAMES, PRIMARY_REF_NONE, REFS_PER_FRAME,
+        SEG_LVL_MAX, SELECT_INTEGER_MV, SELECT_SCREEN_CONTENT_TOOLS, SUPERRES_DENOM_BITS,
+        SUPERRES_DENOM_MIN, SUPERRES_NUM, TOTAL_REFS_PER_FRAME,
+    },
+    writer::{ObuWriter, ObuWriterError},
+};
 
 mod private {
     pub trait ObuStruct {}
@@ -112,12 +87,14 @@ where
 
     fn f<T: Into<u32>>(&mut self, bits: usize, value: T) -> SynthesizerResult<()> {
         let value: u32 = value.into();
+
         self.writer.write_f(bits, value)?;
         Ok(())
     }
 
     fn leb128<T: Into<u32>>(&mut self, value: T) -> SynthesizerResult<()> {
         let value: u32 = value.into();
+
         self.writer.write_leb128(value, 0)?;
         Ok(())
     }
@@ -224,7 +201,9 @@ where
         }
 
         let mut buf = Vec::<u8>::new();
+
         let mut buffered = Synthesizer::new(&mut buf, obu);
+
         buffered.sequence_header_obu()?;
         buffered.trailing_bits()?;
         drop(buffered);
@@ -316,11 +295,13 @@ where
         }
 
         let bits = u16::BITS - self.obu.max_frame_width_minus_1.leading_zeros();
+
         if self.obu.frame_width_bits_minus_1 as u32 + 1 < bits {
             self.invalid_element_value("frame_width_bits_minus_1")?;
         }
 
         let bits = u16::BITS - self.obu.max_frame_height_minus_1.leading_zeros();
+
         if self.obu.frame_height_bits_minus_1 as u32 + 1 < bits {
             self.invalid_element_value("frame_height_bits_minus_1")?;
         }
@@ -329,12 +310,14 @@ where
         self.f(4, self.obu.frame_height_bits_minus_1)?;
 
         let n = self.obu.frame_width_bits_minus_1 as usize + 1;
+
         if (n as u32) < u16::BITS - self.obu.max_frame_width_minus_1.leading_zeros() {
             self.invalid_element_value("max_frame_width_minus_1")?;
         }
         self.f(n, self.obu.max_frame_width_minus_1)?;
 
         let n = self.obu.frame_height_bits_minus_1 as usize + 1;
+
         if (n as u32) < u16::BITS - self.obu.max_frame_height_minus_1.leading_zeros() {
             self.invalid_element_value("max_frame_height_minus_1")?;
         }
@@ -613,6 +596,7 @@ where
         let op = &self.obu.operating_points[i];
 
         let n = usize::from(self.obu.decoder_model_info.buffer_delay_length_minus_1) + 1;
+
         self.f(n, op.decoder_buffer_delay)?;
         self.f(n, op.encoder_buffer_delay)?;
         self.f(1, op.low_delay_mode_flag)?;
@@ -645,7 +629,9 @@ where
         }
 
         let mut buf = Vec::<u8>::new();
+
         let mut buffered = Synthesizer::new(&mut buf, obu);
+
         buffered.frame_header_obu(sequence)?;
         buffered.trailing_bits()?;
         drop(buffered);
@@ -858,6 +844,7 @@ where
 
             for i in 0..REFS_PER_FRAME {
                 let ref_frame_idx = self.obu.ref_frame_idx[i] as u32;
+
                 if !self.obu.frame_refs_short_signaling {
                     self.f(3, ref_frame_idx)?;
                 }
@@ -967,8 +954,11 @@ where
     fn frame_size(&mut self, sequence: &'o SequenceHeaderObu) -> SynthesizerResult<()> {
         if self.obu.frame_size_override_flag {
             let n = sequence.frame_width_bits_minus_1 as usize + 1;
+
             self.f(n, self.obu.frame_width - 1)?;
+
             let n = sequence.frame_height_bits_minus_1 as usize + 1;
+
             self.f(n, self.obu.frame_height - 1)?;
         } else {
             if self.obu.frame_width != sequence.max_frame_width_minus_1 as u32 + 1 {
@@ -1189,6 +1179,7 @@ where
                 for i in 0..MAX_SEGMENTS {
                     for j in 0..SEG_LVL_MAX {
                         let feature_enabled = self.obu.segmentation_params.feature_enabled[i][j];
+
                         self.f(1, feature_enabled)?;
 
                         if feature_enabled {
@@ -1199,9 +1190,11 @@ where
                             let value = i32::from(self.obu.segmentation_params.feature_data[i][j]);
                             if signed {
                                 let clipped_value = clip3(-limit, limit, value);
+
                                 self.su(bits_to_read + 1, clipped_value)?;
                             } else {
                                 let clipped_value = clip3(0, limit, value);
+
                                 self.f(bits_to_read, u32::try_from(clipped_value)?)?;
                             }
                         }
@@ -1321,6 +1314,7 @@ where
             self.f(4, self.obu.cdef_params.cdef_y_pri_strength[i])?;
 
             let mut cdef_y_sec_strength = self.obu.cdef_params.cdef_y_sec_strength[i];
+
             if cdef_y_sec_strength == 4 {
                 cdef_y_sec_strength -= 1;
             }
@@ -1331,6 +1325,7 @@ where
                 self.f(4, self.obu.cdef_params.cdef_uv_pri_strength[i])?;
 
                 let mut cdef_uv_sec_strength = self.obu.cdef_params.cdef_uv_sec_strength[i];
+
                 if cdef_uv_sec_strength == 4 {
                     cdef_uv_sec_strength -= 1;
                 }
@@ -1360,8 +1355,10 @@ where
 
         let mut uses_lr = false;
         let mut uses_chroma_lr = false;
+
         for i in 0..MAX_NUM_PLANES {
             let lr_type = self.obu.loop_restoration_params.frame_restoration_type[i];
+
             self.f(2, lr_type as u32)?;
 
             if lr_type != FrameRestorationType::None {
@@ -1529,12 +1526,9 @@ where
 mod tests {
 
     use super::*;
-    use crate::codec::av1::parser::CdefParams;
-    use crate::codec::av1::parser::ChromaSamplePosition;
-    use crate::codec::av1::parser::ColorConfig;
-    use crate::codec::av1::parser::TileInfo;
-    use crate::codec::av1::parser::MAX_TILE_COLS;
-    use crate::codec::av1::parser::MAX_TILE_ROWS;
+    use crate::codec::av1::parser::{
+        CdefParams, ChromaSamplePosition, ColorConfig, TileInfo, MAX_TILE_COLS, MAX_TILE_ROWS,
+    };
 
     #[test]
     fn sequence_header_obu_test25fps() {
@@ -1599,7 +1593,9 @@ mod tests {
         };
 
         let mut buf = Vec::<u8>::new();
+
         Synthesizer::<'_, SequenceHeaderObu, _>::synthesize(&seq_hdr, &mut buf).unwrap();
+
         assert_eq!(buf, SEQ_HDR_RAW);
     }
 
@@ -1666,7 +1662,9 @@ mod tests {
         };
 
         let mut buf = Vec::<u8>::new();
+
         Synthesizer::<'_, SequenceHeaderObu, _>::synthesize(&seq_hdr, &mut buf).unwrap();
+
         assert_eq!(buf, SEQ_HDR_RAW);
     }
 
@@ -1685,6 +1683,7 @@ mod tests {
         };
 
         let mut buf = Vec::<u8>::new();
+
         Synthesizer::<'_, TemporalDelimiterObu, _>::synthesize(&td, &mut buf).unwrap();
 
         assert_eq!(buf, TD_RAW);
@@ -1756,11 +1755,13 @@ mod tests {
                 tile_rows_log2: 0,
                 width_in_sbs_minus_1: {
                     let mut value = [0u32; MAX_TILE_COLS];
+
                     value[0] = WIDTH / 64 - 1;
                     value
                 },
                 height_in_sbs_minus_1: {
                     let mut value = [0u32; MAX_TILE_ROWS];
+
                     value[0] = HEIGHT / 64 - 1;
                     value
                 },
@@ -1780,6 +1781,7 @@ mod tests {
         };
 
         let mut buf = Vec::<u8>::new();
+
         Synthesizer::<'_, SequenceHeaderObu, _>::synthesize(&seq, &mut buf).unwrap();
 
         Synthesizer::<'_, FrameHeaderObu, _>::synthesize(&frame, &seq, &mut buf).unwrap();
@@ -1789,6 +1791,7 @@ mod tests {
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
         if write_to_file {
             let mut out = std::fs::File::create("frame_header_obu.av1").unwrap();
+
             out.write_all(&buf).unwrap();
             out.flush().unwrap();
         }

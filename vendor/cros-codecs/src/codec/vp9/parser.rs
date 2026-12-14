@@ -2,13 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use crate::bitstream_utils::BitReader;
-use crate::codec::vp9::lookups::AC_QLOOKUP;
-use crate::codec::vp9::lookups::AC_QLOOKUP_10;
-use crate::codec::vp9::lookups::AC_QLOOKUP_12;
-use crate::codec::vp9::lookups::DC_QLOOKUP;
-use crate::codec::vp9::lookups::DC_QLOOKUP_10;
-use crate::codec::vp9::lookups::DC_QLOOKUP_12;
+use crate::{
+    bitstream_utils::BitReader,
+    codec::vp9::lookups::{
+        AC_QLOOKUP, AC_QLOOKUP_10, AC_QLOOKUP_12, DC_QLOOKUP, DC_QLOOKUP_10, DC_QLOOKUP_12,
+    },
+};
 
 pub const REFS_PER_FRAME: usize = 3;
 
@@ -52,7 +51,7 @@ pub const MAX_TILE_WIDTH_B64: u32 = 64;
 /// The number of pictures in the DPB
 pub const NUM_REF_FRAMES: usize = 8;
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InterpolationFilter {
     #[default]
     EightTap = 0,
@@ -77,7 +76,7 @@ impl TryFrom<u32> for InterpolationFilter {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReferenceFrameType {
     Intra = 0,
     Last = 1,
@@ -99,7 +98,7 @@ impl TryFrom<u32> for ReferenceFrameType {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FrameType {
     #[default]
     KeyFrame = 0,
@@ -118,7 +117,7 @@ impl TryFrom<u8> for FrameType {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Profile {
     #[default]
     Profile0 = 0,
@@ -141,7 +140,7 @@ impl TryFrom<u32> for Profile {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BitDepth {
     #[default]
     Depth8 = 8,
@@ -162,7 +161,7 @@ impl TryFrom<u32> for BitDepth {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColorSpace {
     #[default]
     Unknown = 0,
@@ -193,7 +192,7 @@ impl TryFrom<u32> for ColorSpace {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColorRange {
     #[default]
     StudioSwing = 0,
@@ -554,6 +553,7 @@ impl Header {
         let delta_q_dc =
             if luma { self.quant.delta_q_y_dc } else { self.quant.delta_q_uv_dc } as i32;
         let qindex = self.get_qindex(segment_id);
+
         let q_table_idx = (qindex as i32 + delta_q_dc).clamp(0, 255) as u8;
 
         let table = match self.bit_depth {
@@ -569,6 +569,7 @@ impl Header {
     fn get_ac_quant(&self, segment_id: u8, luma: bool) -> i16 {
         let delta_q_ac = if luma { 0 } else { self.quant.delta_q_uv_ac } as i32;
         let qindex = self.get_qindex(segment_id);
+
         let q_table_idx = (qindex as i32 + delta_q_ac).clamp(0, 255) as u8;
 
         let table = match self.bit_depth {
@@ -645,6 +646,7 @@ impl Parser {
 
         let data = resource.as_ref();
         let index_offset = data.len() - sz_index as usize;
+
         let first_byte = data[index_offset];
         let last_byte = *data.last().ok_or_else(|| String::from("superframe header is empty"))?;
 
@@ -736,6 +738,7 @@ impl Parser {
         }
 
         let color_space = r.read_bits::<u32>(3)?;
+
         hdr.color_space = ColorSpace::try_from(color_space)?;
 
         if !matches!(hdr.color_space, ColorSpace::CsSrgb) {
@@ -812,6 +815,7 @@ impl Parser {
 
             if found_ref {
                 let idx = hdr.ref_frame_idx[i] as usize;
+
                 hdr.width = self.reference_frame_sz[idx].width;
                 hdr.height = self.reference_frame_sz[idx].height;
                 break;
@@ -1024,6 +1028,7 @@ impl Parser {
 
         if hdr.tile_rows_log2 > 0 {
             let increment_tile_rows_log2 = r.read_bit()?;
+
             hdr.tile_rows_log2 += increment_tile_rows_log2 as u8;
         }
 
@@ -1178,6 +1183,7 @@ impl Parser {
         for i in 0..superframe_hdr.frames_in_superframe {
             let frame_sz = superframe_hdr.frame_sizes[i as usize];
             let frame = self.parse_frame(resource, offset, frame_sz)?;
+
             offset += frame_sz;
             frames.push(frame);
         }
@@ -1188,15 +1194,13 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::bitstream_utils::IvfIterator;
-    use crate::codec::vp9::parser::BitDepth;
-    use crate::codec::vp9::parser::ColorSpace;
-    use crate::codec::vp9::parser::FrameType;
-    use crate::codec::vp9::parser::InterpolationFilter;
-    use crate::codec::vp9::parser::Parser;
-    use crate::codec::vp9::parser::Profile;
-    use crate::codec::vp9::parser::MAX_SEGMENTS;
-    use crate::codec::vp9::parser::SEG_LVL_MAX;
+    use crate::{
+        bitstream_utils::IvfIterator,
+        codec::vp9::parser::{
+            BitDepth, ColorSpace, FrameType, InterpolationFilter, Parser, Profile, MAX_SEGMENTS,
+            SEG_LVL_MAX,
+        },
+    };
 
     #[test]
     fn test_parse_superframe() {
@@ -1204,6 +1208,7 @@ mod tests {
         const VP9_TEST_SUPERFRAME: &[u8] = include_bytes!("test_data/vp9-superframe.bin");
 
         let mut parser = Parser::default();
+
         let frames = parser.parse_chunk(VP9_TEST_SUPERFRAME).expect("Parsing a superframe failed");
 
         assert_eq!(frames.len(), 2);
@@ -1226,6 +1231,7 @@ mod tests {
 
             if frame_n == 0 {
                 assert_eq!(frames.len(), 1);
+
                 let h = &frames[0].header;
 
                 assert!(matches!(h.profile, Profile::Profile0));
@@ -1270,6 +1276,7 @@ mod tests {
                 assert_eq!(h.frame_context_idx, 0);
 
                 let lf = &h.lf;
+
                 assert_eq!(lf.level, 9);
                 assert_eq!(lf.sharpness, 0);
 
@@ -1357,6 +1364,7 @@ mod tests {
                 assert_eq!(h.frame_context_idx, 1);
 
                 let lf = &h.lf;
+
                 assert_eq!(lf.level, 15);
                 assert_eq!(lf.sharpness, 0);
 
@@ -1437,6 +1445,7 @@ mod tests {
                 assert_eq!(h.frame_context_idx, 0);
 
                 let lf = &h.lf;
+
                 assert_eq!(lf.level, 36);
                 assert_eq!(lf.sharpness, 0);
 

@@ -13,14 +13,17 @@ pub mod vp9;
 pub mod stateful;
 pub mod stateless;
 
-use crate::codec::av1::synthesizer::SynthesizerError as AV1SynthesizerError;
-use crate::codec::h264::synthesizer::SynthesizerError as H264SynthesizerError;
-use crate::encoder::stateful::StatefulBackendError;
-use crate::encoder::stateless::StatelessBackendError;
-use crate::FrameLayout;
+use crate::{
+    codec::{
+        av1::synthesizer::SynthesizerError as AV1SynthesizerError,
+        h264::synthesizer::SynthesizerError as H264SynthesizerError,
+    },
+    encoder::{stateful::StatefulBackendError, stateless::StatelessBackendError},
+    FrameLayout,
+};
 
 /// Specifies the encoder operation
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RateControl {
     /// The encoder shall maintain the constant bitrate
     ConstantBitrate(u64),
@@ -54,7 +57,7 @@ pub enum PredictionStructure {
 
 /// Dynamic parameters of the encoded stream that client may choose to change during the encoding
 /// session without recreating the entire encoder instance.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tunings {
     /// The stream's [`RateControl`]
     pub rate_control: RateControl,
@@ -78,7 +81,7 @@ impl Default for Tunings {
 }
 
 /// Encoder's input metadata
-#[derive(Debug, Clone)]
+#[derive(Clone, Debug)]
 pub struct FrameMetadata {
     pub timestamp: u64,
     pub layout: FrameLayout,
@@ -232,6 +235,7 @@ pub(crate) mod tests {
         let width = frame_width as f32;
         let height = frame_height as f32;
         let (sin, cos) = f32::sin_cos(t);
+
         let (sin2, cos2) = (sin.powi(2), cos.powi(2));
 
         // Pick the dot position

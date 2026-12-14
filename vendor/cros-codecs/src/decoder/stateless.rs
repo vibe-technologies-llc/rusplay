@@ -17,30 +17,30 @@ pub mod h265;
 pub mod vp8;
 pub mod vp9;
 
-use std::os::fd::AsFd;
-use std::os::fd::AsRawFd;
-use std::os::fd::BorrowedFd;
-use std::time::Duration;
+use std::{
+    os::fd::{AsFd, AsRawFd, BorrowedFd},
+    time::Duration,
+};
 
-use nix::errno::Errno;
-use nix::sys::epoll::Epoll;
-use nix::sys::epoll::EpollCreateFlags;
-use nix::sys::epoll::EpollEvent;
-use nix::sys::epoll::EpollFlags;
-use nix::sys::eventfd::EventFd;
+use nix::{
+    errno::Errno,
+    sys::{
+        epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags},
+        eventfd::EventFd,
+    },
+};
 use thiserror::Error;
 
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::decoder::DecoderEvent;
-use crate::decoder::DynDecodedHandle;
-use crate::decoder::ReadyFramesQueue;
-use crate::decoder::StreamInfo;
-use crate::Resolution;
+use crate::{
+    decoder::{
+        BlockingMode, DecodedHandle, DecoderEvent, DynDecodedHandle, ReadyFramesQueue, StreamInfo,
+    },
+    Resolution,
+};
 
 /// Error returned by `new_picture` methods of the backend, usually to indicate which kind of
 /// resource is needed before the picture can be successfully created.
-#[derive(Error, Debug)]
+#[derive(Debug, Error)]
 pub enum NewPictureError {
     /// Indicates that the backend needs one output buffer to be returned to the pool before it can
     /// proceed.
@@ -54,7 +54,7 @@ pub enum NewPictureError {
 pub type NewPictureResult<T> = Result<T, NewPictureError>;
 
 /// Error returned by stateless backend methods.
-#[derive(Error, Debug)]
+#[derive(Debug, Error)]
 pub enum StatelessBackendError {
     #[error(transparent)]
     Other(#[from] anyhow::Error),
@@ -362,6 +362,7 @@ where
             EventFd::new().map_err(NewStatelessDecoderError::AwaitingFormatEventFd)?;
         let epoll_fd =
             Epoll::new(EpollCreateFlags::empty()).map_err(NewStatelessDecoderError::Epoll)?;
+
         epoll_fd
             .add(ready_queue.poll_fd(), EpollEvent::new(EpollFlags::EPOLLIN, 1))
             .map_err(NewStatelessDecoderError::EpollAdd)?;
@@ -432,8 +433,7 @@ where
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::decoder::stateless::StatelessVideoDecoder;
-    use crate::decoder::DecodedHandle;
+    use crate::decoder::{stateless::StatelessVideoDecoder, DecodedHandle};
 
     /// Stream that can be used in tests, along with the CRC32 of all of its frames.
     pub struct TestStream {
@@ -470,6 +470,7 @@ pub(crate) mod tests {
 
             if check_crcs || dump_yuv {
                 handle.sync().unwrap();
+
                 let picture = handle.dyn_picture();
                 let mut backend_handle = picture.dyn_mappable_handle().unwrap();
 
@@ -484,6 +485,7 @@ pub(crate) mod tests {
 
                 if check_crcs {
                     let frame_crc = format!("{:08x}", crc32fast::hash(&nv12));
+
                     assert_eq!(frame_crc, expected_crc, "at frame {}", frame_num);
                 }
             }

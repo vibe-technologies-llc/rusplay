@@ -1,74 +1,64 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use std::{
+    cmp,
+    ffi::{c_char, c_uint, c_void, CStr},
+    mem, ptr,
+    ptr::NonNull,
+    slice,
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc, Once,
+    },
+    thread,
+};
+
+use parking_lot::Mutex;
+use to_method::To as _;
+
 #[cfg(feature = "bitdepth_16")]
 use crate::include::common::bitdepth::BitDepth16;
 #[cfg(feature = "bitdepth_8")]
 use crate::include::common::bitdepth::BitDepth8;
-use crate::include::common::validate::validate_input;
-use crate::include::dav1d::common::Dav1dDataProps;
-use crate::include::dav1d::common::Rav1dDataProps;
-use crate::include::dav1d::data::Dav1dData;
-use crate::include::dav1d::data::Rav1dData;
-use crate::include::dav1d::dav1d::Dav1dContext;
-use crate::include::dav1d::dav1d::Dav1dEventFlags;
-use crate::include::dav1d::dav1d::Dav1dSettings;
-use crate::include::dav1d::dav1d::Rav1dDecodeFrameType;
-use crate::include::dav1d::dav1d::Rav1dInloopFilterType;
-use crate::include::dav1d::dav1d::Rav1dSettings;
-use crate::include::dav1d::headers::Dav1dSequenceHeader;
-use crate::include::dav1d::headers::Rav1dFilmGrainData;
-use crate::include::dav1d::picture::Dav1dPicture;
-use crate::include::dav1d::picture::Rav1dPicture;
-use crate::src::c_arc::RawArc;
-use crate::src::c_box::FnFree;
-use crate::src::cpu::rav1d_init_cpu;
-use crate::src::cpu::rav1d_num_logical_processors;
-use crate::src::decode::rav1d_decode_frame_exit;
-use crate::src::error::Dav1dResult;
-use crate::src::error::Rav1dError::EGeneric;
-use crate::src::error::Rav1dError::EAGAIN;
-use crate::src::error::Rav1dError::EINVAL;
-use crate::src::error::Rav1dResult;
-use crate::src::extensions::OptionError as _;
-use crate::src::fg_apply;
-use crate::src::internal::Rav1dBitDepthDSPContext;
-use crate::src::internal::Rav1dContext;
-use crate::src::internal::Rav1dContextFrameThread;
-use crate::src::internal::Rav1dContextTaskThread;
-use crate::src::internal::Rav1dContextTaskType;
-use crate::src::internal::Rav1dFrameContext;
-use crate::src::internal::Rav1dState;
-use crate::src::internal::Rav1dTaskContext;
-use crate::src::internal::Rav1dTaskContextTaskThread;
-use crate::src::internal::TaskThreadData;
-use crate::src::iter::wrapping_iter;
-use crate::src::log::Rav1dLog as _;
-use crate::src::log::Rav1dLogger;
-use crate::src::obu::rav1d_parse_obus;
-use crate::src::obu::rav1d_parse_sequence_header;
-use crate::src::picture::rav1d_picture_alloc_copy;
-use crate::src::picture::PictureFlags;
-use crate::src::send_sync_non_null::SendSyncNonNull;
-use crate::src::thread_task::rav1d_task_delayed_fg;
-use crate::src::thread_task::rav1d_worker_task;
-use crate::src::thread_task::FRAME_ERROR;
-use parking_lot::Mutex;
-use std::cmp;
-use std::ffi::c_char;
-use std::ffi::c_uint;
-use std::ffi::c_void;
-use std::ffi::CStr;
-use std::mem;
-use std::ptr;
-use std::ptr::NonNull;
-use std::slice;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use std::sync::Once;
-use std::thread;
-use to_method::To as _;
+use crate::{
+    include::{
+        common::validate::validate_input,
+        dav1d::{
+            common::{Dav1dDataProps, Rav1dDataProps},
+            data::{Dav1dData, Rav1dData},
+            dav1d::{
+                Dav1dContext, Dav1dEventFlags, Dav1dSettings, Rav1dDecodeFrameType,
+                Rav1dInloopFilterType, Rav1dSettings,
+            },
+            headers::{Dav1dSequenceHeader, Rav1dFilmGrainData},
+            picture::{Dav1dPicture, Rav1dPicture},
+        },
+    },
+    src::{
+        c_arc::RawArc,
+        c_box::FnFree,
+        cpu::{rav1d_init_cpu, rav1d_num_logical_processors},
+        decode::rav1d_decode_frame_exit,
+        error::{
+            Dav1dResult,
+            Rav1dError::{EGeneric, EAGAIN, EINVAL},
+            Rav1dResult,
+        },
+        extensions::OptionError as _,
+        fg_apply,
+        internal::{
+            Rav1dBitDepthDSPContext, Rav1dContext, Rav1dContextFrameThread, Rav1dContextTaskThread,
+            Rav1dContextTaskType, Rav1dFrameContext, Rav1dState, Rav1dTaskContext,
+            Rav1dTaskContextTaskThread, TaskThreadData,
+        },
+        iter::wrapping_iter,
+        log::{Rav1dLog as _, Rav1dLogger},
+        obu::{rav1d_parse_obus, rav1d_parse_sequence_header},
+        picture::{rav1d_picture_alloc_copy, PictureFlags},
+        send_sync_non_null::SendSyncNonNull,
+        thread_task::{rav1d_task_delayed_fg, rav1d_worker_task, FRAME_ERROR},
+    },
+};
 
 #[cold]
 fn init_internal() {
@@ -165,6 +155,7 @@ fn get_num_threads(s: &Rav1dSettings) -> NumThreads {
 pub(crate) fn rav1d_get_frame_delay(s: &Rav1dSettings) -> Rav1dResult<usize> {
     validate_input!((s.n_threads >= 0 && s.n_threads <= 256, EINVAL))?;
     validate_input!((s.max_frame_delay >= 0 && s.max_frame_delay <= 256, EINVAL))?;
+
     let NumThreads { n_tc: _, n_fc } = get_num_threads(s);
     Ok(n_fc)
 }
@@ -188,6 +179,7 @@ pub unsafe extern "C" fn dav1d_get_frame_delay(s: Option<NonNull<Dav1dSettings>>
 #[cold]
 pub(crate) fn rav1d_open(s: &Rav1dSettings) -> Rav1dResult<Arc<Rav1dContext>> {
     static initted: Once = Once::new();
+
     initted.call_once(|| init_internal());
 
     validate_input!((s.n_threads >= 0 && s.n_threads <= 256, EINVAL))?;
@@ -203,6 +195,7 @@ pub(crate) fn rav1d_open(s: &Rav1dSettings) -> Rav1dResult<Arc<Rav1dContext>> {
     // by enforcing a maximum frame size limit, chosen to roughly correspond to
     // the largest size possible to decode without exhausting virtual memory.
     let frame_size_limit;
+
     if mem::size_of::<usize>() < 8 && s.frame_size_limit.wrapping_sub(1) >= 8192 * 8192 {
         frame_size_limit = 8192 * 8192;
         if s.frame_size_limit != 0 {
@@ -229,9 +222,12 @@ pub(crate) fn rav1d_open(s: &Rav1dSettings) -> Rav1dResult<Arc<Rav1dContext>> {
     let fc = (0..n_fc)
         .map(|i| {
             let mut fc = Rav1dFrameContext::default(i);
+
             fc.task_thread.finished = AtomicBool::new(true);
             fc.task_thread.ttd = Arc::clone(&task_thread);
+
             let f = fc.data.get_mut();
+
             f.lf.last_sharpness = u8::MAX;
             fc
         })
@@ -301,6 +297,7 @@ pub(crate) fn rav1d_open(s: &Rav1dSettings) -> Rav1dResult<Arc<Rav1dContext>> {
         // Note also that we must do this after we created the `Arc` so that `c` has a stable address.
         c.allocator.cookie = Some(SendSyncNonNull::from_ref(&c.picture_pool).cast::<c_void>());
     }
+
     let c = c;
 
     for tc in c.tc.iter() {
@@ -335,6 +332,7 @@ pub unsafe extern "C" fn dav1d_open(
         let c = rav1d_open(&s).inspect_err(|_| {
             *c_out = None;
         })?;
+
         *c_out = Some(RawArc::from_arc(c));
         Ok(())
     })()
@@ -354,6 +352,7 @@ pub unsafe extern "C" fn dav1d_parse_sequence_header(
     (|| {
         let out = validate_input!(out.ok_or(EINVAL))?;
         let ptr = validate_input!(ptr.ok_or(EINVAL))?;
+
         validate_input!((sz > 0 && sz <= usize::MAX / 2, EINVAL))?;
         // SAFETY: `ptr` is the start of a `&[u8]` slice of length `sz`.
         let data = unsafe { slice::from_raw_parts(ptr.as_ptr(), sz) };
@@ -389,11 +388,13 @@ fn output_image(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPicture
     } else {
         &mut state.cache
     };
+
     if !c.apply_grain || !r#in.p.has_grain() {
         *out = mem::take(&mut r#in.p);
     } else {
         res = rav1d_apply_grain(c, out, &r#in.p);
     }
+
     let _ = mem::take(r#in);
 
     if use_cache && state.out.p.data.is_some() {
@@ -431,21 +432,27 @@ fn output_picture_ready(c: &Rav1dContext, state: &mut Rav1dState, drain: bool) -
 
 fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPicture) -> Rav1dResult {
     let mut drained = false;
+
     for _ in 0..c.fc.len() {
         let next = state.frame_thread.next;
         let fc = &c.fc[next as usize];
         let mut task_thread_lock = c.task_thread.lock.lock();
+
         while !fc.task_thread.finished.load(Ordering::SeqCst) {
             fc.task_thread.cond.wait(&mut task_thread_lock);
         }
+
         let out_delayed = &mut state.frame_thread.out_delayed[next as usize];
+
         if out_delayed.p.data.is_some() || fc.task_thread.error.load(Ordering::SeqCst) != 0 {
             let first = c.task_thread.first.load(Ordering::SeqCst);
+
             if first as usize + 1 < c.fc.len() {
                 c.task_thread.first.fetch_add(1, Ordering::SeqCst);
             } else {
                 c.task_thread.first.store(0, Ordering::SeqCst);
             }
+
             let _ = c.task_thread.reset_task_cur.compare_exchange(
                 first,
                 u32::MAX,
@@ -453,6 +460,7 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
                 Ordering::SeqCst,
             );
             let cur = c.task_thread.cur.get();
+
             if cur != 0 && (cur as usize) < c.fc.len() {
                 c.task_thread.cur.set(cur - 1);
             }
@@ -466,14 +474,17 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
             .err_or(())
             .inspect_err(|_| {
                 state.cached_error_props = out_delayed.p.m.clone();
+
                 let _ = mem::take(out_delayed);
             })?;
         if out_delayed.p.data.is_some() {
             let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::Relaxed);
+
             if (out_delayed.visible || c.output_invisible_frames) && progress != FRAME_ERROR {
                 state.out = out_delayed.clone();
                 state.event_flags |= out_delayed.flags.into();
             }
+
             let _ = mem::take(out_delayed);
             if output_picture_ready(c, state, false) {
                 return output_image(c, state, out);
@@ -496,8 +507,10 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
         m: props,
     } = mem::take(&mut state.in_0);
     let Some(mut r#in) = r#in else { return Ok(()) };
+
     while !r#in.is_empty() {
         let len = rav1d_parse_obus(c, state, &r#in, &props);
+
         if let Ok(len) = len {
             r#in.slice_in_place(len..);
         }
@@ -519,8 +532,10 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
 
 pub(crate) fn rav1d_send_data(c: &Rav1dContext, in_0: &mut Rav1dData) -> Rav1dResult {
     let state = &mut *c.state.try_lock().unwrap();
+
     if in_0.data.is_some() {
         let sz = in_0.data.as_ref().unwrap().len();
+
         validate_input!((sz > 0 && sz <= usize::MAX / 2, EINVAL))?;
         state.drain = false;
     }
@@ -528,7 +543,9 @@ pub(crate) fn rav1d_send_data(c: &Rav1dContext, in_0: &mut Rav1dData) -> Rav1dRe
         return Err(EAGAIN);
     }
     state.in_0 = in_0.clone();
+
     let res = gen_picture(c, state);
+
     if res.is_ok() {
         let _ = mem::take(in_0);
     }
@@ -553,6 +570,7 @@ pub unsafe extern "C" fn dav1d_send_data(
         // SAFETY: `r#in` is safe to read from.
         let in_c = unsafe { r#in.as_ptr().read() };
         let mut in_rust = in_c.into();
+
         let result = rav1d_send_data(c, &mut in_rust);
         let in_c = in_rust.into();
         // SAFETY: `r#in` is safe to write to.
@@ -565,6 +583,7 @@ pub unsafe extern "C" fn dav1d_send_data(
 pub(crate) fn rav1d_get_picture(c: &Rav1dContext, out: &mut Rav1dPicture) -> Rav1dResult {
     let state = &mut *c.state.try_lock().unwrap();
     let drain = mem::replace(&mut state.drain, true);
+
     gen_picture(c, state)?;
     mem::take(&mut state.cached_error).err_or(())?;
     if output_picture_ready(c, state, c.fc.len() == 1) {
@@ -592,6 +611,7 @@ pub unsafe extern "C" fn dav1d_get_picture(
         // It has not yet been passed to `dav1d_close` and thus not to `RawArc::into_arc` yet.
         let c = unsafe { c.as_ref() };
         let mut out_rust = Default::default(); // TODO(kkysen) Temporary until we return it directly.
+
         let result = rav1d_get_picture(c, &mut out_rust);
         let out_c = out_rust.into();
         // SAFETY: `out` is safe to write to.
@@ -610,9 +630,12 @@ pub(crate) fn rav1d_apply_grain(
         *out = in_0.clone();
         return Ok(());
     }
+
     let res = rav1d_picture_alloc_copy(&c.logger, out, in_0.p.w, in_0);
+
     if res.is_err() {
         let _ = mem::take(out);
+
         return res;
     } else {
         if c.tc.len() > 1 {
@@ -621,6 +644,7 @@ pub(crate) fn rav1d_apply_grain(
             let bpc = out.p.bpc;
             let dsp = Rav1dBitDepthDSPContext::get(bpc).unwrap();
             let fg = &dsp.fg;
+
             use fg_apply::rav1d_apply_grain;
             match bpc {
                 #[cfg(feature = "bitdepth_8")]
@@ -659,6 +683,7 @@ pub unsafe extern "C" fn dav1d_apply_grain(
         // Don't `.update_rav1d()` [`Rav1dITUTT35`] because we never read it.
         let mut out_rust = Default::default(); // TODO(kkysen) Temporary until we return it directly.
         let in_rust = in_c.into();
+
         let result = rav1d_apply_grain(c, &mut out_rust, &in_rust);
         let out_c = out_rust.into();
         // SAFETY: `out` is safe to write to.
@@ -672,6 +697,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     let state = &mut *c.state.try_lock().unwrap();
 
     let old_state = mem::take(state);
+
     state.tiles = old_state.tiles;
     state.n_tiles = old_state.n_tiles;
     state.frame_thread = old_state.frame_thread;
@@ -686,6 +712,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     c.flush.store(true, Ordering::SeqCst);
     if c.tc.len() > 1 {
         let mut task_thread_lock = c.task_thread.lock.lock();
+
         for tc in c.tc.iter() {
             while !tc.flushed() {
                 tc.thread_data.cond.wait(&mut task_thread_lock);
@@ -704,7 +731,9 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     if c.fc.len() > 1 {
         for fc in wrapping_iter(c.fc.iter(), state.frame_thread.next as usize) {
             let _ = rav1d_decode_frame_exit(c, fc, Err(EGeneric));
+
             *fc.task_thread.retval.try_lock().unwrap() = None;
+
             let out_delayed = &mut state.frame_thread.out_delayed[fc.index];
             if out_delayed.p.frame_hdr.is_some() {
                 let _ = mem::take(out_delayed);
@@ -729,6 +758,7 @@ pub unsafe extern "C" fn dav1d_flush(c: Dav1dContext) {
 #[cold]
 pub(crate) fn rav1d_close(c: Arc<Rav1dContext>) {
     let c = &*c;
+
     rav1d_flush(c);
     c.tell_worker_threads_to_die();
 }
@@ -745,9 +775,11 @@ pub unsafe extern "C" fn dav1d_close(c_out: Option<NonNull<Option<Dav1dContext>>
     };
     // SAFETY: `c_out` is safe to read from and write to.
     let c_out = unsafe { c_out.as_mut() };
+
     mem::take(c_out).map(|c| {
         // SAFETY: `c` is from `dav1d_open` and thus from `RawArc::from_arc`.
         let c = unsafe { c.into_arc() };
+
         rav1d_close(c);
     });
 }
@@ -757,8 +789,10 @@ impl Rav1dContext {
         if self.tc.is_empty() {
             return;
         }
+
         let ttd = &*self.task_thread;
         let _task_thread_lock = ttd.lock.lock();
+
         for tc in self.tc.iter() {
             tc.thread_data.die.set(true);
         }
@@ -827,6 +861,7 @@ pub unsafe extern "C" fn dav1d_picture_unref(p: Option<NonNull<Dav1dPicture>>) {
     // SAFETY: `p` is safe to read from.
     let p_c = unsafe { p.as_ptr().read() };
     let p_rust = p_c.to::<Rav1dPicture>();
+
     drop(p_rust);
     // SAFETY: `p` is safe to write to.
     unsafe { p.as_ptr().write(Dav1dPicture::default()) };
@@ -840,7 +875,9 @@ pub unsafe extern "C" fn dav1d_picture_unref(p: Option<NonNull<Dav1dPicture>>) {
 pub unsafe extern "C" fn dav1d_data_create(buf: Option<NonNull<Dav1dData>>, sz: usize) -> *mut u8 {
     || -> Rav1dResult<*mut u8> {
         let buf = validate_input!(buf.ok_or(EINVAL))?;
+
         validate_input!((sz <= usize::MAX / 2, EINVAL))?;
+
         let data = Rav1dData::create(sz)?;
         let data = data.to::<Dav1dData>();
         let ptr = data
@@ -870,6 +907,7 @@ pub unsafe extern "C" fn dav1d_data_wrap(
     || -> Rav1dResult {
         let buf = validate_input!(buf.ok_or(EINVAL))?;
         let ptr = validate_input!(ptr.ok_or(EINVAL))?;
+
         validate_input!((sz <= usize::MAX / 2, EINVAL))?;
         // SAFETY: `ptr` is the start of a `&[u8]` slice of length `sz`.
         let data = unsafe { slice::from_raw_parts(ptr.as_ptr(), sz) };
@@ -903,6 +941,7 @@ pub unsafe extern "C" fn dav1d_data_wrap_user_data(
         let mut data = data_c.to::<Rav1dData>();
         // SAFETY: `user_data` is valid to dereference until `free_callback` is called on it, which deallocates it.
         unsafe { data.wrap_user_data(user_data, free_callback, cookie) }?;
+
         let data_c = data.into();
         // SAFETY: `buf` is safe to write to.
         unsafe { buf.as_ptr().write(data_c) };

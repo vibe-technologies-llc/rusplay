@@ -4,24 +4,18 @@
 
 use std::rc::Rc;
 
-use crate::codec::av1::parser::FrameHeaderObu;
-use crate::codec::av1::parser::ReferenceFrameType;
-use crate::codec::av1::parser::SequenceHeaderObu;
-use crate::codec::av1::parser::REFS_PER_FRAME;
-use crate::encoder::av1::EncoderConfig;
-use crate::encoder::av1::AV1;
-use crate::encoder::stateless::av1::predictor::LowDelayAV1;
-use crate::encoder::stateless::BitstreamPromise;
-use crate::encoder::stateless::Predictor;
-use crate::encoder::stateless::StatelessBackendResult;
-use crate::encoder::stateless::StatelessCodec;
-use crate::encoder::stateless::StatelessEncoderExecute;
-use crate::encoder::stateless::StatelessVideoEncoderBackend;
-use crate::encoder::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::PredictionStructure;
-use crate::encoder::Tunings;
-use crate::BlockingMode;
+use crate::{
+    codec::av1::parser::{FrameHeaderObu, ReferenceFrameType, SequenceHeaderObu, REFS_PER_FRAME},
+    encoder::{
+        av1::{EncoderConfig, AV1},
+        stateless::{
+            av1::predictor::LowDelayAV1, BitstreamPromise, Predictor, StatelessBackendResult,
+            StatelessCodec, StatelessEncoderExecute, StatelessVideoEncoderBackend,
+        },
+        EncodeResult, FrameMetadata, PredictionStructure, Tunings,
+    },
+    BlockingMode,
+};
 
 mod predictor;
 
@@ -106,6 +100,7 @@ where
         self.predictor_frame_count -= 1;
 
         log::trace!("submitting new request");
+
         let (recon, bitstream) = self.backend.encode_tile_group(request)?;
 
         // Wrap promise from backend with headers and metadata

@@ -5,21 +5,19 @@
 //! ccdec, a simple decoder program using cros-codecs. Capable of computing MD5 checksums from the
 //! input and writing the raw decoded frames to a file.
 
-use std::borrow::Cow;
-use std::fs::File;
-use std::io::Read;
-use std::io::Write;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::thread;
-use std::time::Duration;
+use std::{
+    borrow::Cow,
+    fs::File,
+    io::{Read, Write},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use cros_codecs::bitstream_utils::IvfIterator;
-use cros_codecs::bitstream_utils::NalIterator;
-use cros_codecs::c2_wrapper::c2_decoder::C2DecoderWorker;
 #[cfg(feature = "v4l2")]
 use cros_codecs::c2_wrapper::c2_v4l2_decoder::C2V4L2Decoder;
 #[cfg(feature = "v4l2")]
@@ -28,33 +26,26 @@ use cros_codecs::c2_wrapper::c2_v4l2_decoder::C2V4L2DecoderOptions;
 use cros_codecs::c2_wrapper::c2_vaapi_decoder::C2VaapiDecoder;
 #[cfg(feature = "vaapi")]
 use cros_codecs::c2_wrapper::c2_vaapi_decoder::C2VaapiDecoderOptions;
-use cros_codecs::c2_wrapper::C2DecodeJob;
-use cros_codecs::c2_wrapper::C2Status;
-use cros_codecs::c2_wrapper::C2Wrapper;
-use cros_codecs::c2_wrapper::DrainMode;
-use cros_codecs::codec::h264::parser::Nalu as H264Nalu;
-use cros_codecs::codec::h265::parser::Nalu as H265Nalu;
-use cros_codecs::decoder::StreamInfo;
-use cros_codecs::image_processing::nv12_to_i420;
-use cros_codecs::utils::align_up;
-use cros_codecs::video_frame::frame_pool::FramePool;
-use cros_codecs::video_frame::frame_pool::PooledVideoFrame;
-use cros_codecs::video_frame::gbm_video_frame::GbmDevice;
-use cros_codecs::video_frame::gbm_video_frame::GbmUsage;
-use cros_codecs::video_frame::generic_dma_video_frame::GenericDmaVideoFrame;
-use cros_codecs::video_frame::VideoFrame;
-use cros_codecs::video_frame::UV_PLANE;
-use cros_codecs::video_frame::Y_PLANE;
-use cros_codecs::DecodedFormat;
-use cros_codecs::EncodedFormat;
-use cros_codecs::Fourcc;
+use cros_codecs::{
+    bitstream_utils::{IvfIterator, NalIterator},
+    c2_wrapper::{c2_decoder::C2DecoderWorker, C2DecodeJob, C2Status, C2Wrapper, DrainMode},
+    codec::{h264::parser::Nalu as H264Nalu, h265::parser::Nalu as H265Nalu},
+    decoder::StreamInfo,
+    image_processing::nv12_to_i420,
+    utils::align_up,
+    video_frame::{
+        frame_pool::{FramePool, PooledVideoFrame},
+        gbm_video_frame::{GbmDevice, GbmUsage},
+        generic_dma_video_frame::GenericDmaVideoFrame,
+        VideoFrame, UV_PLANE, Y_PLANE,
+    },
+    DecodedFormat, EncodedFormat, Fourcc,
+};
 
-use crate::md5::md5_digest;
-use crate::md5::MD5Context;
-use crate::util::decide_output_file_name;
-use crate::util::golden_md5s;
-use crate::util::Args;
-use crate::util::Md5Computation;
+use crate::{
+    md5::{md5_digest, MD5Context},
+    util::{decide_output_file_name, golden_md5s, Args, Md5Computation},
+};
 
 mod md5;
 mod util;
@@ -78,6 +69,7 @@ fn main() {
 
     let input = {
         let mut buf = Vec::new();
+
         input.read_to_end(&mut buf).expect("error reading input file");
         buf
     };
@@ -100,6 +92,7 @@ fn main() {
         };
 
     let mut _md5_context = Arc::new(Mutex::new(MD5Context::new()));
+
     let md5_context = _md5_context.clone();
 
     let mut output_filename_idx = 0;
@@ -139,18 +132,23 @@ fn main() {
         if args.output.is_none() && args.compute_md5.is_none() && args.golden.is_none() {
             return;
         }
+
         let width = job.output.as_ref().unwrap().resolution().width as usize;
         let height = job.output.as_ref().unwrap().resolution().height as usize;
         let luma_size = job.output.as_ref().unwrap().resolution().get_area();
+
         let chroma_size = align_up(width, 2) / 2 * align_up(height, 2) / 2;
         let mut frame_data: Vec<u8> = vec![0; luma_size + 2 * chroma_size];
+
         let (dst_y, dst_uv) = frame_data.split_at_mut(luma_size);
         let (dst_u, dst_v) = dst_uv.split_at_mut(chroma_size);
+
         {
             let src_pitches = job.output.as_ref().unwrap().get_plane_pitch();
             let src_mapping =
                 job.output.as_ref().unwrap().map().expect("Failed to map output frame!");
             let src_planes = src_mapping.get();
+
             nv12_to_i420(
                 src_planes[Y_PLANE],
                 src_pitches[Y_PLANE],
@@ -174,6 +172,7 @@ fn main() {
             );
 
             let mut output = File::create(file_name).expect("error creating output file");
+
             output_filename_idx += 1;
             output.write_all(&frame_data).expect("failed to write to output file");
         } else if let Some(output) = &mut output {
@@ -191,6 +190,7 @@ fn main() {
 
         if args.golden.is_some() {
             assert_eq!(frame_md5, (*golden_iter.lock().unwrap()).next().unwrap());
+
             (*_frames_needed).fetch_sub(1, Ordering::SeqCst);
         }
     };
@@ -221,6 +221,7 @@ fn main() {
         alloc_cb,
         C2V4L2DecoderOptions { video_device_path: None },
     );
+
     let _ = decoder.start();
 
     for input_frame in frame_iter {

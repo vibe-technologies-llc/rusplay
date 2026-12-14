@@ -4,38 +4,26 @@
 
 use std::rc::Rc;
 
-use anyhow::anyhow;
-use anyhow::Context;
-use libva::Display;
-use libva::SegmentParameterVP9;
+use anyhow::{anyhow, Context};
+use libva::{Display, SegmentParameterVP9};
 
-use crate::backend::vaapi::decoder::va_surface_id;
-use crate::backend::vaapi::decoder::VaStreamInfo;
-use crate::backend::vaapi::decoder::VaapiBackend;
-use crate::backend::vaapi::decoder::VaapiPicture;
-use crate::codec::vp9::parser::BitDepth;
-use crate::codec::vp9::parser::Header;
-use crate::codec::vp9::parser::Profile;
-use crate::codec::vp9::parser::ALTREF_FRAME;
-use crate::codec::vp9::parser::GOLDEN_FRAME;
-use crate::codec::vp9::parser::LAST_FRAME;
-use crate::codec::vp9::parser::MAX_SEGMENTS;
-use crate::codec::vp9::parser::NUM_REF_FRAMES;
-use crate::decoder::stateless::vp9::Segmentation;
-use crate::decoder::stateless::vp9::StatelessVp9DecoderBackend;
-use crate::decoder::stateless::vp9::Vp9;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::video_frame::VideoFrame;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::decoder::{va_surface_id, VaStreamInfo, VaapiBackend, VaapiPicture},
+    codec::vp9::parser::{
+        BitDepth, Header, Profile, ALTREF_FRAME, GOLDEN_FRAME, LAST_FRAME, MAX_SEGMENTS,
+        NUM_REF_FRAMES,
+    },
+    decoder::{
+        stateless::{
+            vp9::{Segmentation, StatelessVp9DecoderBackend, Vp9},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendResult,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    video_frame::VideoFrame,
+    Rect, Resolution,
+};
 
 /// The number of surfaces to allocate for this codec.
 const NUM_SURFACES: usize = 12;
@@ -299,24 +287,22 @@ impl<V: VideoFrame> StatelessDecoder<Vp9, VaapiBackend<V>> {
 
 #[cfg(test)]
 mod tests {
-    use libva::BufferType;
-    use libva::Display;
-    use libva::PictureParameter;
-    use libva::SliceParameter;
-
-    use crate::bitstream_utils::IvfIterator;
-    use crate::codec::vp9::parser::Parser;
-    use crate::codec::vp9::parser::MAX_SEGMENTS;
-    use crate::codec::vp9::parser::NUM_REF_FRAMES;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::vp9::Segmentation;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use libva::{BufferType, Display, PictureParameter, SliceParameter};
 
     use super::*;
+    use crate::{
+        bitstream_utils::IvfIterator,
+        codec::vp9::parser::{Parser, MAX_SEGMENTS, NUM_REF_FRAMES},
+        decoder::{
+            stateless::{
+                tests::{test_decode_stream, TestStream},
+                vp9::Segmentation,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the vaapi decoder, in both blocking and non-blocking modes.
     fn test_decoder_vaapi(
@@ -350,6 +336,7 @@ mod tests {
     #[ignore]
     fn test_25fps_block() {
         use crate::decoder::stateless::vp9::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::Blocking);
     }
 
@@ -358,6 +345,7 @@ mod tests {
     #[ignore]
     fn test_25fps_nonblock() {
         use crate::decoder::stateless::vp9::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::NonBlocking);
     }
 
@@ -366,6 +354,7 @@ mod tests {
     #[ignore]
     fn show_existing_frame_block() {
         use crate::decoder::stateless::vp9::tests::DECODE_TEST_25FPS_SHOW_EXISTING_FRAME;
+
         test_decoder_vaapi(
             &DECODE_TEST_25FPS_SHOW_EXISTING_FRAME,
             DecodedFormat::NV12,
@@ -378,6 +367,7 @@ mod tests {
     #[ignore]
     fn show_existing_frame_nonblock() {
         use crate::decoder::stateless::vp9::tests::DECODE_TEST_25FPS_SHOW_EXISTING_FRAME;
+
         test_decoder_vaapi(
             &DECODE_TEST_25FPS_SHOW_EXISTING_FRAME,
             DecodedFormat::NV12,
@@ -390,6 +380,7 @@ mod tests {
     #[ignore]
     fn show_existing_frame2_block() {
         use crate::decoder::stateless::vp9::tests::DECODE_TEST_25FPS_SHOW_EXISTING_FRAME2;
+
         test_decoder_vaapi(
             &DECODE_TEST_25FPS_SHOW_EXISTING_FRAME2,
             DecodedFormat::NV12,
@@ -402,6 +393,7 @@ mod tests {
     #[ignore]
     fn show_existing_frame2_nonblock() {
         use crate::decoder::stateless::vp9::tests::DECODE_TEST_25FPS_SHOW_EXISTING_FRAME2;
+
         test_decoder_vaapi(
             &DECODE_TEST_25FPS_SHOW_EXISTING_FRAME2,
             DecodedFormat::NV12,
@@ -414,6 +406,7 @@ mod tests {
     #[ignore]
     fn test_resolution_change_500frames_block() {
         use crate::decoder::stateless::vp9::tests::DECODE_RESOLUTION_CHANGE_500FRAMES;
+
         let display = Display::open().unwrap();
         let decoder =
             StatelessDecoder::<Vp9, _>::new_vaapi::<()>(display, BlockingMode::Blocking).unwrap();
@@ -442,6 +435,7 @@ mod tests {
     #[ignore]
     fn test_resolution_change_500frames_nonblock() {
         use crate::decoder::stateless::vp9::tests::DECODE_RESOLUTION_CHANGE_500FRAMES;
+
         let display = Display::open().unwrap();
         let decoder =
             StatelessDecoder::<Vp9, _>::new_vaapi::<()>(display, BlockingMode::Blocking).unwrap();
@@ -469,6 +463,7 @@ mod tests {
     /// Check that we are able to build the VA picture parameters from the stream properly.
     fn build_pic_params() {
         const TEST_STREAM: &[u8] = include_bytes!("../../../codec/vp9/test_data/test-25fps.vp9");
+
         let mut parser: Parser = Default::default();
         let mut segmentation: [Segmentation; MAX_SEGMENTS] = Default::default();
         let mut ivf_iter = IvfIterator::new(TEST_STREAM);
@@ -477,7 +472,9 @@ mod tests {
 
         let packet = ivf_iter.next().unwrap();
         let mut frames = parser.parse_chunk(packet).unwrap();
+
         assert_eq!(frames.len(), 1);
+
         let frame = frames.remove(0);
 
         assert_eq!(frame.as_ref().len(), 10674);
@@ -490,6 +487,7 @@ mod tests {
         };
 
         Segmentation::update_segmentation(&mut segmentation, &frame.header);
+
         let slice_param = build_slice_param(&segmentation, frame.as_ref().len()).unwrap();
         let slice_param = match slice_param {
             BufferType::SliceParameter(SliceParameter::VP9(slice_param)) => slice_param,
@@ -538,8 +536,11 @@ mod tests {
 
         let packet = ivf_iter.next().unwrap();
         let mut frames = parser.parse_chunk(packet).unwrap();
+
         assert_eq!(frames.len(), 2);
+
         let frame = frames.remove(0);
+
         assert_eq!(frame.as_ref().len(), 2390);
 
         let pic_param = build_pic_param(&frame.header, [0; NUM_REF_FRAMES]).unwrap();
@@ -549,6 +550,7 @@ mod tests {
         };
 
         Segmentation::update_segmentation(&mut segmentation, &frame.header);
+
         let slice_param = build_slice_param(&segmentation, frame.as_ref().len()).unwrap();
         let slice_param = match slice_param {
             BufferType::SliceParameter(SliceParameter::VP9(slice_param)) => slice_param,
@@ -595,6 +597,7 @@ mod tests {
         // FRAME 2
 
         let frame = frames.remove(0);
+
         assert_eq!(frame.as_ref().len(), 108);
 
         let pic_param = build_pic_param(&frame.header, [0, 0, 1, 0, 0, 0, 0, 0]).unwrap();
@@ -604,6 +607,7 @@ mod tests {
         };
 
         Segmentation::update_segmentation(&mut segmentation, &frame.header);
+
         let slice_param = build_slice_param(&segmentation, frame.as_ref().len()).unwrap();
         let slice_param = match slice_param {
             BufferType::SliceParameter(SliceParameter::VP9(slice_param)) => slice_param,

@@ -1,14 +1,13 @@
-use crate::include::dav1d::picture::Dav1dPicAllocator;
-use crate::include::dav1d::picture::Rav1dPicAllocator;
-use crate::src::c_arc::RawArc;
-use crate::src::error::Rav1dError;
-use crate::src::internal::Rav1dContext;
-pub use crate::src::log::Dav1dLogger;
-use crate::src::log::Rav1dLogger;
+use std::ffi::{c_int, c_uint};
+
 use bitflags::bitflags;
-use std::ffi::c_int;
-use std::ffi::c_uint;
 use strum::FromRepr;
+
+pub use crate::src::log::Dav1dLogger;
+use crate::{
+    include::dav1d::picture::{Dav1dPicAllocator, Rav1dPicAllocator},
+    src::{c_arc::RawArc, error::Rav1dError, internal::Rav1dContext, log::Rav1dLogger},
+};
 
 pub type Dav1dContext = RawArc<Rav1dContext>;
 
@@ -57,7 +56,7 @@ pub const DAV1D_DECODEFRAMETYPE_INTRA: Dav1dDecodeFrameType =
 pub const DAV1D_DECODEFRAMETYPE_KEY: Dav1dDecodeFrameType =
     Rav1dDecodeFrameType::Key as Dav1dDecodeFrameType;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, FromRepr, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, FromRepr)]
 pub(crate) enum Rav1dDecodeFrameType {
     /// decode and return all frames
     #[default]

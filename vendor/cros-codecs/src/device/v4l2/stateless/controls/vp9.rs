@@ -4,37 +4,26 @@
 
 use std::marker::PhantomData;
 
-use v4l2r::bindings::v4l2_ctrl_vp9_frame;
-use v4l2r::bindings::v4l2_ext_control;
-use v4l2r::bindings::v4l2_ext_control__bindgen_ty_1;
-use v4l2r::bindings::V4L2_CID_STATELESS_VP9_FRAME;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_ALLOW_HIGH_PREC_MV;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_COLOR_RANGE_FULL_SWING;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_ERROR_RESILIENT;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_INTRA_ONLY;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_KEY_FRAME;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_PARALLEL_DEC_MODE;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_REFRESH_FRAME_CTX;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_SHOW_FRAME;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_X_SUBSAMPLING;
-use v4l2r::bindings::V4L2_VP9_FRAME_FLAG_Y_SUBSAMPLING;
-use v4l2r::bindings::V4L2_VP9_LOOP_FILTER_FLAG_DELTA_ENABLED;
-use v4l2r::bindings::V4L2_VP9_LOOP_FILTER_FLAG_DELTA_UPDATE;
-use v4l2r::bindings::V4L2_VP9_REFERENCE_MODE_SINGLE_REFERENCE;
-use v4l2r::bindings::V4L2_VP9_SEGMENTATION_FLAG_ABS_OR_DELTA_UPDATE;
-use v4l2r::bindings::V4L2_VP9_SEGMENTATION_FLAG_ENABLED;
-use v4l2r::bindings::V4L2_VP9_SEGMENTATION_FLAG_TEMPORAL_UPDATE;
-use v4l2r::bindings::V4L2_VP9_SEGMENTATION_FLAG_UPDATE_DATA;
-use v4l2r::bindings::V4L2_VP9_SEGMENTATION_FLAG_UPDATE_MAP;
-use v4l2r::controls::AsV4l2ControlSlice;
+use v4l2r::{
+    bindings::{
+        v4l2_ctrl_vp9_frame, v4l2_ext_control, v4l2_ext_control__bindgen_ty_1,
+        V4L2_CID_STATELESS_VP9_FRAME, V4L2_VP9_FRAME_FLAG_ALLOW_HIGH_PREC_MV,
+        V4L2_VP9_FRAME_FLAG_COLOR_RANGE_FULL_SWING, V4L2_VP9_FRAME_FLAG_ERROR_RESILIENT,
+        V4L2_VP9_FRAME_FLAG_INTRA_ONLY, V4L2_VP9_FRAME_FLAG_KEY_FRAME,
+        V4L2_VP9_FRAME_FLAG_PARALLEL_DEC_MODE, V4L2_VP9_FRAME_FLAG_REFRESH_FRAME_CTX,
+        V4L2_VP9_FRAME_FLAG_SHOW_FRAME, V4L2_VP9_FRAME_FLAG_X_SUBSAMPLING,
+        V4L2_VP9_FRAME_FLAG_Y_SUBSAMPLING, V4L2_VP9_LOOP_FILTER_FLAG_DELTA_ENABLED,
+        V4L2_VP9_LOOP_FILTER_FLAG_DELTA_UPDATE, V4L2_VP9_REFERENCE_MODE_SINGLE_REFERENCE,
+        V4L2_VP9_SEGMENTATION_FLAG_ABS_OR_DELTA_UPDATE, V4L2_VP9_SEGMENTATION_FLAG_ENABLED,
+        V4L2_VP9_SEGMENTATION_FLAG_TEMPORAL_UPDATE, V4L2_VP9_SEGMENTATION_FLAG_UPDATE_DATA,
+        V4L2_VP9_SEGMENTATION_FLAG_UPDATE_MAP,
+    },
+    controls::AsV4l2ControlSlice,
+};
 
-use crate::codec::vp9::parser::ColorRange;
-use crate::codec::vp9::parser::FrameType;
-use crate::codec::vp9::parser::Header;
-use crate::codec::vp9::parser::LAST_FRAME;
-use crate::codec::vp9::parser::MAX_REF_FRAMES;
-use crate::codec::vp9::parser::MAX_SEGMENTS;
-use crate::codec::vp9::parser::SEG_LVL_MAX;
+use crate::codec::vp9::parser::{
+    ColorRange, FrameType, Header, LAST_FRAME, MAX_REF_FRAMES, MAX_SEGMENTS, SEG_LVL_MAX,
+};
 
 #[derive(Default)]
 pub struct V4l2CtrlVp9FrameParams {
@@ -91,7 +80,9 @@ impl V4l2CtrlVp9FrameParams {
 
         for i in 0..MAX_SEGMENTS {
             self.handle.seg.feature_data[i].clone_from_slice(&hdr.seg.feature_data[i]);
+
             let mut feature_enabled = 0u8;
+
             for j in 0..SEG_LVL_MAX {
                 feature_enabled |= (hdr.seg.feature_enabled[i][j] as u8) << j;
             }

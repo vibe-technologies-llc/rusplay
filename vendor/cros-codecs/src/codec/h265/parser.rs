@@ -6,17 +6,20 @@
 //!
 //! Parses VPSs, SPSs, PPSs and Slices from NALUs.
 
-use std::collections::BTreeMap;
-use std::io::Read;
-use std::io::Seek;
-use std::io::SeekFrom;
-use std::rc::Rc;
+use std::{
+    collections::BTreeMap,
+    io::{Read, Seek, SeekFrom},
+    rc::Rc,
+};
 
-use crate::bitstream_utils::BitReader;
-use crate::codec::h264::nalu;
-use crate::codec::h264::nalu::Header;
-use crate::codec::h264::parser::Point;
-use crate::codec::h264::parser::Rect;
+use crate::{
+    bitstream_utils::BitReader,
+    codec::h264::{
+        nalu,
+        nalu::Header,
+        parser::{Point, Rect},
+    },
+};
 
 // Given the max VPS id.
 const MAX_VPS_COUNT: usize = 16;
@@ -246,7 +249,9 @@ impl NaluHeader {
 impl Header for NaluHeader {
     fn parse<T: AsRef<[u8]>>(cursor: &mut std::io::Cursor<T>) -> Result<Self, String> {
         let mut data = [0u8; 2];
+
         cursor.read_exact(&mut data).map_err(|_| String::from("Broken Data"))?;
+
         let mut r = BitReader::new(&data, false);
         let _ = cursor.seek(SeekFrom::Current(-1 * data.len() as i64));
 
@@ -983,6 +988,7 @@ impl Sps {
                 max: Point { x: u32::from(self.width()), y: u32::from(self.height()) },
             };
         }
+
         const SUB_HEIGHT_C: [u32; 5] = [1, 2, 1, 1, 1];
         const SUB_WIDTH_C: [u32; 5] = [1, 2, 2, 1, 1];
 
@@ -1805,7 +1811,8 @@ impl<'a> Slice<'a> {
 
             let num_entry_point_offsets = self.header.num_entry_point_offsets;
             let offset_len_minus1 = self.header.offset_len_minus1;
-            let entry_point_offset_minus1 = std::mem::take(&mut self.header.entry_point_offset_minus1);
+            let entry_point_offset_minus1 =
+                std::mem::take(&mut self.header.entry_point_offset_minus1);
             let num_pic_total_curr = self.header.num_pic_total_curr;
             let header_bit_size = self.header.header_bit_size;
             let n_emulation_prevention_bytes = self.header.n_emulation_prevention_bytes;
@@ -2235,6 +2242,7 @@ impl Parser {
         r.skip_bits(16)?; // vps_reserved_0xffff_16bits
 
         let ptl = &mut vps.profile_tier_level;
+
         Self::parse_profile_tier_level(ptl, &mut r, true, vps.max_sub_layers_minus1)?;
 
         vps.sub_layer_ordering_info_present_flag = r.read_bit()?;
@@ -2320,6 +2328,7 @@ impl Parser {
                 }
 
                 let mut hrd = HrdParams::default();
+
                 Self::parse_hrd_parameters(
                     vps.cprms_present_flag[i],
                     vps.max_sub_layers_minus1,
@@ -2339,6 +2348,7 @@ impl Parser {
 
         let key = vps.video_parameter_set_id;
         let vps = Rc::new(vps);
+
         self.active_vpses.remove(&key);
         Ok(self.active_vpses.entry(key).or_insert(vps))
     }
@@ -2441,6 +2451,7 @@ impl Parser {
         }
 
         let level: u8 = r.read_bits(8)?;
+
         ptl.general_level_idc = Level::try_from(level)?;
 
         for i in 0..sps_max_sub_layers_minus_1 as usize {
@@ -2540,6 +2551,7 @@ impl Parser {
 
                 if ptl.sub_layer_level_present_flag[i] {
                     let level: u8 = r.read_bits(8)?;
+
                     ptl.sub_layer_level_idc[i] = Level::try_from(level)?;
                 }
             }
@@ -2657,6 +2669,7 @@ impl Parser {
 
                     for i in 0..coef_num as usize {
                         let scaling_list_delta_coef: i32 = r.read_se_bounded(-128, 127)?;
+
                         next_coef = (next_coef + scaling_list_delta_coef + 256) % 256;
                         match size_id {
                             0 => sl.scaling_list_4x4[matrix_id as usize][i] = next_coef as _,
@@ -2667,7 +2680,9 @@ impl Parser {
                         }
                     }
                 }
+
                 let step = if size_id == 3 { 3 } else { 1 };
+
                 matrix_id += step;
             }
         }
@@ -2926,6 +2941,7 @@ impl Parser {
         vui.aspect_ratio_info_present_flag = r.read_bit()?;
         if vui.aspect_ratio_info_present_flag {
             vui.aspect_ratio_idc = r.read_bits(8)?;
+
             const EXTENDED_SAR: u32 = 255;
             if vui.aspect_ratio_idc == EXTENDED_SAR {
                 vui.sar_width = r.read_bits(16)?;
@@ -2992,6 +3008,7 @@ impl Parser {
             vui.hrd_parameters_present_flag = r.read_bit()?;
             if vui.hrd_parameters_present_flag {
                 let sps_max_sub_layers_minus1 = sps.max_sub_layers_minus1;
+
                 Self::parse_hrd_parameters(true, sps_max_sub_layers_minus1, &mut vui.hrd, r)?;
             }
         }
@@ -3025,6 +3042,7 @@ impl Parser {
             if scc.palette_predictor_initializers_present_flag {
                 let max =
                     u32::from(scc.palette_max_size + scc.delta_palette_max_predictor_size - 1);
+
                 scc.num_palette_predictor_initializer_minus1 = r.read_ue_max(max)?;
 
                 let num_comps = if sps.chroma_format_idc == 0 { 1 } else { 3 };
@@ -3035,6 +3053,7 @@ impl Parser {
                         } else {
                             sps.bit_depth_chroma_minus8 + 8
                         };
+
                         scc.palette_predictor_initializer[comp][i] =
                             r.read_bits(usize::from(num_bits))?;
                     }
@@ -3202,6 +3221,7 @@ impl Parser {
 
         for i in 0..sps.num_short_term_ref_pic_sets {
             let mut st = ShortTermRefPicSet::default();
+
             Self::parse_short_term_ref_pic_set(&sps, &mut st, &mut r, i)?;
             sps.short_term_ref_pic_set.push(st);
         }
@@ -3232,11 +3252,13 @@ impl Parser {
             }
 
             let multilayer_extension_flag = r.read_bit()?;
+
             if multilayer_extension_flag {
                 return Err("Multilayer extension not supported.".into());
             }
 
             let three_d_extension_flag = r.read_bit()?;
+
             if three_d_extension_flag {
                 return Err("3D extension not supported.".into());
             }
@@ -3277,12 +3299,14 @@ impl Parser {
 
         let key = sps.seq_parameter_set_id;
         let sps = Rc::new(sps);
+
         self.active_spses.remove(&key);
         Ok(self.active_spses.entry(key).or_insert(sps))
     }
 
     fn parse_pps_scc_extension(pps: &mut Pps, sps: &Sps, r: &mut BitReader) -> Result<(), String> {
         let scc = &mut pps.scc_extension;
+
         scc.curr_pic_ref_enabled_flag = r.read_bit()?;
         scc.residual_adaptive_colour_transform_enabled_flag = r.read_bit()?;
         if scc.residual_adaptive_colour_transform_enabled_flag {
@@ -3296,6 +3320,7 @@ impl Parser {
         if scc.palette_predictor_initializers_present_flag {
             let max = sps.scc_extension.palette_max_size
                 + sps.scc_extension.delta_palette_max_predictor_size;
+
             scc.num_palette_predictor_initializers = r.read_ue_max(max.into())?;
             if scc.num_palette_predictor_initializers > 0 {
                 scc.monochrome_palette_flag = r.read_bit()?;
@@ -3536,7 +3561,9 @@ impl Parser {
                 let mut matrix_id = 0;
                 while matrix_id < 6 {
                     Self::fill_default_scaling_list(&mut pps.scaling_list, size_id, matrix_id);
+
                     let step = if size_id == 3 { 3 } else { 1 };
+
                     matrix_id += step;
                 }
             }
@@ -3555,11 +3582,13 @@ impl Parser {
             }
 
             let multilayer_extension_flag = r.read_bit()?;
+
             if multilayer_extension_flag {
                 return Err("Multilayer extension is not supported".into());
             }
 
             let three_d_extension_flag = r.read_bit()?;
+
             if three_d_extension_flag {
                 return Err("3D extension is not supported".into());
             }
@@ -3580,6 +3609,7 @@ impl Parser {
 
         let key = pps.pic_parameter_set_id;
         let pps = Rc::new(pps);
+
         self.active_ppses.remove(&key);
         Ok(self.active_ppses.entry(key).or_insert(pps))
     }
@@ -3775,6 +3805,7 @@ impl Parser {
             }
 
             let num_bits = (sps.pic_size_in_ctbs_y as f64).log2().ceil() as _;
+
             hdr.segment_address = r.read_bits(num_bits)?;
 
             if hdr.segment_address > sps.pic_size_in_ctbs_y - 1 {
@@ -3786,6 +3817,7 @@ impl Parser {
             r.skip_bits(usize::from(pps.num_extra_slice_header_bits))?;
 
             let slice_type: u32 = r.read_ue()?;
+
             hdr.type_ = SliceType::try_from(slice_type)?;
 
             if pps.output_flag_present_flag {
@@ -3798,6 +3830,7 @@ impl Parser {
 
             if !matches!(nalu_header.type_, NaluType::IdrWRadl | NaluType::IdrNLp) {
                 let num_bits = usize::from(sps.log2_max_pic_order_cnt_lsb_minus4 + 4);
+
                 hdr.pic_order_cnt_lsb = r.read_bits(num_bits)?;
 
                 if u32::from(hdr.pic_order_cnt_lsb)
@@ -3826,6 +3859,7 @@ impl Parser {
                         as u32;
                 } else if sps.num_short_term_ref_pic_sets > 1 {
                     let num_bits = (sps.num_short_term_ref_pic_sets as f64).log2().ceil() as _;
+
                     hdr.short_term_ref_pic_set_idx = r.read_bits(num_bits)?;
 
                     if hdr.short_term_ref_pic_set_idx > sps.num_short_term_ref_pic_sets - 1 {
@@ -3882,6 +3916,7 @@ impl Parser {
                                 sps.used_by_curr_pic_lt_sps_flag[usize::from(hdr.lt_idx_sps[i])];
                         } else {
                             let num_bits = usize::from(sps.log2_max_pic_order_cnt_lsb_minus4) + 4;
+
                             hdr.poc_lsb_lt[i] = r.read_bits(num_bits)?;
                             hdr.used_by_curr_pic_lt[i] = r.read_bit()?;
                         }
@@ -3895,6 +3930,7 @@ impl Parser {
                             // not present, it is inferred to be equal to 0.
                             let max =
                                 2u32.pow(32 - u32::from(sps.log2_max_pic_order_cnt_lsb_minus4) - 4);
+
                             hdr.delta_poc_msb_cycle_lt[i] = r.read_ue_max(max)?;
                         }
                         // Equation 7-52 (simplified)
@@ -4014,6 +4050,7 @@ impl Parser {
             hdr.qp_delta = r.read_se_bounded(-87, 77)?;
 
             let slice_qp_y = (26 + pps.init_qp_minus26 + hdr.qp_delta) as i32;
+
             if slice_qp_y < -(pps.qp_bd_offset_y as i32) || slice_qp_y > 51 {
                 return Err(format!("Invalid slice_qp_delta: {}", hdr.qp_delta));
             }
@@ -4022,6 +4059,7 @@ impl Parser {
                 hdr.cb_qp_offset = r.read_se_bounded(-12, 12)?;
 
                 let qp_offset = pps.cb_qp_offset + hdr.cb_qp_offset;
+
                 if !(-12..=12).contains(&qp_offset) {
                     return Err(format!(
                         "Invalid value for slice_cb_qp_offset: {}",
@@ -4085,6 +4123,7 @@ impl Parser {
                 hdr.offset_len_minus1 = r.read_ue_max(31)?;
                 for _ in 0..hdr.num_entry_point_offsets {
                     let num_bits = usize::from(hdr.offset_len_minus1 + 1);
+
                     hdr.entry_point_offset_minus1.push(r.read_bits(num_bits)?);
                 }
             }
@@ -4099,10 +4138,13 @@ impl Parser {
 
         // byte_alignment()
         r.skip_bits(1)?; // Alignment bit
+
         let num_bits = r.num_bits_left() % 8;
+
         r.skip_bits(num_bits)?;
 
         let epb = r.num_epb();
+
         hdr.header_bit_size = ((nalu.size - epb) * 8 - r.num_bits_left()) as u32;
 
         hdr.n_emulation_prevention_bytes = epb as u32;
@@ -4132,12 +4174,10 @@ impl Parser {
 mod tests {
     use std::io::Cursor;
 
-    use crate::codec::h264::nalu::Nalu;
-    use crate::codec::h265::parser::Level;
-    use crate::codec::h265::parser::NaluHeader;
-    use crate::codec::h265::parser::NaluType;
-    use crate::codec::h265::parser::Parser;
-    use crate::codec::h265::parser::SliceType;
+    use crate::codec::{
+        h264::nalu::Nalu,
+        h265::parser::{Level, NaluHeader, NaluType, Parser, SliceType},
+    };
 
     const STREAM_BEAR: &[u8] = include_bytes!("test_data/bear.h265");
     const STREAM_BEAR_NUM_NALUS: usize = 35;
@@ -4193,6 +4233,7 @@ mod tests {
         mut nskip: i32,
     ) -> Option<Nalu<NaluHeader>> {
         let mut cursor = Cursor::new(bitstream);
+
         while let Ok(nalu) = Nalu::<NaluHeader>::next(&mut cursor) {
             if nalu.header.type_ == nalu_type {
                 if nskip == 0 {
@@ -4211,6 +4252,7 @@ mod tests {
     fn parse_nalus_from_stream_file() {
         let mut cursor = Cursor::new(STREAM_BEAR);
         let mut num_nalus = 0;
+
         while Nalu::<NaluHeader>::next(&mut cursor).is_ok() {
             num_nalus += 1;
         }
@@ -4219,6 +4261,7 @@ mod tests {
 
         let mut cursor = Cursor::new(STREAM_BBB);
         let mut num_nalus = 0;
+
         while Nalu::<NaluHeader>::next(&mut cursor).is_ok() {
             num_nalus += 1;
         }
@@ -4227,6 +4270,7 @@ mod tests {
 
         let mut cursor = Cursor::new(STREAM_TEST25FPS);
         let mut num_nalus = 0;
+
         while Nalu::<NaluHeader>::next(&mut cursor).is_ok() {
             num_nalus += 1;
         }
@@ -4279,11 +4323,13 @@ mod tests {
         assert_eq!(vps.max_dec_pic_buffering_minus1[0], 4);
         assert_eq!(vps.max_num_reorder_pics[0], 2);
         assert_eq!(vps.max_latency_increase_plus1[0], 0);
+
         for i in 1..7 {
             assert_eq!(vps.max_dec_pic_buffering_minus1[i], 0);
             assert_eq!(vps.max_num_reorder_pics[i], 0);
             assert_eq!(vps.max_latency_increase_plus1[i], 0);
         }
+
         assert_eq!(vps.max_layer_id, 0);
         assert_eq!(vps.num_layer_sets_minus1, 0);
         assert!(!vps.timing_info_present_flag);
@@ -4294,6 +4340,7 @@ mod tests {
     fn chromium_sps_parsing() {
         let mut parser = Parser::default();
         let sps_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::SpsNut, 0).unwrap();
+
         let sps = parser.parse_sps(&sps_nalu).unwrap();
 
         assert_eq!(sps.max_sub_layers_minus1, 0);
@@ -4314,11 +4361,13 @@ mod tests {
         assert_eq!(sps.max_dec_pic_buffering_minus1[0], 4);
         assert_eq!(sps.max_num_reorder_pics[0], 2);
         assert_eq!(sps.max_latency_increase_plus1[0], 0);
+
         for i in 1..7 {
             assert_eq!(sps.max_dec_pic_buffering_minus1[i], 0);
             assert_eq!(sps.max_num_reorder_pics[i], 0);
             assert_eq!(sps.max_latency_increase_plus1[i], 0);
         }
+
         assert_eq!(sps.log2_min_luma_coding_block_size_minus3, 0);
         assert_eq!(sps.log2_diff_max_min_luma_coding_block_size, 3);
         assert_eq!(sps.log2_min_luma_transform_block_size_minus2, 0);
@@ -4363,6 +4412,7 @@ mod tests {
 
         // Have to parse the SPS to set up the parser's internal state.
         let sps_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::SpsNut, 0).unwrap();
+
         parser.parse_sps(&sps_nalu).unwrap();
 
         let pps_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::PpsNut, 0).unwrap();
@@ -4404,18 +4454,22 @@ mod tests {
 
         // Have to parse the SPS/VPS/PPS to set up the parser's internal state.
         let vps_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::VpsNut, 0).unwrap();
+
         parser.parse_vps(&vps_nalu).unwrap();
 
         let sps_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::SpsNut, 0).unwrap();
+
         parser.parse_sps(&sps_nalu).unwrap();
 
         let pps_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::PpsNut, 0).unwrap();
+
         parser.parse_pps(&pps_nalu).unwrap();
 
         // Just like the Chromium test, do an IDR slice, then a non IDR slice.
         let slice_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::IdrWRadl, 0).unwrap();
         let slice = parser.parse_slice_header(slice_nalu).unwrap();
         let hdr = &slice.header;
+
         assert!(hdr.first_slice_segment_in_pic_flag);
         assert!(!hdr.no_output_of_prior_pics_flag);
         assert_eq!(hdr.pic_parameter_set_id, 0);
@@ -4429,6 +4483,7 @@ mod tests {
         let slice_nalu = find_nalu_by_type(STREAM_BEAR, NaluType::TrailR, 0).unwrap();
         let slice = parser.parse_slice_header(slice_nalu).unwrap();
         let hdr = &slice.header;
+
         assert!(hdr.first_slice_segment_in_pic_flag);
         assert_eq!(hdr.pic_parameter_set_id, 0);
         assert!(!hdr.dependent_slice_segment_flag);
@@ -4465,6 +4520,7 @@ mod tests {
 
         let vps_nalu = Nalu::<NaluHeader>::next(&mut cursor).unwrap();
         let vps = parser.parse_vps(&vps_nalu).unwrap();
+
         assert!(vps.base_layer_internal_flag);
         assert!(vps.base_layer_available_flag);
         assert_eq!(vps.max_layers_minus1, 0);
@@ -4473,10 +4529,13 @@ mod tests {
         assert_eq!(vps.profile_tier_level.general_profile_space, 0);
         assert!(!vps.profile_tier_level.general_tier_flag);
         assert_eq!(vps.profile_tier_level.general_profile_idc, 1);
+
         for i in 0..32 {
             let val = i == 1 || i == 2;
+
             assert_eq!(vps.profile_tier_level.general_profile_compatibility_flag[i], val);
         }
+
         assert!(vps.profile_tier_level.general_progressive_source_flag);
         assert!(!vps.profile_tier_level.general_interlaced_source_flag);
         assert!(!vps.profile_tier_level.general_non_packed_constraint_flag,);
@@ -4497,6 +4556,7 @@ mod tests {
         assert_eq!(vps.max_dec_pic_buffering_minus1[0], 4);
         assert_eq!(vps.max_num_reorder_pics[0], 2);
         assert_eq!(vps.max_latency_increase_plus1[0], 5);
+
         for i in 1..7 {
             assert_eq!(vps.max_dec_pic_buffering_minus1[i], 0);
             assert_eq!(vps.max_num_reorder_pics[i], 0);
@@ -4527,10 +4587,13 @@ mod tests {
         assert_eq!(sps.profile_tier_level.general_profile_space, 0);
         assert!(!sps.profile_tier_level.general_tier_flag);
         assert_eq!(sps.profile_tier_level.general_profile_idc, 1);
+
         for i in 0..32 {
             let val = i == 1 || i == 2;
+
             assert_eq!(sps.profile_tier_level.general_profile_compatibility_flag[i], val);
         }
+
         assert!(sps.profile_tier_level.general_progressive_source_flag);
         assert!(!sps.profile_tier_level.general_interlaced_source_flag);
         assert!(!sps.profile_tier_level.general_non_packed_constraint_flag,);
@@ -4563,11 +4626,13 @@ mod tests {
         assert_eq!(sps.max_dec_pic_buffering_minus1[0], 4);
         assert_eq!(sps.max_num_reorder_pics[0], 2);
         assert_eq!(sps.max_latency_increase_plus1[0], 5);
+
         for i in 1..7 {
             assert_eq!(sps.max_dec_pic_buffering_minus1[i], 0);
             assert_eq!(sps.max_num_reorder_pics[i], 0);
             assert_eq!(sps.max_latency_increase_plus1[i], 0);
         }
+
         assert_eq!(sps.log2_min_luma_coding_block_size_minus3, 0);
         assert_eq!(sps.log2_diff_max_min_luma_coding_block_size, 3);
         assert_eq!(sps.log2_min_luma_transform_block_size_minus2, 0);
@@ -4615,6 +4680,7 @@ mod tests {
         let mut parser = Parser::default();
 
         let sps_nalu = find_nalu_by_type(STREAM_TEST25FPS, NaluType::SpsNut, 0).unwrap();
+
         parser.parse_sps(&sps_nalu).unwrap();
 
         let pps_nalu = find_nalu_by_type(STREAM_TEST25FPS, NaluType::PpsNut, 0).unwrap();
@@ -4666,12 +4732,15 @@ mod tests {
 
         // Have to parse the SPS/VPS/PPS to set up the parser's internal state.
         let vps_nalu = find_nalu_by_type(STREAM_TEST25FPS, NaluType::VpsNut, 0).unwrap();
+
         parser.parse_vps(&vps_nalu).unwrap();
 
         let sps_nalu = find_nalu_by_type(STREAM_TEST25FPS, NaluType::SpsNut, 0).unwrap();
+
         parser.parse_sps(&sps_nalu).unwrap();
 
         let pps_nalu = find_nalu_by_type(STREAM_TEST25FPS, NaluType::PpsNut, 0).unwrap();
+
         parser.parse_pps(&pps_nalu).unwrap();
 
         let slice_nalu = find_nalu_by_type(STREAM_TEST25FPS, NaluType::IdrNLp, 0).unwrap();

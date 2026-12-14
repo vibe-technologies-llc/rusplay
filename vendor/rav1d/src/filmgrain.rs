@@ -1,36 +1,14 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::common::bitdepth::AsPrimitive;
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::DynEntry;
-use crate::include::common::bitdepth::DynPixel;
-use crate::include::common::bitdepth::DynScaling;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::headers::Dav1dFilmGrainData;
-use crate::include::dav1d::headers::Rav1dFilmGrainData;
-use crate::include::dav1d::headers::Rav1dPixelLayoutSubSampled;
-use crate::include::dav1d::picture::Rav1dPictureDataComponent;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::assume::assume;
-use crate::src::cpu::CpuFlags;
-use crate::src::enum_map::enum_map;
-use crate::src::enum_map::enum_map_ty;
-use crate::src::enum_map::DefaultValue;
-use crate::src::ffi_safe::FFISafe;
-use crate::src::internal::GrainLut;
-use crate::src::strided::Strided as _;
-use crate::src::tables::dav1d_gaussian_sequence;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
-use libc::intptr_t;
-use libc::ptrdiff_t;
-use std::cmp;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::mem;
-use std::ops::Add;
-use std::ops::Shl;
-use std::ops::Shr;
-use std::ptr;
+use std::{
+    cmp,
+    ffi::{c_int, c_uint},
+    mem,
+    ops::{Add, Shl, Shr},
+    ptr,
+};
+
+use libc::{intptr_t, ptrdiff_t};
 use to_method::To;
 
 #[cfg(all(
@@ -38,6 +16,28 @@ use to_method::To;
     not(any(target_arch = "riscv64", target_arch = "riscv32"))
 ))]
 use crate::include::common::bitdepth::bd_fn;
+use crate::{
+    include::{
+        common::{
+            bitdepth::{AsPrimitive, BitDepth, DynEntry, DynPixel, DynScaling},
+            intops::iclip,
+        },
+        dav1d::{
+            headers::{Dav1dFilmGrainData, Rav1dFilmGrainData, Rav1dPixelLayoutSubSampled},
+            picture::{Rav1dPictureDataComponent, Rav1dPictureDataComponentOffset},
+        },
+    },
+    src::{
+        assume::assume,
+        cpu::CpuFlags,
+        enum_map::{enum_map, enum_map_ty, DefaultValue},
+        ffi_safe::FFISafe,
+        internal::GrainLut,
+        strided::Strided as _,
+        tables::dav1d_gaussian_sequence,
+        wrap_fn_ptr::wrap_fn_ptr,
+    },
+};
 
 pub const GRAIN_WIDTH: usize = 82;
 pub const GRAIN_HEIGHT: usize = 73;
@@ -196,6 +196,7 @@ impl fguv_32x32xn::Fn {
     ) {
         let ss_y = (layout == Rav1dPixelLayoutSubSampled::I420) as usize;
         let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
+
         let dst_row = dst.with_offset::<BD>() + (row_strides * dst.pixel_stride::<BD>() >> ss_y);
         let src_row = src.with_offset::<BD>() + (row_strides * src.pixel_stride::<BD>() >> ss_y);
         let dst_row_ptr = dst_row.as_mut_ptr::<BD>().cast();
@@ -251,6 +252,7 @@ pub struct Rav1dFilmGrainDSPContext {
 fn get_random_number(bits: u8, state: &mut c_uint) -> c_int {
     let r = *state;
     let bit = (r ^ (r >> 1) ^ (r >> 3) ^ (r >> 12)) & 1;
+
     *state = (r >> 1) | bit << 15;
 
     (*state >> (16 - bits) & ((1 << bits) - 1)) as c_int
@@ -269,6 +271,7 @@ where
 /// `seed[1]` contains the previous row.
 fn row_seed(rows: usize, row_num: usize, data: &Rav1dFilmGrainData) -> [c_uint; 2] {
     let mut seed = [0; 2];
+
     for (i, seed) in seed.iter_mut().enumerate().take(rows) {
         *seed = data.seed;
         *seed ^= ((((row_num - i) * 37 + 178) & 0xFF) << 8) as c_uint;
@@ -322,6 +325,7 @@ fn generate_grain_y_rust<BD: BitDepth>(
         for x in 0..GRAIN_WIDTH - 2 * AR_PAD {
             let mut coeff = &data.ar_coeffs_y[..];
             let mut sum = 0;
+
             for (dy, buf_row) in buf[y..][AR_PAD - ar_lag..=AR_PAD].iter().enumerate() {
                 for (dx, &buf_val) in buf_row[x..][AR_PAD - ar_lag..=AR_PAD + ar_lag]
                     .iter()
@@ -337,6 +341,7 @@ fn generate_grain_y_rust<BD: BitDepth>(
 
             let buf_yx = &mut buf[y + AR_PAD][x + AR_PAD];
             let grain = (*buf_yx).as_::<c_int>() + round2(sum, data.ar_coeff_shift);
+
             *buf_yx = iclip(grain, grain_min, grain_max).as_::<BD::Entry>();
         }
     }
@@ -396,6 +401,7 @@ fn generate_grain_uv_rust<BD: BitDepth>(
             _: &Option<[[T; X]; Y]>,
         ) {
             let (y, x) = self.max_buf_index();
+
             assert!(y < Y);
             assert!(x < X);
         }
@@ -436,6 +442,7 @@ fn generate_grain_uv_rust<BD: BitDepth>(
         for x in 0..is_sub.len().1 {
             let mut coeff = &data.ar_coeffs_uv[uv][..];
             let mut sum = 0;
+
             for (dy, buf_row) in buf[y..][AR_PAD - ar_lag..=AR_PAD].iter().enumerate() {
                 for (dx, &buf_val) in buf_row[x..][AR_PAD - ar_lag..=AR_PAD + ar_lag]
                     .iter()
@@ -444,6 +451,7 @@ fn generate_grain_uv_rust<BD: BitDepth>(
                     if dx == ar_lag && dy == ar_lag {
                         let mut luma = 0;
                         let (luma_y, luma_x) = is_sub.luma((y, x));
+
                         const _: () = IsSub::check_buf_index_all(&None::<GrainLut<()>>);
                         // The optimizer is not smart enough to deduce this on its own.
                         // SAFETY: The above static check checks all maximum index possibilities.
@@ -468,6 +476,7 @@ fn generate_grain_uv_rust<BD: BitDepth>(
 
             let buf_yx = &mut buf[y + AR_PAD][x + AR_PAD];
             let grain = (*buf_yx).as_::<c_int>() + round2(sum, data.ar_coeff_shift);
+
             *buf_yx = iclip(grain, grain_min, grain_max).as_::<BD::Entry>();
         }
     }
@@ -476,8 +485,8 @@ fn generate_grain_uv_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`generate_grain_uv::Fn::call`].
-#[deny(unsafe_op_in_unsafe_fn)]
 #[inline(never)]
+#[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn generate_grain_uv_c_erased<
     BD: BitDepth,
     const NM: usize,
@@ -575,6 +584,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
 
     let min_value;
     let max_value;
+
     if data.clip_to_restricted_range {
         min_value = 16 << bitdepth_min_8;
         max_value = 235 << bitdepth_min_8;
@@ -643,6 +653,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
             // Non-overlapped image region (straightforward)
             for x in xstart..bw {
                 let grain = sample_lut::<BD>(grain_lut, &offsets, false, false, false, false, x, y);
+
                 dst[x] = noise_y(src[x], grain);
             }
 
@@ -650,8 +661,10 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
             for x in 0..xstart {
                 let grain = sample_lut::<BD>(grain_lut, &offsets, false, false, false, false, x, y);
                 let old = sample_lut::<BD>(grain_lut, &offsets, false, false, true, false, x, y);
+
                 let grain = round2(old * W[x][0] + grain * W[x][1], 5);
                 let grain = iclip(grain, grain_min, grain_max);
+
                 dst[x] = noise_y(src[x], grain);
             }
         }
@@ -663,8 +676,10 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
             for x in xstart..bw {
                 let grain = sample_lut::<BD>(grain_lut, &offsets, false, false, false, false, x, y);
                 let old = sample_lut::<BD>(grain_lut, &offsets, false, false, false, true, x, y);
+
                 let grain = round2(old * W[y][0] + grain * W[y][1], 5);
                 let grain = iclip(grain, grain_min, grain_max);
+
                 dst[x] = noise_y(src[x], grain);
             }
 
@@ -673,6 +688,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
                 // Blend the top pixel with the top left block
                 let top = sample_lut::<BD>(grain_lut, &offsets, false, false, false, true, x, y);
                 let old = sample_lut::<BD>(grain_lut, &offsets, false, false, true, true, x, y);
+
                 let top = round2(old * W[x][0] + top * W[x][1], 5);
                 let top = iclip(top, grain_min, grain_max);
 
@@ -685,6 +701,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
                 let grain = iclip(grain, grain_min, grain_max);
                 let grain = round2(top * W[y][0] + grain * W[y][1], 5);
                 let grain = iclip(grain, grain_min, grain_max);
+
                 dst[x] = noise_y(src[x], grain);
             }
         }
@@ -717,6 +734,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
 
     let min_value;
     let max_value;
+
     if data.clip_to_restricted_range {
         min_value = 16 << bitdepth_min_8;
         max_value = (if is_id { 235 } else { 240 }) << bitdepth_min_8;
@@ -734,6 +752,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
     // process this row in FG_BLOCK_SIZE^2 blocks (subsampled)
     for bx in (0..pw).step_by(FG_BLOCK_SIZE >> sx) {
         let bw = cmp::min(FG_BLOCK_SIZE >> sx, pw - bx);
+
         if data.overlap_flag && bx != 0 {
             // shift previous offsets left
             for i in 0..rows {
@@ -775,13 +794,17 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
 
         let noise_uv = |src: BD::Pixel, grain, luma: &[BD::Pixel]| {
             let mut avg = luma[0];
+
             if is_sx {
                 avg = ((avg.as_::<c_int>() + luma[1].as_::<c_int>() + 1) >> 1).as_::<BD::Pixel>();
             }
+
             let mut val = avg.as_::<c_int>();
+
             if !data.chroma_scaling_from_luma {
                 let combined = avg.as_::<c_int>() * data.uv_luma_mult[uv]
                     + src.as_::<c_int>() * data.uv_mult[uv];
+
                 val = bd
                     .iclip_pixel((combined >> 6) + data.uv_offset[uv] * (1 << bitdepth_min_8))
                     .as_::<c_int>();
@@ -803,6 +826,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
             // Non-overlapped image region (straightforward)
             for x in xstart..bw {
                 let grain = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, false, false, x, y);
+
                 dst[x] = noise_uv(src[x], grain, &luma[x << sx..]);
             }
 
@@ -810,8 +834,10 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
             for x in 0..xstart {
                 let grain = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, false, false, x, y);
                 let old = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, true, false, x, y);
+
                 let grain = round2(old * W[sx][x][0] + grain * W[sx][x][1], 5);
                 let grain = iclip(grain, grain_min, grain_max);
+
                 dst[x] = noise_uv(src[x], grain, &luma[x << sx..]);
             }
         }
@@ -824,8 +850,10 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
             for x in xstart..bw {
                 let grain = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, false, false, x, y);
                 let old = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, false, true, x, y);
+
                 let grain = round2(old * W[sy][y][0] + grain * W[sy][y][1], 5);
                 let grain = iclip(grain, grain_min, grain_max);
+
                 dst[x] = noise_uv(src[x], grain, &luma[x << sx..]);
             }
 
@@ -834,6 +862,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
                 // Blend the top pixel with the top left block
                 let top = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, false, true, x, y);
                 let old = sample_lut::<BD>(grain_lut, &offsets, is_sx, is_sy, true, true, x, y);
+
                 let top = round2(old * W[sx][x][0] + top * W[sx][x][1], 5);
                 let top = iclip(top, grain_min, grain_max);
 
@@ -846,6 +875,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
                 let grain = iclip(grain, grain_min, grain_max);
                 let grain = round2(top * W[sy][y][0] + grain * W[sy][y][1], 5);
                 let grain = iclip(grain, grain_min, grain_max);
+
                 dst[x] = noise_uv(src[x], grain, &luma[x << sx..]);
             }
         }
@@ -855,8 +885,8 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`fguv_32x32xn::Fn::call`].
-#[deny(unsafe_op_in_unsafe_fn)]
 #[inline(never)]
+#[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn fguv_32x32xn_c_erased<
     BD: BitDepth,
     const NM: usize,
@@ -1038,6 +1068,7 @@ mod neon {
             }
 
             let mut r#type = 0;
+
             if data.overlap_flag && row_num != 0 {
                 r#type |= 1; // overlap y
             }
@@ -1226,6 +1257,7 @@ mod neon {
             }
 
             let mut r#type = 0;
+
             if data.overlap_flag && row_num != 0 {
                 r#type |= 1; // overlap y
             }

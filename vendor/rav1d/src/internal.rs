@@ -1,114 +1,70 @@
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::BitDepth16;
-use crate::include::common::bitdepth::BitDepth8;
-use crate::include::common::bitdepth::BPC;
-use crate::include::dav1d::common::Rav1dDataProps;
-use crate::include::dav1d::data::Rav1dData;
-use crate::include::dav1d::dav1d::Rav1dDecodeFrameType;
-use crate::include::dav1d::dav1d::Rav1dEventFlags;
-use crate::include::dav1d::dav1d::Rav1dInloopFilterType;
-use crate::include::dav1d::headers::DRav1d;
-use crate::include::dav1d::headers::Dav1dFrameHeader;
-use crate::include::dav1d::headers::Dav1dSequenceHeader;
-use crate::include::dav1d::headers::Rav1dContentLightLevel;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::include::dav1d::headers::Rav1dITUTT35;
-use crate::include::dav1d::headers::Rav1dMasteringDisplay;
-use crate::include::dav1d::headers::Rav1dSequenceHeader;
-use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
-use crate::include::dav1d::picture::Rav1dPicAllocator;
-use crate::include::dav1d::picture::Rav1dPicture;
-use crate::src::align::Align16;
-use crate::src::align::Align64;
-use crate::src::align::AlignedVec64;
-use crate::src::cdef::Rav1dCdefDSPContext;
-use crate::src::cdf::CdfContext;
-use crate::src::cdf::CdfThreadContext;
-use crate::src::cpu::rav1d_get_cpu_flags;
-use crate::src::cpu::CpuFlags;
-use crate::src::disjoint_mut::DisjointImmutGuard;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::disjoint_mut::DisjointMutArcSlice;
-use crate::src::disjoint_mut::DisjointMutGuard;
-use crate::src::env::BlockContext;
-use crate::src::error::Rav1dError;
-use crate::src::filmgrain::Rav1dFilmGrainDSPContext;
-use crate::src::filmgrain::GRAIN_HEIGHT;
-use crate::src::filmgrain::GRAIN_WIDTH;
-use crate::src::ipred::Rav1dIntraPredDSPContext;
-use crate::src::itx::Rav1dInvTxfmDSPContext;
-use crate::src::levels::Av1Block;
-use crate::src::levels::Filter2d;
-use crate::src::levels::SegmentId;
-use crate::src::levels::TxfmType;
-use crate::src::levels::WHT_WHT;
-use crate::src::lf_mask::Av1Filter;
-use crate::src::lf_mask::Av1FilterLUT;
-use crate::src::lf_mask::Av1Restoration;
-use crate::src::lf_mask::Av1RestorationUnit;
-use crate::src::log::Rav1dLogger;
-use crate::src::loopfilter::Rav1dLoopFilterDSPContext;
-use crate::src::looprestoration::Rav1dLoopRestorationDSPContext;
-use crate::src::lr_apply::LrRestorePlanes;
-use crate::src::mc::Rav1dMCDSPContext;
-use crate::src::mem::MemPool;
-use crate::src::msac::MsacContext;
-use crate::src::msac::Rav1dMsacDSPContext;
-use crate::src::pal::Rav1dPalDSPContext;
-use crate::src::picture::PictureFlags;
-use crate::src::picture::Rav1dThreadPicture;
-use crate::src::recon::rav1d_backup_ipred_edge;
-use crate::src::recon::rav1d_copy_pal_block_uv;
-use crate::src::recon::rav1d_copy_pal_block_y;
-use crate::src::recon::rav1d_filter_sbrow;
-use crate::src::recon::rav1d_filter_sbrow_cdef;
-use crate::src::recon::rav1d_filter_sbrow_deblock_cols;
-use crate::src::recon::rav1d_filter_sbrow_deblock_rows;
-use crate::src::recon::rav1d_filter_sbrow_lr;
-use crate::src::recon::rav1d_filter_sbrow_resize;
-use crate::src::recon::rav1d_read_coef_blocks;
-use crate::src::recon::rav1d_read_pal_plane;
-use crate::src::recon::rav1d_read_pal_uv;
-use crate::src::recon::rav1d_recon_b_inter;
-use crate::src::recon::rav1d_recon_b_intra;
-use crate::src::recon::BackupIpredEdgeFn;
-use crate::src::recon::CopyPalBlockFn;
-use crate::src::recon::FilterSbrowFn;
-use crate::src::recon::ReadCoefBlocksFn;
-use crate::src::recon::ReadPalPlaneFn;
-use crate::src::recon::ReadPalUVFn;
-use crate::src::recon::ReconBInterFn;
-use crate::src::recon::ReconBIntraFn;
-use crate::src::refmvs::Rav1dRefmvsDSPContext;
-use crate::src::refmvs::RefMvsFrame;
-use crate::src::refmvs::RefMvsTemporalBlock;
-use crate::src::refmvs::RefmvsTile;
-use crate::src::relaxed_atomic::RelaxedAtomic;
-use crate::src::thread_task::Rav1dTaskIndex;
-use crate::src::thread_task::Rav1dTasks;
-use atomig::Atom;
-use atomig::Atomic;
+use std::{
+    ffi::{c_int, c_uint},
+    mem,
+    ops::{Deref, Range},
+    sync::{
+        atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
+        Arc, OnceLock,
+    },
+    thread::JoinHandle,
+};
+
+use atomig::{Atom, Atomic};
 use libc::ptrdiff_t;
-use parking_lot::Condvar;
-use parking_lot::Mutex;
-use parking_lot::RwLock;
-use parking_lot::RwLockReadGuard;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::mem;
-use std::ops::Deref;
-use std::ops::Range;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicI32;
-use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use std::sync::OnceLock;
-use std::thread::JoinHandle;
+use parking_lot::{Condvar, Mutex, RwLock, RwLockReadGuard};
 use strum::FromRepr;
-use zerocopy::AsBytes;
-use zerocopy::FromBytes;
-use zerocopy::FromZeroes;
+use zerocopy::{AsBytes, FromBytes, FromZeroes};
+
+use crate::{
+    include::{
+        common::bitdepth::{BitDepth, BitDepth16, BitDepth8, BPC},
+        dav1d::{
+            common::Rav1dDataProps,
+            data::Rav1dData,
+            dav1d::{Rav1dDecodeFrameType, Rav1dEventFlags, Rav1dInloopFilterType},
+            headers::{
+                DRav1d, Dav1dFrameHeader, Dav1dSequenceHeader, Rav1dContentLightLevel,
+                Rav1dFrameHeader, Rav1dITUTT35, Rav1dMasteringDisplay, Rav1dSequenceHeader,
+                Rav1dWarpedMotionParams,
+            },
+            picture::{Rav1dPicAllocator, Rav1dPicture},
+        },
+    },
+    src::{
+        align::{Align16, Align64, AlignedVec64},
+        cdef::Rav1dCdefDSPContext,
+        cdf::{CdfContext, CdfThreadContext},
+        cpu::{rav1d_get_cpu_flags, CpuFlags},
+        disjoint_mut::{DisjointImmutGuard, DisjointMut, DisjointMutArcSlice, DisjointMutGuard},
+        env::BlockContext,
+        error::Rav1dError,
+        filmgrain::{Rav1dFilmGrainDSPContext, GRAIN_HEIGHT, GRAIN_WIDTH},
+        ipred::Rav1dIntraPredDSPContext,
+        itx::Rav1dInvTxfmDSPContext,
+        levels::{Av1Block, Filter2d, SegmentId, TxfmType, WHT_WHT},
+        lf_mask::{Av1Filter, Av1FilterLUT, Av1Restoration, Av1RestorationUnit},
+        log::Rav1dLogger,
+        loopfilter::Rav1dLoopFilterDSPContext,
+        looprestoration::Rav1dLoopRestorationDSPContext,
+        lr_apply::LrRestorePlanes,
+        mc::Rav1dMCDSPContext,
+        mem::MemPool,
+        msac::{MsacContext, Rav1dMsacDSPContext},
+        pal::Rav1dPalDSPContext,
+        picture::{PictureFlags, Rav1dThreadPicture},
+        recon::{
+            rav1d_backup_ipred_edge, rav1d_copy_pal_block_uv, rav1d_copy_pal_block_y,
+            rav1d_filter_sbrow, rav1d_filter_sbrow_cdef, rav1d_filter_sbrow_deblock_cols,
+            rav1d_filter_sbrow_deblock_rows, rav1d_filter_sbrow_lr, rav1d_filter_sbrow_resize,
+            rav1d_read_coef_blocks, rav1d_read_pal_plane, rav1d_read_pal_uv, rav1d_recon_b_inter,
+            rav1d_recon_b_intra, BackupIpredEdgeFn, CopyPalBlockFn, FilterSbrowFn,
+            ReadCoefBlocksFn, ReadPalPlaneFn, ReadPalUVFn, ReconBInterFn, ReconBIntraFn,
+        },
+        refmvs::{Rav1dRefmvsDSPContext, RefMvsFrame, RefMvsTemporalBlock, RefmvsTile},
+        relaxed_atomic::RelaxedAtomic,
+        thread_task::{Rav1dTaskIndex, Rav1dTasks},
+    },
+};
 
 #[derive(Default)]
 pub struct Rav1dDSPContext {
@@ -667,7 +623,9 @@ impl TxLpfRightEdge {
         impl 'a + Deref<Target = [u8]>,
     ) {
         let mid = self.inner.len() / 2;
+
         assert!(index_y.end <= mid);
+
         let (uv_start, uv_end) = (index_uv.start + mid, index_uv.end + mid);
         (
             self.inner.index(index_y),
@@ -678,6 +636,7 @@ impl TxLpfRightEdge {
     pub fn copy_from_slice_y(&self, index: Range<usize>, src: &[u8]) {
         #[allow(unused_mut)]
         let mut slice_mut = self.inner.index_mut(index);
+
         slice_mut.copy_from_slice(src);
     }
 
@@ -685,6 +644,7 @@ impl TxLpfRightEdge {
         let mid = self.inner.len() / 2;
         #[allow(unused_mut)]
         let mut slice_mut = self.inner.index_mut(index.start + mid..index.end + mid);
+
         slice_mut.copy_from_slice(src);
     }
 }
@@ -959,7 +919,7 @@ impl AlPal {
 pub const COMPINTER_LEN: usize = 128 * 128;
 pub const SEG_MASK_LEN: usize = 128 * 128;
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchCompinter {
     pub compinter: [[i16; COMPINTER_LEN]; 2],
@@ -970,7 +930,7 @@ pub struct ScratchCompinter {
 const SCRATCH_COMPINTER_SIZE: usize = mem::size_of::<ScratchCompinter>();
 pub const SCRATCH_LAP_LEN: usize = 128 * 32;
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchLapInter([u8; SCRATCH_COMPINTER_SIZE]);
 
@@ -986,7 +946,7 @@ impl ScratchLapInter {
 
 pub const EMU_EDGE_LEN: usize = 320 * (256 + 7);
 // stride=192 for non-SVC, or 320 for SVC
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchEmuEdge([u8; EMU_EDGE_LEN * 2]);
 
@@ -996,21 +956,21 @@ impl ScratchEmuEdge {
     }
 }
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C)]
 pub struct ScratchInter {
     pub lap_inter: ScratchLapInter,
     pub emu_edge: ScratchEmuEdge,
 }
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchPal {
     pub pal_order: [[u8; 8]; 64],
     pub pal_ctx: [u8; 64],
 }
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchLevelsPal([u8; 32 * 34]);
 
@@ -1026,7 +986,7 @@ impl ScratchLevelsPal {
 
 pub const SCRATCH_INTER_INTRA_BUF_LEN: usize = 64 * 64;
 
-#[derive(Clone, Copy, FromZeroes, FromBytes, AsBytes)]
+#[derive(Clone, Copy, AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchInterIntraBuf([u16; SCRATCH_INTER_INTRA_BUF_LEN * 2]);
 
@@ -1038,7 +998,7 @@ impl ScratchInterIntraBuf {
 
 pub const SCRATCH_EDGE_LEN: usize = 257;
 
-#[derive(Clone, Copy, FromZeroes, FromBytes, AsBytes)]
+#[derive(Clone, Copy, AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchEdgeBuf([u8; SCRATCH_EDGE_LEN * 2 + 62]); // 257 Pixel elements + 62 padding bytes
 
@@ -1048,7 +1008,7 @@ impl ScratchEdgeBuf {
     }
 }
 
-#[derive(Clone, Copy, FromZeroes, FromBytes, AsBytes)]
+#[derive(Clone, Copy, AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(16))] // Over-aligned for 8bpc (needs to be `align(8)` for 8bpc, `align(16)` for 16bpc).
 pub struct ScratchPalBuf([u8; 8 * 3 * 2]); /* [3 plane][8 palette_idx] */
 
@@ -1062,7 +1022,7 @@ impl ScratchPalBuf {
     }
 }
 
-#[derive(Clone, Copy, FromZeroes, FromBytes, AsBytes)]
+#[derive(Clone, Copy, AsBytes, FromBytes, FromZeroes)]
 #[repr(C)]
 pub struct ScratchInterIntraEdgePal {
     pub interintra: ScratchInterIntraBuf,
@@ -1075,7 +1035,7 @@ pub struct ScratchInterIntraEdgePal {
 
 pub const SCRATCH_AC_TXTP_LEN: usize = 32 * 32;
 
-#[derive(Clone, Copy, FromZeroes, FromBytes, AsBytes)]
+#[derive(Clone, Copy, AsBytes, FromBytes, FromZeroes)]
 #[repr(C, align(64))]
 pub struct ScratchAcTxtpMap([u8; SCRATCH_AC_TXTP_LEN * 2]);
 
@@ -1093,7 +1053,7 @@ impl ScratchAcTxtpMap {
     }
 }
 
-#[derive(FromZeroes, FromBytes, AsBytes)]
+#[derive(AsBytes, FromBytes, FromZeroes)]
 #[repr(C)]
 pub struct ScratchInterIntra {
     pub levels_pal: ScratchLevelsPal,

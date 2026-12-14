@@ -2,17 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::collections::BTreeSet;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use thiserror::Error;
 
-use crate::encoder::CodedBitstreamBuffer;
-use crate::encoder::EncodeError;
-use crate::encoder::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::Tunings;
-use crate::encoder::VideoEncoder;
+use crate::encoder::{
+    CodedBitstreamBuffer, EncodeError, EncodeResult, FrameMetadata, Tunings, VideoEncoder,
+};
 
 pub mod h264;
 pub mod h265;
@@ -204,6 +200,7 @@ where
 
     fn encode(&mut self, meta: FrameMetadata, handle: Handle) -> Result<(), EncodeError> {
         let request_id = BackendRequestId(self.request_counter);
+
         self.request_counter = self.request_counter.wrapping_add(1);
 
         log::trace!("Got new request id={request_id:?} timestamp={}", meta.timestamp);

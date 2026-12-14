@@ -2,11 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::fmt;
-use std::io::Write;
+use std::{fmt, io::Write};
 
-use crate::bitstream_utils::BitWriter;
-use crate::bitstream_utils::BitWriterError;
+use crate::bitstream_utils::{BitWriter, BitWriterError};
 
 #[derive(Debug)]
 pub enum ObuWriterError {
@@ -49,6 +47,7 @@ impl<W: Write> ObuWriter<W> {
     /// defined in 4.10.3.
     pub fn write_uvlc<T: Into<u32>>(&mut self, value: T) -> ObuWriterResult<usize> {
         let value: u32 = value.into();
+
         if value == u32::MAX {
             return self.write_f(32, 0u32);
         }
@@ -109,6 +108,7 @@ impl<W: Write> ObuWriter<W> {
 
     pub fn write_su<T: Into<i32>>(&mut self, bits: usize, value: T) -> ObuWriterResult<usize> {
         let mut value: i32 = value.into();
+
         if value < 0 {
             value += 1 << bits;
         }
@@ -169,6 +169,7 @@ mod tests {
             let mut buf = Vec::<u8>::new();
 
             ObuWriter::new(&mut buf).write_leb128(value, 0).unwrap();
+
             let read = Reader::new(&buf).read_leb128().unwrap();
 
             assert_eq!(read, value, "failed testing {}", value);
@@ -182,6 +183,7 @@ mod tests {
 
         for value in vector {
             let bits = 32 - value.abs().leading_zeros() as usize + 1; // For sign
+
             if bits >= 32 {
                 // Skip too big nubmers
                 continue;

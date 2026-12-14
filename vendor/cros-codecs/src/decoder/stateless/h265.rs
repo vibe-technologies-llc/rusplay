@@ -7,41 +7,31 @@ mod dummy;
 #[cfg(feature = "vaapi")]
 mod vaapi;
 
-use std::cell::RefCell;
-use std::io::Cursor;
-use std::os::fd::AsFd;
-use std::os::fd::BorrowedFd;
-use std::rc::Rc;
+use std::{
+    cell::RefCell,
+    io::Cursor,
+    os::fd::{AsFd, BorrowedFd},
+    rc::Rc,
+};
 
-use anyhow::anyhow;
-use anyhow::Context;
+use anyhow::{anyhow, Context};
 
-use crate::codec::h265::dpb::Dpb;
-use crate::codec::h265::dpb::DpbEntry;
-use crate::codec::h265::parser::Nalu;
-use crate::codec::h265::parser::NaluType;
-use crate::codec::h265::parser::Parser;
-use crate::codec::h265::parser::Pps;
-use crate::codec::h265::parser::ShortTermRefPicSet;
-use crate::codec::h265::parser::Slice;
-use crate::codec::h265::parser::SliceHeader;
-use crate::codec::h265::parser::Sps;
-use crate::codec::h265::picture::PictureData;
-use crate::codec::h265::picture::Reference;
-use crate::decoder::stateless::DecodeError;
-use crate::decoder::stateless::DecodingState;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessCodec;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::stateless::StatelessVideoDecoder;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::decoder::DecoderEvent;
-use crate::decoder::StreamInfo;
-use crate::Resolution;
+use crate::{
+    codec::h265::{
+        dpb::{Dpb, DpbEntry},
+        parser::{Nalu, NaluType, Parser, Pps, ShortTermRefPicSet, Slice, SliceHeader, Sps},
+        picture::{PictureData, Reference},
+    },
+    decoder::{
+        stateless::{
+            DecodeError, DecodingState, NewPictureResult, StatelessBackendResult, StatelessCodec,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+            StatelessVideoDecoder,
+        },
+        BlockingMode, DecodedHandle, DecoderEvent, StreamInfo,
+    },
+    Resolution,
+};
 
 const MAX_DPB_SIZE: usize = 16;
 /// Stateless backend methods specific to H.265.
@@ -200,9 +190,12 @@ where
 
         // Equation 8-8
         let mut r_idx = 0;
+
         assert!(num_rps_curr_temp_list0 as usize <= MAX_DPB_SIZE);
+
         while r_idx < num_rps_curr_temp_list0 {
             let mut i = 0;
+
             while i < self.num_poc_st_curr_before && r_idx < num_rps_curr_temp_list0 {
                 ref_pic_list_temp0[r_idx as usize] =
                     self.ref_pic_set_st_curr_before[i].clone().map(RefPicListEntry::DpbEntry);
@@ -212,6 +205,7 @@ where
             }
 
             let mut i = 0;
+
             while i < self.num_poc_st_curr_after && r_idx < num_rps_curr_temp_list0 {
                 ref_pic_list_temp0[r_idx as usize] =
                     self.ref_pic_set_st_curr_after[i].clone().map(RefPicListEntry::DpbEntry);
@@ -221,6 +215,7 @@ where
             }
 
             let mut i = 0;
+
             while i < self.num_poc_lt_curr && r_idx < num_rps_curr_temp_list0 {
                 ref_pic_list_temp0[r_idx as usize] =
                     self.ref_pic_set_lt_curr[i].clone().map(RefPicListEntry::DpbEntry);
@@ -268,9 +263,12 @@ where
 
             // Equation 8-10
             let mut r_idx = 0;
+
             assert!(num_rps_curr_temp_list1 as usize <= MAX_DPB_SIZE);
+
             while r_idx < num_rps_curr_temp_list1 {
                 let mut i = 0;
+
                 while i < self.num_poc_st_curr_after && r_idx < num_rps_curr_temp_list1 {
                     ref_pic_list_temp1[r_idx as usize] =
                         self.ref_pic_set_st_curr_after[i].clone().map(RefPicListEntry::DpbEntry);
@@ -279,6 +277,7 @@ where
                 }
 
                 let mut i = 0;
+
                 while i < self.num_poc_st_curr_before && r_idx < num_rps_curr_temp_list1 {
                     ref_pic_list_temp1[r_idx as usize] =
                         self.ref_pic_set_st_curr_before[i].clone().map(RefPicListEntry::DpbEntry);
@@ -287,6 +286,7 @@ where
                 }
 
                 let mut i = 0;
+
                 while i < self.num_poc_lt_curr && r_idx < num_rps_curr_temp_list1 {
                     ref_pic_list_temp1[r_idx as usize] =
                         self.ref_pic_set_lt_curr[i].clone().map(RefPicListEntry::DpbEntry);
@@ -477,6 +477,7 @@ where
         self.codec.negotiation_info = NegotiationInfo::from(sps);
 
         let max_dpb_size = std::cmp::min(sps.max_dpb_size(), 16);
+
         self.codec.dpb.set_max_num_pics(max_dpb_size);
         self.coded_resolution =
             Resolution { width: u32::from(sps.width()), height: u32::from(sps.height()) };
@@ -521,6 +522,7 @@ where
             let curr_st_rps = Self::st_ref_pic_set(hdr, sps);
             let mut j = 0;
             let mut k = 0;
+
             for i in 0..usize::from(curr_st_rps.num_negative_pics) {
                 let poc = cur_pic.pic_order_cnt_val + curr_st_rps.delta_poc_s0[i];
 
@@ -536,6 +538,7 @@ where
             self.codec.rps.num_poc_st_curr_before = j as _;
 
             let mut j = 0;
+
             for i in 0..usize::from(curr_st_rps.num_positive_pics) {
                 let poc = cur_pic.pic_order_cnt_val + curr_st_rps.delta_poc_s1[i];
 
@@ -553,10 +556,13 @@ where
 
             let mut j = 0;
             let mut k = 0;
+
             for i in 0..usize::from(hdr.num_long_term_sps + hdr.num_long_term_pics) {
                 let mut poc_lt = hdr.poc_lsb_lt[i] as i32;
+
                 if hdr.delta_poc_msb_present_flag[i] {
                     poc_lt += cur_pic.pic_order_cnt_val;
+
                     let delta_poc =
                         hdr.delta_poc_msb_cycle_lt[i] as i32 * self.codec.max_pic_order_cnt_lsb;
 
@@ -594,6 +600,7 @@ where
             if !self.codec.rps.curr_delta_poc_msb_present_flag[i] {
                 let poc = self.codec.rps.poc_lt_curr[i];
                 let mask = max_pic_order_cnt_lsb - 1;
+
                 let reference = self.codec.dpb.find_ref_by_poc_masked(poc, mask);
 
                 if reference.is_none() {
@@ -617,6 +624,7 @@ where
             if !self.codec.rps.foll_delta_poc_msb_present_flag[i] {
                 let poc = self.codec.rps.poc_lt_foll[i];
                 let mask = max_pic_order_cnt_lsb - 1;
+
                 let reference = self.codec.dpb.find_ref_by_poc_masked(poc, mask);
 
                 if reference.is_none() {
@@ -720,6 +728,7 @@ where
             + self.codec.rps.ref_pic_set_st_foll[0..self.codec.rps.num_poc_st_foll].len();
 
         let dpb_len = self.codec.dpb.entries().len();
+
         if dpb_len != total_rps_len {
             log::warn!(
                 "The total RPS length {} is not the same as the DPB length {}",
@@ -811,6 +820,7 @@ where
             }
         } else {
             self.codec.dpb.remove_unused();
+
             let bumped = self.bump_as_needed(BumpingType::BeforeDecoding)?;
 
             log::debug!(
@@ -821,6 +831,7 @@ where
             log::trace!("{:#?}", bumped.iter().map(|p| p.0.borrow()).collect::<Vec<_>>());
 
             let bumped = bumped.into_iter().map(|p| p.1).collect::<Vec<_>>();
+
             self.ready_queue.extend(bumped);
         }
 
@@ -965,6 +976,7 @@ where
             .dpb
             .store_picture(Rc::new(RefCell::new(pic)), handle)
             .map_err(|err| anyhow!(err))?;
+
         let bumped = self.bump_as_needed(BumpingType::AfterDecoding)?;
 
         log::debug!(
@@ -975,6 +987,7 @@ where
         log::trace!("{:#?}", bumped.iter().map(|p| p.0.borrow()).collect::<Vec<_>>());
 
         let bumped = bumped.into_iter().map(|p| p.1).collect::<Vec<_>>();
+
         self.ready_queue.extend(bumped);
 
         Ok(())
@@ -994,12 +1007,14 @@ where
         if Self::negotiation_possible(sps, &self.codec.dpb, &self.codec.negotiation_info) {
             // Make sure all the frames we decoded so far are in the ready queue.
             self.drain()?;
+
             let sps = match renegotiation_type {
                 RenegotiationType::CurrentSps => {
                     self.codec.parser.get_sps(self.codec.cur_sps_id).context("Invalid SPS")?
                 }
                 RenegotiationType::NewSps(sps) => sps,
             };
+
             self.backend.new_sequence(sps)?;
             self.await_format_change(sps.clone());
         }
@@ -1028,6 +1043,7 @@ where
                     .parser
                     .parse_sps(&nalu)
                     .map_err(|err| DecodeError::ParseFrameError(err))?;
+
                 self.codec.max_pic_order_cnt_lsb = 1 << (sps.log2_max_pic_order_cnt_lsb_minus4 + 4);
 
                 let pending_pps = std::mem::take(&mut self.codec.pending_pps);
@@ -1073,6 +1089,7 @@ where
 
                 if slice.header.dependent_slice_segment_flag {
                     let previous_independent_header = self.codec.last_independent_slice_header.as_ref().ok_or(anyhow!("Cannot process an dependent slice without first processing and independent one"))?.clone();
+
                     slice
                         .replace_header(previous_independent_header)
                         .map_err(|err| DecodeError::ParseFrameError(err))?;
@@ -1141,6 +1158,7 @@ where
         >,
     ) -> Result<usize, DecodeError> {
         let mut cursor = Cursor::new(bitstream);
+
         let nalu = Nalu::next(&mut cursor).map_err(|err| DecodeError::ParseFrameError(err))?;
 
         if nalu.header.type_ == NaluType::SpsNut {
@@ -1224,16 +1242,20 @@ where
 #[cfg(test)]
 pub mod tests {
 
-    use crate::bitstream_utils::NalIterator;
-    use crate::codec::h265::parser::Nalu;
-    use crate::decoder::stateless::h265::H265;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use crate::{
+        bitstream_utils::NalIterator,
+        codec::h265::parser::Nalu,
+        decoder::{
+            stateless::{
+                h265::H265,
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the dummy decoder, in both blocking and non-blocking modes.
     fn test_decoder_dummy(test: &TestStream, blocking_mode: BlockingMode) {

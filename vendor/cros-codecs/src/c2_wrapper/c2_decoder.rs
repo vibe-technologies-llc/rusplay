@@ -2,43 +2,41 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use nix::errno::Errno;
-use nix::sys::epoll::Epoll;
-use nix::sys::epoll::EpollCreateFlags;
-use nix::sys::epoll::EpollEvent;
-use nix::sys::epoll::EpollFlags;
-use nix::sys::epoll::EpollTimeout;
-use nix::sys::eventfd::EventFd;
-
-use std::collections::VecDeque;
-use std::marker::PhantomData;
-use std::os::fd::AsFd;
 #[cfg(feature = "vaapi")]
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::{
+    collections::VecDeque,
+    marker::PhantomData,
+    os::fd::AsFd,
+    sync::{Arc, Mutex},
+};
+
+use nix::{
+    errno::Errno,
+    sys::{
+        epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout},
+        eventfd::EventFd,
+    },
+};
 use thiserror::Error;
 
-use crate::c2_wrapper::C2DecodeJob;
-use crate::c2_wrapper::C2State;
-use crate::c2_wrapper::C2Status;
-use crate::c2_wrapper::C2Worker;
-use crate::c2_wrapper::DrainMode;
-use crate::c2_wrapper::Job;
-use crate::decoder::stateless::DecodeError;
-use crate::decoder::stateless::DynStatelessVideoDecoder;
-use crate::decoder::DecoderEvent;
-use crate::decoder::StreamInfo;
-use crate::image_processing::convert_video_frame;
-use crate::video_frame::frame_pool::FramePool;
-use crate::video_frame::frame_pool::PooledVideoFrame;
 #[cfg(feature = "vaapi")]
 use crate::video_frame::gbm_video_frame::{GbmDevice, GbmUsage, GbmVideoFrame};
 #[cfg(feature = "v4l2")]
 use crate::video_frame::v4l2_mmap_video_frame::V4l2MmapVideoFrame;
-use crate::video_frame::VideoFrame;
-use crate::EncodedFormat;
-use crate::Fourcc;
+use crate::{
+    c2_wrapper::{C2DecodeJob, C2State, C2Status, C2Worker, DrainMode, Job},
+    decoder::{
+        stateless::{DecodeError, DynStatelessVideoDecoder},
+        DecoderEvent, StreamInfo,
+    },
+    image_processing::convert_video_frame,
+    video_frame::{
+        frame_pool::{FramePool, PooledVideoFrame},
+        VideoFrame,
+    },
+    EncodedFormat, Fourcc,
+};
 
 #[derive(Debug, Error)]
 pub enum C2DecoderPollErrorWrapper {
@@ -111,7 +109,9 @@ where
                 C2Decoder::ImportingDecoder(decoder) => match decoder.next_event() {
                     Some(DecoderEvent::FrameReady(frame)) => {
                         frame.sync().unwrap();
+
                         let mut job: C2DecodeJob<V> = Default::default();
+
                         job.output = Some(frame.video_frame());
                         (*self.work_done_cb.lock().unwrap())(job);
                     }
@@ -130,10 +130,12 @@ where
                 C2Decoder::ConvertingDecoder(decoder) => match decoder.next_event() {
                     Some(DecoderEvent::FrameReady(frame)) => {
                         frame.sync().unwrap();
+
                         let mut job: C2DecodeJob<V> = Default::default();
                         let mut dst_frame =
                             (*self.alloc_cb.lock().unwrap())().expect("Allocation failed!");
                         let src_frame = &*frame.video_frame();
+
                         if let Err(err) = convert_video_frame(src_frame, &mut dst_frame) {
                             log::debug!("Error converting VideoFrame! {err}");
                             *self.state.lock().unwrap() = C2State::C2Error;
@@ -180,6 +182,7 @@ where
         options: Self::Options,
     ) -> Result<Self, String> {
         let mut backend = B::new(options)?;
+
         let backend_fourccs = backend.supported_output_formats();
         let (auxiliary_frame_pool, decoder) = if backend_fourccs.contains(&output_fourcc) {
             (
@@ -251,6 +254,7 @@ where
         self.epoll_fd = Epoll::new(EpollCreateFlags::empty())
             .map_err(C2DecoderPollErrorWrapper::Epoll)
             .unwrap();
+
         let _ = self
             .epoll_fd
             .add(
@@ -261,6 +265,7 @@ where
                 EpollEvent::new(EpollFlags::EPOLLIN, 1),
             )
             .map_err(C2DecoderPollErrorWrapper::EpollAdd);
+
         self.epoll_fd
             .add(self.awaiting_job_event.as_fd(), EpollEvent::new(EpollFlags::EPOLLIN, 2))
             .map_err(C2DecoderPollErrorWrapper::EpollAdd)
@@ -269,6 +274,7 @@ where
         while *self.state.lock().unwrap() == C2State::C2Running {
             // Poll for decoder events or pending job events.
             let mut events = [EpollEvent::empty()];
+
             let _nb_fds = self.epoll_fd.wait(&mut events, EpollTimeout::NONE).unwrap();
 
             if events == [EpollEvent::new(EpollFlags::EPOLLIN, 2)] {
@@ -279,12 +285,14 @@ where
             // woke us up, because we either have new work, or we might more output buffers
             // available.
             let mut possible_job = (*self.work_queue.lock().unwrap()).pop_front();
+
             while let Some(mut job) = possible_job {
                 if job.get_drain() != DrainMode::NoDrain {
                     let flush_result = match &mut self.decoder {
                         C2Decoder::ImportingDecoder(decoder) => decoder.flush(),
                         C2Decoder::ConvertingDecoder(decoder) => decoder.flush(),
                     };
+
                     if let Err(_) = flush_result {
                         log::debug!("Error handling drain request!");
                         *self.state.lock().unwrap() = C2State::C2Error;

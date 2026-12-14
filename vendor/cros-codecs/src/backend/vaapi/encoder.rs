@@ -2,40 +2,32 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::any::Any;
-use std::marker::PhantomData;
-use std::rc::Rc;
+use std::{any::Any, marker::PhantomData, rc::Rc};
 
 use anyhow::anyhow;
-use libva::Config;
-use libva::Context;
-use libva::Display;
-use libva::EncCodedBuffer;
-use libva::MappedCodedBuffer;
-use libva::Picture;
-use libva::PictureEnd;
-use libva::Surface;
-use libva::SurfaceMemoryDescriptor;
-use libva::UsageHint;
-use libva::VAEntrypoint::VAEntrypointEncSlice;
-use libva::VAEntrypoint::VAEntrypointEncSliceLP;
-use libva::VAProfile;
-use libva::VASurfaceStatus;
+use libva::{
+    Config, Context, Display, EncCodedBuffer, MappedCodedBuffer, Picture, PictureEnd, Surface,
+    SurfaceMemoryDescriptor, UsageHint,
+    VAEntrypoint::{VAEntrypointEncSlice, VAEntrypointEncSliceLP},
+    VAProfile, VASurfaceStatus,
+};
 
-use crate::backend::vaapi::surface_pool::PooledVaSurface;
-use crate::backend::vaapi::surface_pool::VaSurfacePool;
-use crate::backend::vaapi::FORMAT_MAP;
-use crate::decoder::FramePool;
-use crate::encoder::stateless::BackendPromise;
-use crate::encoder::stateless::StatelessBackendError;
-use crate::encoder::stateless::StatelessBackendResult;
-use crate::encoder::stateless::StatelessEncoderBackendImport;
-use crate::encoder::FrameMetadata;
-use crate::encoder::RateControl;
-use crate::encoder::Tunings;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::{
+        surface_pool::{PooledVaSurface, VaSurfacePool},
+        FORMAT_MAP,
+    },
+    decoder::FramePool,
+    encoder::{
+        stateless::{
+            BackendPromise, StatelessBackendError, StatelessBackendResult,
+            StatelessEncoderBackendImport,
+        },
+        FrameMetadata, RateControl, Tunings,
+    },
+    video_frame::VideoFrame,
+    Fourcc, Resolution,
+};
 
 /// The number of frames that encoder backend should initialize scratch pool with.
 const INITIAL_SCRATCH_POOL_SIZE: usize = 16;
@@ -357,6 +349,7 @@ where
         // Map coded buffer and collect bitstream
         let coded = MappedCodedBuffer::new(&self.coded_buf)?;
         let mut bitstream = self.coded_output;
+
         for segment in coded.segments() {
             // TODO: Handle flags?
             // NOTE: on flags: 0-7 bits are average QP value
@@ -386,15 +379,16 @@ where
 pub(crate) mod tests {
     use std::borrow::Borrow;
 
-    use libva::VA_FOURCC_NV12;
-    use libva::VA_FOURCC_P010;
+    use libva::{VA_FOURCC_NV12, VA_FOURCC_P010};
 
     use super::*;
-    use crate::encoder::tests::fill_test_frame_nv12;
-    use crate::encoder::tests::fill_test_frame_p010;
-    use crate::encoder::tests::get_test_frame_t;
-    use crate::encoder::FrameMetadata;
-    use crate::FrameLayout;
+    use crate::{
+        encoder::{
+            tests::{fill_test_frame_nv12, fill_test_frame_p010, get_test_frame_t},
+            FrameMetadata,
+        },
+        FrameLayout,
+    };
 
     fn map_surface<'a, M: SurfaceMemoryDescriptor>(
         display: &Rc<Display>,
@@ -540,6 +534,7 @@ pub(crate) mod tests {
 
             let width = meta.layout.size.width;
             let height = meta.layout.size.height;
+
             debug_assert_eq!((width * height + width * height / 2) as usize, raw.len());
 
             upload_nv12_img(&self.pool_iter.display, handle.borrow(), width, height, raw);
@@ -639,6 +634,7 @@ pub(crate) mod tests {
             let surface: &Surface<()> = handle.borrow();
 
             let t = get_test_frame_t(meta.timestamp, self.max_count);
+
             match self.fourcc.0 {
                 VA_FOURCC_NV12 => upload_test_frame_nv12(&self.display, surface, t),
                 VA_FOURCC_P010 => upload_test_frame_p010(&self.display, surface, t),

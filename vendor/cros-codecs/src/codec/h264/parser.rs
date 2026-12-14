@@ -5,17 +5,16 @@
 // Can't reasonably expect client code to consume everything that has been parsed.
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
-use std::io::Cursor;
-use std::io::Read;
-use std::io::Seek;
-use std::io::SeekFrom;
-use std::rc::Rc;
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Read, Seek, SeekFrom},
+    rc::Rc,
+};
 
-use crate::bitstream_utils::BitReader;
-use crate::codec::h264::nalu;
-use crate::codec::h264::nalu::Header;
-use crate::codec::h264::picture::Field;
+use crate::{
+    bitstream_utils::BitReader,
+    codec::h264::{nalu, nalu::Header, picture::Field},
+};
 
 pub type Nalu<'a> = nalu::Nalu<'a, NaluHeader>;
 
@@ -43,19 +42,19 @@ const MAX_SPS_COUNT: u8 = 32;
 /// The maximum number of pictures in the DPB, as per A.3.1, clause h)
 const DPB_MAX_SIZE: usize = 16;
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point<T> {
     pub x: T,
     pub y: T,
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect<T> {
     pub min: Point<T>,
     pub max: Point<T>,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NaluType {
     Unknown = 0,
     Slice = 1,
@@ -147,7 +146,7 @@ pub struct PredWeightTable {
 /// a special value indicating "no long-term frame indices". This type allows easy conversion
 /// between the actual and "plus1" representation, while ensuring that the special value is always
 /// handled by the code.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MaxLongTermFrameIdx {
     #[default]
     NoLongTermFrameIndices,
@@ -1755,6 +1754,7 @@ impl Parser {
         for j in 0..scaling_list.as_mut().len() {
             if next_scale != 0 {
                 let delta_scale = r.read_se::<i32>()?;
+
                 next_scale = ((last_scale as i32 + delta_scale + 256) % 256) as u8;
                 *use_default = j == 0 && next_scale == 0;
                 if *use_default {
@@ -1797,10 +1797,12 @@ impl Parser {
 
         // Parse scaling_list8x8
         let num_8x8 = if sps.chroma_format_idc != 3 { 2 } else { 6 };
+
         for i in 0..num_8x8 {
             let seq_scaling_list_present_flag = r.read_bit()?;
             if seq_scaling_list_present_flag {
                 let mut use_default = false;
+
                 Parser::parse_scaling_list(r, &mut scaling_lisst8x8[i], &mut use_default)?;
 
                 if use_default {
@@ -2002,6 +2004,7 @@ impl Parser {
         let data = nalu.as_ref();
         // Skip the header
         let mut r = BitReader::new(&data[nalu.header.len()..], true);
+
         let mut sps = Sps {
             profile_idc: r.read_bits(8)?,
             constraint_set0_flag: r.read_bit()?,
@@ -2017,6 +2020,7 @@ impl Parser {
         r.skip_bits(2)?;
 
         let level: u8 = r.read_bits(8)?;
+
         sps.level_idc = Level::try_from(level)?;
         sps.seq_parameter_set_id = r.read_ue_max(31)?;
 
@@ -2071,6 +2075,7 @@ impl Parser {
             sps.num_ref_frames_in_pic_order_cnt_cycle = r.read_ue_max(254)?;
 
             let mut offset_acc = 0;
+
             for i in 0..usize::from(sps.num_ref_frames_in_pic_order_cnt_cycle) {
                 sps.offset_for_ref_frame[i] = r.read_se()?;
 
@@ -2130,6 +2135,7 @@ impl Parser {
         }
 
         let sps = Rc::new(sps);
+
         self.active_spses.remove(&key);
         Ok(self.active_spses.entry(key).or_insert(sps))
     }
@@ -2146,12 +2152,14 @@ impl Parser {
         let data = nalu.as_ref();
         // Skip the header
         let mut r = BitReader::new(&data[nalu.header.len()..], true);
+
         let pic_parameter_set_id = r.read_ue_max(MAX_PPS_COUNT as u32 - 1)?;
         let seq_parameter_set_id = r.read_ue_max(MAX_SPS_COUNT as u32 - 1)?;
         let sps = self.get_sps(seq_parameter_set_id).ok_or::<String>(format!(
             "Could not get SPS for seq_parameter_set_id {}",
             seq_parameter_set_id
         ))?;
+
         let mut pps = Pps {
             pic_parameter_set_id,
             seq_parameter_set_id,
@@ -2191,6 +2199,7 @@ impl Parser {
         pps.weighted_bipred_idc = r.read_bits(2)?;
 
         let qp_bd_offset_y = i32::from(6 * (sps.bit_depth_luma_minus8));
+
         pps.pic_init_qp_minus26 = r.read_se_bounded(-(26 + qp_bd_offset_y), 25)?;
         pps.pic_init_qs_minus26 = r.read_se_bounded(-26, 25)?;
 
@@ -2231,6 +2240,7 @@ impl Parser {
         }
 
         let pps = Rc::new(pps);
+
         self.active_ppses.remove(&key);
         Ok(self.active_ppses.entry(key).or_insert(pps))
     }
@@ -2308,12 +2318,14 @@ impl Parser {
         header: &mut SliceHeader,
     ) -> Result<(), String> {
         let pt = &mut header.pred_weight_table;
+
         pt.luma_log2_weight_denom = r.read_ue_max(7)?;
 
         // When luma_weight_l0_flag is equal to 0, luma_weight_l0[i] shall be
         // inferred to be equal to 2 ^ luma_log2_weight_denom for
         // RefPicList0[i].
         let default_luma_weight = 1 << pt.luma_log2_weight_denom;
+
         for i in 0..=header.num_ref_idx_l0_active_minus1 {
             pt.luma_weight_l0[usize::from(i)] = default_luma_weight;
         }
@@ -2329,6 +2341,7 @@ impl Parser {
 
         if sps.chroma_array_type() != 0 {
             pt.chroma_log2_weight_denom = r.read_ue_max(7)?;
+
             let default_chroma_weight = 1 << pt.chroma_log2_weight_denom;
 
             // When chroma_weight_l0_flag is equal to 0, chroma_weight_l0[i]
@@ -2401,6 +2414,7 @@ impl Parser {
         let rpm = &mut header.dec_ref_pic_marking;
 
         let num_bits_left = r.num_bits_left();
+
         if nalu.header.idr_pic_flag {
             rpm.no_output_of_prior_pics_flag = r.read_bit()?;
             rpm.long_term_reference_flag = r.read_bit()?;
@@ -2412,6 +2426,7 @@ impl Parser {
                     let mut marking = RefPicMarkingInner::default();
 
                     let mem_mgmt_ctrl_op = r.read_ue_max::<u8>(6)?;
+
                     marking.memory_management_control_operation = mem_mgmt_ctrl_op;
 
                     if mem_mgmt_ctrl_op == 0 {
@@ -2464,6 +2479,7 @@ impl Parser {
         let mut header = SliceHeader { first_mb_in_slice: r.read_ue()?, ..Default::default() };
 
         let slice_type = r.read_ue_max::<u8>(9)? % 5;
+
         header.slice_type = SliceType::try_from(slice_type)?;
 
         header.pic_parameter_set_id = r.read_ue()?;
@@ -2499,6 +2515,7 @@ impl Parser {
         }
 
         let num_bits_left = r.num_bits_left();
+
         if sps.pic_order_cnt_type == 0 {
             header.pic_order_cnt_lsb =
                 r.read_bits(usize::from(sps.log2_max_pic_order_cnt_lsb_minus4) + 4)?;
@@ -2594,6 +2611,7 @@ impl Parser {
         }
 
         let epb = r.num_epb();
+
         header.header_bit_size = (nalu.size - epb) * 8 - r.num_bits_left();
 
         header.n_emulation_prevention_bytes = epb;
@@ -2620,7 +2638,9 @@ pub struct NaluHeader {
 impl Header for NaluHeader {
     fn parse<T: AsRef<[u8]>>(cursor: &mut Cursor<T>) -> Result<Self, String> {
         let mut byte_buf = [0u8; 1];
+
         cursor.read_exact(&mut byte_buf).map_err(|_| String::from("Broken Data"))?;
+
         let byte = byte_buf[0];
         let _ = cursor.seek(SeekFrom::Current(-1 * byte_buf.len() as i64));
 
@@ -2649,11 +2669,7 @@ impl Header for NaluHeader {
 mod tests {
     use std::io::Cursor;
 
-    use crate::codec::h264::parser::Level;
-    use crate::codec::h264::parser::MaxLongTermFrameIdx;
-    use crate::codec::h264::parser::Nalu;
-    use crate::codec::h264::parser::NaluType;
-    use crate::codec::h264::parser::Parser;
+    use crate::codec::h264::parser::{Level, MaxLongTermFrameIdx, Nalu, NaluType, Parser};
 
     const STREAM_TEST_25_FPS: &[u8] = include_bytes!("test_data/test-25fps.h264");
     const STREAM_TEST_25_FPS_NUM_NALUS: usize = 759;
@@ -2670,6 +2686,7 @@ mod tests {
     fn parse_nalus_from_stream_file() {
         let mut cursor = Cursor::new(STREAM_TEST_25_FPS);
         let mut num_nalus = 0;
+
         while Nalu::next(&mut cursor).is_ok() {
             num_nalus += 1;
         }
@@ -2699,14 +2716,17 @@ mod tests {
                 | NaluType::SliceIdr
                 | NaluType::SliceExt => {
                     let slice = parser.parse_slice_header(nalu).unwrap();
+
                     slices.push(slice);
                 }
                 NaluType::Sps => {
                     let sps = parser.parse_sps(&nalu).unwrap();
+
                     sps_ids.push(sps.seq_parameter_set_id);
                 }
                 NaluType::Pps => {
                     let pps = parser.parse_pps(&nalu).unwrap();
+
                     pps_ids.push(pps.pic_parameter_set_id);
                 }
                 _ => {
@@ -2780,6 +2800,7 @@ mod tests {
         for pps_id in &pps_ids {
             // four identical SPSes in this stream
             let pps = parser.get_pps(*pps_id).unwrap();
+
             assert_eq!(pps.pic_parameter_set_id, 0);
             assert_eq!(pps.seq_parameter_set_id, 0);
             assert!(pps.bottom_field_pic_order_in_frame_present_flag);
@@ -2815,6 +2836,7 @@ mod tests {
         // test an I slice
         let hdr = &slices[0].header;
         let nalu = &slices[0].nalu;
+
         assert_eq!(nalu.as_ref(), STREAM_TEST_25_FPS_SLICE_0);
 
         assert_eq!(hdr.first_mb_in_slice, 0);
@@ -2871,6 +2893,7 @@ mod tests {
         // test a P slice
         let hdr = &slices[2].header;
         let nalu = &slices[2].nalu;
+
         assert_eq!(nalu.as_ref(), STREAM_TEST_25_FPS_SLICE_2);
 
         assert_eq!(hdr.first_mb_in_slice, 0);
@@ -2927,6 +2950,7 @@ mod tests {
         // test a B slice
         let hdr = &slices[4].header;
         let nalu = &slices[4].nalu;
+
         assert_eq!(nalu.as_ref(), STREAM_TEST_25_FPS_SLICE_4);
 
         assert_eq!(hdr.first_mb_in_slice, 0);
@@ -2994,6 +3018,7 @@ mod tests {
 
         while let Ok(nalu) = Nalu::next(&mut cursor) {
             assert_eq!(nalu.header.type_, NaluType::Sps);
+
             parser.parse_sps(&nalu).unwrap_err();
         }
     }

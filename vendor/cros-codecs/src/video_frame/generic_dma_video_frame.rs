@@ -6,42 +6,33 @@
 use core::arch::x86_64::_mm_clflush;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::_mm_mfence;
-use std::cell::RefCell;
-use std::fs::File;
-use std::iter::zip;
-use std::num::NonZeroUsize;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
-use std::ptr::NonNull;
 #[cfg(feature = "vaapi")]
 use std::rc::Rc;
-use std::slice;
-use std::sync::atomic::{fence, Ordering};
 #[cfg(feature = "v4l2")]
 use std::sync::Arc;
-
-use crate::video_frame::{ReadMapping, VideoFrame, WriteMapping};
-#[cfg(feature = "vaapi")]
-use crate::DecodedFormat;
-use crate::{Fourcc, FrameLayout, Resolution};
+use std::{
+    cell::RefCell,
+    fs::File,
+    iter::zip,
+    num::NonZeroUsize,
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd},
+    ptr::NonNull,
+    slice,
+    sync::atomic::{fence, Ordering},
+};
 
 use drm_fourcc::DrmModifier;
-use nix::errno::Errno;
-use nix::ioctl_write_ptr;
-use nix::libc;
-use nix::poll::poll;
-use nix::poll::PollFd;
-use nix::poll::PollFlags;
-use nix::poll::PollTimeout;
-use nix::sys::mman::mmap;
-use nix::sys::mman::munmap;
-use nix::sys::mman::MapFlags;
-use nix::sys::mman::ProtFlags;
-use nix::unistd::dup;
-
 #[cfg(feature = "vaapi")]
 use libva::{
     Display, ExternalBufferDescriptor, MemoryType, Surface, UsageHint, VADRMPRIMESurfaceDescriptor,
     VADRMPRIMESurfaceDescriptorLayer, VADRMPRIMESurfaceDescriptorObject,
+};
+use nix::{
+    errno::Errno,
+    ioctl_write_ptr, libc,
+    poll::{poll, PollFd, PollFlags, PollTimeout},
+    sys::mman::{mmap, munmap, MapFlags, ProtFlags},
+    unistd::dup,
 };
 #[cfg(feature = "v4l2")]
 use v4l2r::bindings::v4l2_plane;
@@ -53,6 +44,13 @@ use v4l2r::ioctl::V4l2Buffer;
 use v4l2r::memory::DmaBufHandle;
 #[cfg(feature = "v4l2")]
 use v4l2r::Format;
+
+#[cfg(feature = "vaapi")]
+use crate::DecodedFormat;
+use crate::{
+    video_frame::{ReadMapping, VideoFrame, WriteMapping},
+    Fourcc, FrameLayout, Resolution,
+};
 
 // UNSAFE: This file uses tons of unsafe code because we are directly interacting with the kernel's
 // DMA infrastructure. The core assumption is that GenericDmaVideoFrame is initialized with a
@@ -154,6 +152,7 @@ impl<'a> DmaMapping<'a> {
         for fd in borrowed_dma_handles.iter() {
             let mut fence_poll_fd =
                 [PollFd::new(fd.clone(), PollFlags::POLLIN | PollFlags::POLLOUT)];
+
             poll(&mut fence_poll_fd, PollTimeout::NONE).unwrap();
         }
 
@@ -171,6 +170,7 @@ impl<'a> DmaMapping<'a> {
         // Offsets aren't guaranteed to page aligned, so we have to map the entire FD and then
         // do pointer arithmetic to get the right buffer.
         let mut addrs: Vec<NonNull<libc::c_void>> = vec![];
+
         if borrowed_dma_handles.len() > 1 {
             for i in 0..offsets.len() {
                 // SAFETY: This assumes that fd is a valid DMA buffer and that our lens and offsets
@@ -219,6 +219,7 @@ impl<'a> DmaMapping<'a> {
         }
 
         let mut detiled_bufs = vec![];
+
         if modifier == DrmModifier::I915_y_tiled {
             // SAFETY: This assumes mmap returned a valid memory address. Note that nix's mmap
             // bindings already check for null pointers, which we turn into Rust Err objects. So
@@ -231,6 +232,7 @@ impl<'a> DmaMapping<'a> {
             };
             for i in 0..tiled_bufs.len() {
                 let mut detiled_buf: Vec<u8> = vec![];
+
                 detiled_buf.resize(tiled_bufs[i].len(), 0);
                 detile_y_tile(
                     detiled_buf.as_mut_slice(),
@@ -300,6 +302,7 @@ impl<'a> Drop for DmaMapping<'a> {
             // Flush all cache lines back to main memory.
             let sync_struct =
                 dma_buf_sync { flags: DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ | DMA_BUF_SYNC_WRITE };
+
             for fd in self.dma_handles.iter() {
                 let _ = handle_eintr(&mut || dma_buf_ioctl_sync(fd.as_raw_fd(), &sync_struct));
             }
@@ -360,6 +363,7 @@ impl GenericDmaVideoFrame {
         layout: FrameLayout,
     ) -> Result<GenericDmaVideoFrame, String> {
         let ret = GenericDmaVideoFrame { dma_handles: dma_handles, layout: layout };
+
         ret.validate_frame()?;
         Ok(ret)
     }

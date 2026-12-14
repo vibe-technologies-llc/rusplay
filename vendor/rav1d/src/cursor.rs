@@ -1,9 +1,4 @@
-use std::ops::Add;
-use std::ops::AddAssign;
-use std::ops::Index;
-use std::ops::IndexMut;
-use std::ops::Sub;
-use std::ops::SubAssign;
+use std::ops::{Add, AddAssign, Index, IndexMut, Sub, SubAssign};
 
 pub struct CursorMut<'a, T> {
     data: &'a mut [T],
@@ -59,6 +54,7 @@ impl<'a, T> Add<usize> for CursorMut<'a, T> {
 impl<'a, T> AddAssign<usize> for CursorMut<'a, T> {
     fn add_assign(&mut self, rhs: usize) {
         self.index += rhs;
+
         debug_assert!(self.index <= self.data.len());
     }
 }
@@ -75,6 +71,7 @@ impl<'a, T> Sub<usize> for CursorMut<'a, T> {
 impl<'a, T> SubAssign<usize> for CursorMut<'a, T> {
     fn sub_assign(&mut self, rhs: usize) {
         debug_assert!(rhs <= self.index);
+
         self.index -= rhs;
     }
 }
@@ -98,6 +95,7 @@ impl<'a, T> Index<isize> for CursorMut<'a, T> {
 
     fn index(&self, index: isize) -> &Self::Output {
         let index = self.index as isize + index;
+
         debug_assert!(index >= 0);
         &self.data[index as usize]
     }
@@ -106,6 +104,7 @@ impl<'a, T> Index<isize> for CursorMut<'a, T> {
 impl<'a, T> IndexMut<isize> for CursorMut<'a, T> {
     fn index_mut(&mut self, index: isize) -> &mut Self::Output {
         let index = self.index as isize + index;
+
         debug_assert!(index >= 0);
         &mut self.data[index as usize]
     }

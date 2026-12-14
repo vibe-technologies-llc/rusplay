@@ -1,8 +1,8 @@
-use std::ffi::c_int;
-use std::ffi::c_uint;
+use std::ffi::{c_int, c_uint};
+
 use strum::FromRepr;
 
-#[derive(Clone, Copy, PartialEq, Eq, FromRepr, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FromRepr)]
 #[repr(u8)]
 #[non_exhaustive]
 pub enum Rav1dError {
@@ -28,7 +28,7 @@ pub enum Rav1dError {
 
 pub type Rav1dResult<T = ()> = Result<T, Rav1dError>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Dav1dResult(pub c_int);
 

@@ -1,64 +1,42 @@
-use strum::EnumCount;
+use std::{cmp, num::NonZeroUsize, slice};
 
-use crate::include::common::bitdepth::AsPrimitive;
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::common::bitdepth::DynCoef;
-use crate::include::common::bitdepth::DynPixel;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::cpu::CpuFlags;
-use crate::src::enum_map::DefaultValue;
-use crate::src::ffi_safe::FFISafe;
-use crate::src::itx_1d::rav1d_inv_adst16_1d_c;
-use crate::src::itx_1d::rav1d_inv_adst4_1d_c;
-use crate::src::itx_1d::rav1d_inv_adst8_1d_c;
-use crate::src::itx_1d::rav1d_inv_dct16_1d_c;
-use crate::src::itx_1d::rav1d_inv_dct32_1d_c;
-use crate::src::itx_1d::rav1d_inv_dct4_1d_c;
-use crate::src::itx_1d::rav1d_inv_dct64_1d_c;
-use crate::src::itx_1d::rav1d_inv_dct8_1d_c;
-use crate::src::itx_1d::rav1d_inv_flipadst16_1d_c;
-use crate::src::itx_1d::rav1d_inv_flipadst4_1d_c;
-use crate::src::itx_1d::rav1d_inv_flipadst8_1d_c;
-use crate::src::itx_1d::rav1d_inv_identity16_1d_c;
-use crate::src::itx_1d::rav1d_inv_identity32_1d_c;
-use crate::src::itx_1d::rav1d_inv_identity4_1d_c;
-use crate::src::itx_1d::rav1d_inv_identity8_1d_c;
-use crate::src::itx_1d::rav1d_inv_wht4_1d_c;
-use crate::src::levels::TxfmSize;
-use crate::src::levels::TxfmType;
-use crate::src::levels::ADST_ADST;
-use crate::src::levels::ADST_DCT;
-use crate::src::levels::ADST_FLIPADST;
-use crate::src::levels::DCT_ADST;
-use crate::src::levels::DCT_DCT;
-use crate::src::levels::DCT_FLIPADST;
-use crate::src::levels::FLIPADST_ADST;
-use crate::src::levels::FLIPADST_DCT;
-use crate::src::levels::FLIPADST_FLIPADST;
-use crate::src::levels::H_ADST;
-use crate::src::levels::H_DCT;
-use crate::src::levels::H_FLIPADST;
-use crate::src::levels::IDTX;
-use crate::src::levels::N_TX_TYPES_PLUS_LL;
-use crate::src::levels::V_ADST;
-use crate::src::levels::V_DCT;
-use crate::src::levels::V_FLIPADST;
-use crate::src::levels::WHT_WHT;
-use crate::src::strided::Strided as _;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
-use std::cmp;
-use std::num::NonZeroUsize;
-use std::slice;
+use strum::EnumCount;
 
 #[cfg(all(
     feature = "asm",
     not(any(target_arch = "riscv64", target_arch = "riscv32"))
 ))]
 use crate::include::common::bitdepth::bd_fn;
-
 #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
 use crate::include::common::bitdepth::bpc_fn;
+use crate::{
+    include::{
+        common::{
+            bitdepth::{AsPrimitive, BitDepth, DynCoef, DynPixel},
+            intops::iclip,
+        },
+        dav1d::picture::Rav1dPictureDataComponentOffset,
+    },
+    src::{
+        cpu::CpuFlags,
+        enum_map::DefaultValue,
+        ffi_safe::FFISafe,
+        itx_1d::{
+            rav1d_inv_adst16_1d_c, rav1d_inv_adst4_1d_c, rav1d_inv_adst8_1d_c,
+            rav1d_inv_dct16_1d_c, rav1d_inv_dct32_1d_c, rav1d_inv_dct4_1d_c, rav1d_inv_dct64_1d_c,
+            rav1d_inv_dct8_1d_c, rav1d_inv_flipadst16_1d_c, rav1d_inv_flipadst4_1d_c,
+            rav1d_inv_flipadst8_1d_c, rav1d_inv_identity16_1d_c, rav1d_inv_identity32_1d_c,
+            rav1d_inv_identity4_1d_c, rav1d_inv_identity8_1d_c, rav1d_inv_wht4_1d_c,
+        },
+        levels::{
+            TxfmSize, TxfmType, ADST_ADST, ADST_DCT, ADST_FLIPADST, DCT_ADST, DCT_DCT,
+            DCT_FLIPADST, FLIPADST_ADST, FLIPADST_DCT, FLIPADST_FLIPADST, H_ADST, H_DCT,
+            H_FLIPADST, IDTX, N_TX_TYPES_PLUS_LL, V_ADST, V_DCT, V_FLIPADST, WHT_WHT,
+        },
+        strided::Strided as _,
+        wrap_fn_ptr::wrap_fn_ptr,
+    },
+};
 
 pub type Itx1dFn = fn(c: &mut [i32], stride: NonZeroUsize, min: i32, max: i32);
 
@@ -86,6 +64,7 @@ fn inv_txfm_add<BD: BitDepth>(
 
     if eob < has_dc_only as i32 {
         let mut dc = coeff[0].as_::<i32>();
+
         coeff[0] = 0.as_();
         if is_rect2 {
             dc = dc * 181 + 128 >> 8;
@@ -110,6 +89,7 @@ fn inv_txfm_add<BD: BitDepth>(
 
     let row_clip_min;
     let col_clip_min;
+
     if BD::BITDEPTH == 8 {
         row_clip_min = i16::MIN as i32;
         col_clip_min = i16::MIN as i32;
@@ -117,11 +97,14 @@ fn inv_txfm_add<BD: BitDepth>(
         row_clip_min = (!bitdepth_max) << 7;
         col_clip_min = (!bitdepth_max) << 5;
     }
+
     let row_clip_max = !row_clip_min;
     let col_clip_max = !col_clip_min;
 
     let mut tmp = [0; 64 * 64];
+
     let mut c = &mut tmp[..];
+
     for y in 0..sh {
         if is_rect2 {
             for x in 0..sw {
@@ -326,7 +309,9 @@ fn inv_txfm_add_wht_wht_4x4_rust<BD: BitDepth>(
     let coeff = &mut coeff[..W * H];
 
     let mut tmp = [0; W * H];
+
     let mut c = &mut tmp[..];
+
     for y in 0..H {
         for x in 0..W {
             c[x] = coeff[y + x * H].as_::<i32>() >> 2;

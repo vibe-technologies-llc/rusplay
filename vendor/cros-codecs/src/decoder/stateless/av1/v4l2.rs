@@ -2,41 +2,32 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use v4l2r::ioctl;
 
-use crate::backend::v4l2::decoder::stateless::V4l2Picture;
-use crate::backend::v4l2::decoder::stateless::V4l2StatelessDecoderBackend;
-use crate::backend::v4l2::decoder::V4l2StreamInfo;
-use crate::backend::v4l2::decoder::ADDITIONAL_REFERENCE_FRAME_BUFFER;
-use crate::codec::av1::parser::FrameHeaderObu;
-use crate::codec::av1::parser::StreamInfo;
-use crate::codec::av1::parser::TileGroupObu;
-use crate::codec::av1::parser::NUM_REF_FRAMES;
-use crate::decoder::stateless::av1::Av1;
-use crate::decoder::stateless::av1::StatelessAV1DecoderBackend;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::device::v4l2::stateless::controls::av1::Av1V4l2FilmGrainCtrl;
-use crate::device::v4l2::stateless::controls::av1::Av1V4l2FrameCtrl;
-use crate::device::v4l2::stateless::controls::av1::Av1V4l2SequenceCtrl;
-use crate::device::v4l2::stateless::controls::av1::Av1V4l2TileGroupEntryCtrl;
-use crate::device::v4l2::stateless::controls::av1::V4l2CtrlAv1FilmGrainParams;
-use crate::device::v4l2::stateless::controls::av1::V4l2CtrlAv1FrameParams;
-use crate::device::v4l2::stateless::controls::av1::V4l2CtrlAv1SequenceParams;
-use crate::device::v4l2::stateless::controls::av1::V4l2CtrlAv1TileGroupEntryParams;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::v4l2::decoder::{
+        stateless::{V4l2Picture, V4l2StatelessDecoderBackend},
+        V4l2StreamInfo, ADDITIONAL_REFERENCE_FRAME_BUFFER,
+    },
+    codec::av1::parser::{FrameHeaderObu, StreamInfo, TileGroupObu, NUM_REF_FRAMES},
+    decoder::{
+        stateless::{
+            av1::{Av1, StatelessAV1DecoderBackend},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendError,
+            StatelessBackendResult, StatelessDecoder, StatelessDecoderBackendPicture,
+        },
+        BlockingMode,
+    },
+    device::v4l2::stateless::controls::av1::{
+        Av1V4l2FilmGrainCtrl, Av1V4l2FrameCtrl, Av1V4l2SequenceCtrl, Av1V4l2TileGroupEntryCtrl,
+        V4l2CtrlAv1FilmGrainParams, V4l2CtrlAv1FrameParams, V4l2CtrlAv1SequenceParams,
+        V4l2CtrlAv1TileGroupEntryParams,
+    },
+    video_frame::VideoFrame,
+    Fourcc, Rect, Resolution,
+};
 
 impl V4l2StreamInfo for &StreamInfo {
     fn min_num_frames(&self) -> usize {
@@ -72,11 +63,13 @@ impl<V: VideoFrame> StatelessAV1DecoderBackend for V4l2StatelessDecoderBackend<V
     ) -> NewPictureResult<Self::Picture> {
         let timestamp = self.frame_counter;
         let frame = alloc_cb().ok_or(NewPictureError::OutOfOutputBuffers)?;
+
         let request_buffer = match self.device.alloc_request(timestamp, frame) {
             Ok(buffer) => buffer,
             _ => return Err(NewPictureError::OutOfOutputBuffers),
         };
         let picture = Rc::new(RefCell::new(V4l2Picture::new(request_buffer.clone())));
+
         request_buffer
             .as_ref()
             .borrow_mut()
@@ -94,20 +87,24 @@ impl<V: VideoFrame> StatelessAV1DecoderBackend for V4l2StatelessDecoderBackend<V
         _reference_frames: &[Option<Self::Handle>; NUM_REF_FRAMES],
     ) -> StatelessBackendResult<()> {
         let mut picture = picture.borrow_mut();
+
         let request = picture.request();
         let request = request.as_ref().borrow_mut();
 
         if hdr.film_grain_params.apply_grain {
             let mut film_grain_params = V4l2CtrlAv1FilmGrainParams::new();
+
             film_grain_params.set_film_grain_params(&hdr);
 
             let mut film_grain_params_ctrl = Av1V4l2FilmGrainCtrl::from(&film_grain_params);
             let which = request.which();
+
             ioctl::s_ext_ctrls(&self.device, which, &mut film_grain_params_ctrl)
                 .map_err(|e| StatelessBackendError::Other(anyhow::anyhow!(e)))?;
         }
 
         let mut frame_params = V4l2CtrlAv1FrameParams::new();
+
         frame_params
             .set_frame_params(&hdr)
             .set_global_motion_params(&hdr.global_motion_params)
@@ -120,14 +117,17 @@ impl<V: VideoFrame> StatelessAV1DecoderBackend for V4l2StatelessDecoderBackend<V
 
         let mut frame_params_ctrl = Av1V4l2FrameCtrl::from(&frame_params);
         let which = request.which();
+
         ioctl::s_ext_ctrls(&self.device, which, &mut frame_params_ctrl)
             .map_err(|e| StatelessBackendError::Other(anyhow::anyhow!(e)))?;
 
         let mut sequence_params = V4l2CtrlAv1SequenceParams::new();
+
         sequence_params.set_ctrl_sequence(&stream_info.seq_header);
 
         let mut sequence_params_ctrl = Av1V4l2SequenceCtrl::from(&sequence_params);
         let which = request.which();
+
         ioctl::s_ext_ctrls(&self.device, which, &mut sequence_params_ctrl)
             .map_err(|e| StatelessBackendError::Other(anyhow::anyhow!(e)))?;
 
@@ -146,11 +146,13 @@ impl<V: VideoFrame> StatelessAV1DecoderBackend for V4l2StatelessDecoderBackend<V
         }
 
         let mut picture = picture.borrow_mut();
+
         let request = picture.request();
         let request = request.as_ref().borrow_mut();
 
         let mut tile_group_params_ctrl = Av1V4l2TileGroupEntryCtrl::from(&tile_group_params);
         let which = request.which();
+
         ioctl::s_ext_ctrls(&self.device, which, &mut tile_group_params_ctrl)
             .map_err(|e| StatelessBackendError::Other(anyhow::anyhow!(e)))?;
 

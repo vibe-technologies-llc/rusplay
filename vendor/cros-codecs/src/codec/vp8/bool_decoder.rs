@@ -4,8 +4,7 @@
 
 //! A VP8 boolean decoder based on the implementation in Chromium and GStreamer.
 
-use std::convert::TryFrom;
-use std::fmt;
+use std::{convert::TryFrom, fmt};
 
 use crate::bitstream_utils::BitReader;
 
@@ -84,6 +83,7 @@ impl<'a> BoolDecoder<'a> {
         let mut shift =
             (BD_VALUE_SIZE as isize - U8_BITS as isize - (self.count + U8_BITS as isize)) as i32;
         let bits_left = self.data.num_bits_left() as i32;
+
         let x = shift + U8_BITS as i32 - bits_left;
         let mut loop_end = 0;
 
@@ -125,6 +125,7 @@ impl<'a> BoolDecoder<'a> {
         };
 
         let shift = NORM[self.range];
+
         self.range <<= shift;
         self.value <<= shift;
         self.count -= isize::from(shift);
@@ -248,6 +249,7 @@ mod tests {
     #[test]
     fn decode_bools_with_zeros_and_even_probabilities() {
         let mut bd = BoolDecoder::new(&DATA_ZEROS_AND_EVEN_PROBABILITIES[..]);
+
         assert!(bd.pos() == 0);
 
         for i in 0..NUM_BITS_TO_TEST {
@@ -261,6 +263,7 @@ mod tests {
         // Adapted from:
         // https://chromium.googlesource.com/chromium/src/+/refs/heads/main/media/parsers/vp8_bool_decoder_unittest.cc
         let mut bd = BoolDecoder::new(&DATA_ZEROS_AND_EVEN_PROBABILITIES[..]);
+
         assert_eq!(bd.pos(), 0);
 
         assert_eq!(bd.read_literal(1), Ok(0));
@@ -272,6 +275,7 @@ mod tests {
     #[test]
     fn decode_bools_with_ones_and_even_probabilities() {
         let mut bd = BoolDecoder::new(&DATA_ONES_AND_EVEN_PROBABILITIES[..]);
+
         assert!(bd.pos() == 0);
 
         for i in 0..NUM_BITS_TO_TEST {
@@ -283,6 +287,7 @@ mod tests {
     #[test]
     fn decode_literals_with_ones_and_even_probabilities() {
         let mut bd = BoolDecoder::new(&DATA_ONES_AND_EVEN_PROBABILITIES[..]);
+
         assert_eq!(bd.pos(), 0);
 
         assert_eq!(bd.read_literal(1), Ok(1));
@@ -294,6 +299,7 @@ mod tests {
     #[test]
     fn decode_bools_with_parities_and_increasing_probabilities() {
         let mut bd = BoolDecoder::new(&DATA_PARITIES_AND_INCREASING_PROBABILITIES[..]);
+
         assert!(bd.pos() == 0);
 
         for i in 0..NUM_BITS_TO_TEST {

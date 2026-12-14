@@ -2,24 +2,21 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::fmt;
-use std::fmt::Debug;
-use std::iter::zip;
-use std::sync::Arc;
+use std::{cell::RefCell, fmt, fmt::Debug, iter::zip, sync::Arc};
 
-use crate::utils::align_up;
-use crate::video_frame::ReadMapping;
-use crate::video_frame::VideoFrame;
-use crate::video_frame::WriteMapping;
-use crate::Fourcc;
-use crate::Resolution;
+use v4l2r::{
+    bindings::v4l2_plane,
+    ioctl::{mmap, PlaneMapping, V4l2Buffer},
+    memory::{MmapHandle, PlaneHandle},
+    Format,
+};
 
-use crate::v4l2r::device::Device;
-use v4l2r::bindings::v4l2_plane;
-use v4l2r::ioctl::{mmap, PlaneMapping, V4l2Buffer};
-use v4l2r::memory::{MmapHandle, PlaneHandle};
-use v4l2r::Format;
+use crate::{
+    utils::align_up,
+    v4l2r::device::Device,
+    video_frame::{ReadMapping, VideoFrame, WriteMapping},
+    Fourcc, Resolution,
+};
 
 pub struct V4l2MmapMapping {
     planes: Vec<PlaneMapping>,
@@ -113,6 +110,7 @@ impl VideoFrame for V4l2MmapVideoFrame {
                 let vertical_subsampling = self.get_vertical_subsampling();
                 let horizontal_subsampling = self.get_horizontal_subsampling();
                 let bpp = self.get_bytes_per_element();
+
                 for i in 0..self.num_planes() {
                     plane_size.push(
                         align_up(self.resolution.width as usize, horizontal_subsampling[i])

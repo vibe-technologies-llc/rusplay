@@ -2,32 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::fs::File;
-use std::iter::zip;
-use std::os::fd::AsRawFd;
 #[cfg(feature = "v4l2")]
 use std::os::fd::BorrowedFd;
-use std::os::fd::FromRawFd;
-use std::path::Path;
-use std::ptr;
 #[cfg(feature = "vaapi")]
 use std::rc::Rc;
-use std::slice;
-use std::sync::Arc;
-
-use crate::utils::align_up;
-use crate::utils::buffer_size_for_area;
-use crate::video_frame::generic_dma_video_frame::GenericDmaVideoFrame;
-use crate::video_frame::ReadMapping;
-use crate::video_frame::VideoFrame;
-use crate::video_frame::WriteMapping;
-#[cfg(feature = "vaapi")]
-use crate::DecodedFormat;
-use crate::Fourcc;
-use crate::FrameLayout;
-use crate::PlaneLayout;
-use crate::Resolution;
+use std::{
+    cell::RefCell,
+    fs::File,
+    iter::zip,
+    os::fd::{AsRawFd, FromRawFd},
+    path::Path,
+    ptr, slice,
+    sync::Arc,
+};
 
 use drm_fourcc::DrmFourcc;
 #[cfg(feature = "v4l2")]
@@ -56,6 +43,16 @@ use v4l2r::ioctl::V4l2Buffer;
 use v4l2r::memory::{DmaBufHandle, DmaBufSource, PlaneHandle};
 #[cfg(feature = "v4l2")]
 use v4l2r::Format;
+
+#[cfg(feature = "vaapi")]
+use crate::DecodedFormat;
+use crate::{
+    utils::{align_up, buffer_size_for_area},
+    video_frame::{
+        generic_dma_video_frame::GenericDmaVideoFrame, ReadMapping, VideoFrame, WriteMapping,
+    },
+    Fourcc, FrameLayout, PlaneLayout, Resolution,
+};
 
 // The gbm crate's wrapper for map() doesn't have the lifetime semantics that we want, so we need
 // to implement our own.
@@ -198,6 +195,7 @@ pub struct GbmVideoFrame {
 impl GbmVideoFrame {
     fn get_plane_offset(&self) -> Vec<usize> {
         let mut ret: Vec<usize> = vec![];
+
         for plane_idx in 0..self.num_planes() {
             // SAFETY: This assumes self.bo contains valid GBM buffer objects.
             if self.bo.len() > 1 {
@@ -226,9 +224,11 @@ impl GbmVideoFrame {
             is_writable: is_writable,
             frame: self,
         };
+
         for plane_idx in 0..self.num_planes() {
             let bo = if self.bo.len() == 1 { self.bo[0] } else { self.bo[plane_idx] };
             let (raw_mem, map_data) = map_bo(bo, is_writable)?;
+
             ret.map_datas.push(map_data);
             // SAFETY: This assumes that GBM gave us a valid offset.
             ret.raw_mems.push(unsafe { raw_mem.offset(offsets[plane_idx] as isize) });
@@ -314,6 +314,7 @@ impl ExternalBufferDescriptor for GbmExternalBufferDescriptor {
             Default::default(),
         ];
         let resolution = self.resolution;
+
         let ret = VADRMPRIMESurfaceDescriptor {
             fourcc: u32::from(self.fourcc),
             width: resolution.width,
@@ -350,6 +351,7 @@ impl VideoFrame for GbmVideoFrame {
         let mut ret: Vec<usize> = vec![];
         let vertical_subsampling = self.get_vertical_subsampling();
         let plane_pitch = self.get_plane_pitch();
+
         for plane_idx in 0..self.num_planes() {
             ret.push(
                 plane_pitch[plane_idx]
@@ -362,6 +364,7 @@ impl VideoFrame for GbmVideoFrame {
 
     fn get_plane_pitch(&self) -> Vec<usize> {
         let mut ret: Vec<usize> = vec![];
+
         for plane_idx in 0..self.num_planes() {
             // SAFETY: This assumes self.bo contains valid GBM buffer objects.
             if self.bo.len() > 1 {
@@ -516,6 +519,7 @@ impl GbmDevice {
                     gbm_bo_flags::GBM_BO_USE_LINEAR as u32,
                 )
             };
+
             if bo.is_null() {
                 return Err("Error allocating compressed buffer!".to_string());
             }
@@ -545,6 +549,7 @@ impl GbmDevice {
                     },
                 )
             };
+
             if bo.is_null() {
                 return Err(format!(
                     "Error allocating contiguous buffer! Fourcc: {} width: {} height: {}",
@@ -582,6 +587,7 @@ impl GbmDevice {
                         gbm_bo_flags::GBM_BO_USE_LINEAR as u32,
                     )
                 };
+
                 if bo.is_null() {
                     return Err(format!(
                         "Error allocating plane {} for format {}",
@@ -639,6 +645,7 @@ impl GbmDevice {
         // TODO: Pass in a parameter that determines this usage rather than just OR'ing everything
         // together.
         let usage = gbm_bo_flags::GBM_BO_USE_LINEAR as u32;
+
         if ret.is_contiguous() {
             let bo = import_bo_from_dmabuf_fd(
                 self.device,
@@ -649,6 +656,7 @@ impl GbmDevice {
                 u32::from(fourcc),
                 usage,
             );
+
             if bo.is_null() {
                 return Err("Error importing contiguous V4L2 buffer!".to_string());
             }
@@ -670,6 +678,7 @@ impl GbmDevice {
                     DrmFourcc::R8 as u32,
                     usage,
                 );
+
                 if bo.is_null() {
                     return Err(format!("Error importing plane {}", plane_idx));
                 }

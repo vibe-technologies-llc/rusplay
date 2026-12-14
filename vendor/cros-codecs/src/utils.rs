@@ -7,17 +7,13 @@
 //! This module is for anything that doesn't fit into the other top-level modules. Try not to add
 //! new code here unless it really doesn't belong anywhere else.
 
-use std::marker::Copy;
-use std::ops::Add;
-use std::ops::Div;
-use std::ops::Mul;
-use std::ops::Sub;
-use std::os::fd::OwnedFd;
+use std::{
+    marker::Copy,
+    ops::{Add, Div, Mul, Sub},
+    os::fd::OwnedFd,
+};
 
-use crate::Fourcc;
-use crate::FrameLayout;
-use crate::PlaneLayout;
-use crate::Resolution;
+use crate::{Fourcc, FrameLayout, PlaneLayout, Resolution};
 
 pub fn align_up<T>(x: T, alignment: T) -> T
 where
@@ -62,6 +58,7 @@ impl UserPtrFrame {
         let width = align!(size.width, 16) as usize;
         let height = align!(size.height, 4) as usize;
         let stride = align!(width, 64);
+
         let uv_start = height * stride;
         let uv_size = (height / 2) * stride;
 

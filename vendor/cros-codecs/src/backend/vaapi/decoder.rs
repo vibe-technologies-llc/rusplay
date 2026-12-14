@@ -2,28 +2,25 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::marker::PhantomData;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::{cell::RefCell, marker::PhantomData, rc::Rc, sync::Arc};
 
-use anyhow::anyhow;
-use anyhow::Context as AnyhowContext;
+use anyhow::{anyhow, Context as AnyhowContext};
 use libva::{
     Buffer, Context, Display, Picture, PictureEnd, PictureNew, PictureSync, Surface,
     SurfaceMemoryDescriptor, VaError,
 };
 
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessCodec;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::DecodedHandle as DecodedHandleTrait;
-use crate::decoder::StreamInfo;
-use crate::video_frame::VideoFrame;
-use crate::DecodedFormat;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    decoder::{
+        stateless::{
+            StatelessBackendResult, StatelessCodec, StatelessDecoderBackend,
+            StatelessDecoderBackendPicture,
+        },
+        DecodedHandle as DecodedHandleTrait, StreamInfo,
+    },
+    video_frame::VideoFrame,
+    DecodedFormat, Rect, Resolution,
+};
 
 /// A decoded frame handle.
 pub(crate) type DecodedHandle<V> = Rc<RefCell<VaapiDecodedHandle<V>>>;
@@ -217,6 +214,7 @@ impl<V: VideoFrame> VaapiBackend<V> {
                 libva::VAEntrypoint::VAEntrypointVLD,
             )
             .expect("Could not create initial VAConfig!");
+
         let context = display
             .create_context::<<V as VideoFrame>::MemDescriptor>(
                 &config,
@@ -269,6 +267,7 @@ impl<V: VideoFrame> VaapiBackend<V> {
                 true,
             )
             .map_err(|_| anyhow!("Could not create VAContext!"))?;
+
         self.context = context;
 
         Ok(())

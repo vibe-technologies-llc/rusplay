@@ -1,34 +1,27 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::include::common::intops::apply_sign;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::include::dav1d::headers::Rav1dSequenceHeader;
-use crate::include::dav1d::headers::Rav1dWarpedMotionType;
-use crate::src::align::Align16;
-use crate::src::align::AlignedVec64;
-use crate::src::cpu::CpuFlags;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::disjoint_mut::DisjointMutArcSlice;
-use crate::src::disjoint_mut::DisjointMutGuard;
-use crate::src::disjoint_mut::DisjointMutSlice;
-use crate::src::env::fix_mv_precision;
-use crate::src::env::get_gmv_2d;
-use crate::src::env::get_poc_diff;
-use crate::src::error::Rav1dResult;
-use crate::src::ffi_safe::FFISafe;
-use crate::src::internal::Bxy;
-use crate::src::intra_edge::EdgeFlags;
-use crate::src::levels::BlockSize;
-use crate::src::levels::Mv;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
-use std::cmp;
-use std::marker::PhantomData;
-use std::mem;
-use std::mem::MaybeUninit;
-use std::ptr;
-use std::slice;
+use std::{cmp, marker::PhantomData, mem, mem::MaybeUninit, ptr, slice};
+
 use zerocopy::FromZeroes;
+
+use crate::{
+    include::{
+        common::intops::{apply_sign, iclip},
+        dav1d::headers::{Rav1dFrameHeader, Rav1dSequenceHeader, Rav1dWarpedMotionType},
+    },
+    src::{
+        align::{Align16, AlignedVec64},
+        cpu::CpuFlags,
+        disjoint_mut::{DisjointMut, DisjointMutArcSlice, DisjointMutGuard, DisjointMutSlice},
+        env::{fix_mv_precision, get_gmv_2d, get_poc_diff},
+        error::Rav1dResult,
+        ffi_safe::FFISafe,
+        internal::Bxy,
+        intra_edge::EdgeFlags,
+        levels::{BlockSize, Mv},
+        wrap_fn_ptr::wrap_fn_ptr,
+    },
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[repr(C, packed)]
@@ -167,7 +160,7 @@ impl Default for RefmvsTile {
     }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub struct RefMvsCandidate {
     pub mv: RefMvsMvPair,
@@ -218,6 +211,7 @@ impl load_tmvs::Fn {
             n_tile_threads,
             n_frame_threads,
         } = *rf;
+
         fn mvs_to_dav1d(
             mvs: &Option<DisjointMutArcSlice<RefMvsTemporalBlock>>,
         ) -> *mut RefMvsTemporalBlock {
@@ -225,6 +219,7 @@ impl load_tmvs::Fn {
                 .map(|rp| rp.inner.as_mut_ptr())
                 .unwrap_or_else(ptr::null_mut)
         }
+
         let rp_ref_dav1d = rp_ref.each_ref().map(mvs_to_dav1d);
         let rf_dav1d = AsmRefMvsFrame {
             _lifetime: PhantomData,
@@ -339,6 +334,7 @@ impl save_tmvs::Fn {
         // For the Rust fallback fn, the extra arg `rp`
         // is passed to allow for disjointedness checking.
         let rp_offset = row_start8 as usize * stride;
+
         assert!(rp_offset <= rp.inner.len());
         // SAFETY: `rp_offset` was just bounds checked.
         let rp_ptr = unsafe { rp.inner.as_mut_ptr().add(rp_offset) };
@@ -394,11 +390,13 @@ impl splat_mv::Fn {
                 // This is the range that will actually be accessed,
                 // but `splat_mv` expects a pointer offset `bx4` backwards.
                 let guard = rf.r.index_mut((ri + bx4.., ..bw4));
+
                 r_guards[i].write(guard);
                 // SAFETY: We just initialized it directly above.
                 let guard = unsafe { r_guards[i].assume_init_mut() };
                 // SAFETY: The above `index_mut` starts at `ri + bx4`, so we can safely index `bx4` backwards.
                 let ptr = unsafe { guard.as_mut_ptr().sub(bx4) };
+
                 r_ptrs[i].write(ptr);
             } else {
                 r_ptrs[i].write(ptr::null_mut());
@@ -430,6 +428,7 @@ impl splat_mv::Fn {
         if mem::needs_drop::<Guard>() {
             for i in 0..len {
                 let ptr = r_ptrs[i];
+
                 if ptr.is_null() {
                     continue;
                 }
@@ -475,6 +474,7 @@ fn add_spatial_candidate(
                 *have_newmv_match |= b.mf as i32 >> 1;
 
                 let last = *cnt;
+
                 for cand in &mut mvstack[..last] {
                     if cand.mv.mv[0] == cand_mv {
                         cand.weight += weight;
@@ -484,6 +484,7 @@ fn add_spatial_candidate(
 
                 if last < 8 {
                     let cand = &mut mvstack[last];
+
                     cand.mv.mv[0] = cand_mv;
                     cand.weight = weight;
                     *cnt = last + 1;
@@ -511,6 +512,7 @@ fn add_spatial_candidate(
         *have_newmv_match |= b.mf as i32 >> 1;
 
         let last = *cnt;
+
         for cand in &mut mvstack[..last] {
             if cand.mv == cand_mv {
                 cand.weight += weight;
@@ -520,6 +522,7 @@ fn add_spatial_candidate(
 
         if last < 8 {
             let cand = &mut mvstack[last];
+
             cand.mv = cand_mv;
             cand.weight = weight;
             *cnt = last + 1;
@@ -542,9 +545,11 @@ fn scan_row(
     have_refmv_match: &mut i32,
 ) -> i32 {
     let mut cand_b = *r.index(b_offset);
+
     let first_cand_bs = cand_b.bs;
     let first_cand_b_dim = first_cand_bs.dimensions();
     let mut cand_bw4 = first_cand_b_dim[0] as i32;
+
     let mut len = cmp::max(step, cmp::min(bw4, cand_bw4));
 
     if bw4 <= cand_bw4 {
@@ -557,6 +562,7 @@ fn scan_row(
         } else {
             cmp::max(2, cmp::min(2 * max_rows, first_cand_b_dim[1] as i32))
         };
+
         add_spatial_candidate(
             mvstack,
             cnt,
@@ -591,7 +597,9 @@ fn scan_row(
         }
         cand_b = *r.index(b_offset + x as usize);
         cand_bw4 = cand_b.bs.dimensions()[0] as i32;
+
         assert!(cand_bw4 < bw4);
+
         len = cmp::max(step, cand_bw4);
     }
 }
@@ -612,9 +620,11 @@ fn scan_col(
     have_refmv_match: &mut i32,
 ) -> i32 {
     let mut cand_b = *r.index(b[0] + bx4 as usize);
+
     let first_cand_bs = cand_b.bs;
     let first_cand_b_dim = first_cand_bs.dimensions();
     let mut cand_bh4 = first_cand_b_dim[1] as i32;
+
     let mut len = cmp::max(step, cmp::min(bh4, cand_bh4));
 
     if bh4 <= cand_bh4 {
@@ -627,6 +637,7 @@ fn scan_col(
         } else {
             cmp::max(2, cmp::min(2 * max_cols, first_cand_b_dim[0] as i32))
         };
+
         add_spatial_candidate(
             mvstack,
             cnt,
@@ -661,7 +672,9 @@ fn scan_col(
         }
         cand_b = *r.index(b[y as usize] + bx4 as usize);
         cand_bh4 = cand_b.bs.dimensions()[1] as i32;
+
         assert!(cand_bh4 < bh4);
+
         len = cmp::max(step, cand_bh4);
     }
 }
@@ -672,13 +685,16 @@ fn mv_projection(mv: Mv, num: i32, den: i32) -> Mv {
         0, 16384, 8192, 5461, 4096, 3276, 2730, 2340, 2048, 1820, 1638, 1489, 1365, 1260, 1170,
         1092, 1024, 963, 910, 862, 819, 780, 744, 712, 682, 655, 630, 606, 585, 564, 546, 528,
     ];
+
     assert!(den > 0 && den < 32);
     assert!(num > -32 && num < 32);
+
     let frac = num * div_mult[den as usize] as i32;
     let y = mv.y as i32 * frac;
     let x = mv.x as i32 * frac;
     // Round and clip according to AV1 spec section 7.9.3
     let max = (1 << 14) - 1;
+
     return Mv {
         y: iclip(y + 8192 + (y >> 31) >> 14, -max, max) as i16,
         x: iclip(x + 8192 + (x >> 31) >> 14, -max, max) as i16,
@@ -703,9 +719,11 @@ fn add_temporal_candidate(
         rf.pocdiff[r#ref.r#ref[0] as usize - 1] as i32,
         rb.r#ref as i32,
     );
+
     fix_mv_precision(frame_hdr, &mut mv);
 
     let last = *cnt;
+
     if r#ref.r#ref[1] == -1 {
         if let Some((globalmv_ctx, gmv)) = globalmv {
             *globalmv_ctx = ((mv.x - gmv[0].x).abs() | (mv.y - gmv[0].y).abs() >= 16) as i32;
@@ -719,6 +737,7 @@ fn add_temporal_candidate(
         }
         if last < 8 {
             let cand = &mut mvstack[last];
+
             cand.mv.mv[0] = mv;
             cand.weight = 2;
             *cnt = last + 1;
@@ -734,6 +753,7 @@ fn add_temporal_candidate(
                 ),
             ],
         };
+
         fix_mv_precision(frame_hdr, &mut mvp.mv[1]);
 
         for cand in &mut mvstack[..last] {
@@ -744,6 +764,7 @@ fn add_temporal_candidate(
         }
         if last < 8 {
             let cand = &mut mvstack[last];
+
             cand.mv = mvp;
             cand.weight = 2;
             *cnt = last + 1;
@@ -840,12 +861,14 @@ fn add_single_extended_candidate(
         }
 
         let mut cand_mv = cand_b.mv.mv[n];
+
         if (sign ^ sign_bias[cand_ref as usize - 1]) != 0 {
             cand_mv = -cand_mv;
         }
 
         let last = *cnt;
         let mut broke_early = false;
+
         for cand in &mut mvstack[..last] {
             if cand_mv == cand.mv.mv[0] {
                 broke_early = true;
@@ -898,9 +921,11 @@ pub(crate) fn rav1d_refmvs_find(
     let mut tgmv = [Mv::default(); 2];
 
     *cnt = 0;
+
     assert!(
         r#ref.r#ref[0] >= 0 && r#ref.r#ref[0] <= 8 && r#ref.r#ref[1] >= -1 && r#ref.r#ref[1] <= 8
     );
+
     if r#ref.r#ref[0] > 0 {
         tgmv[0] = get_gmv_2d(
             &frame_hdr.gmv[r#ref.r#ref[0] as usize - 1],
@@ -948,8 +973,10 @@ pub(crate) fn rav1d_refmvs_find(
     let n_rows;
     let b_top;
     let b_top_offset;
+
     if by4 > rt.tile_row.start {
         max_rows = cmp::min(by4 - rt.tile_row.start + 1 >> 1, 2 + (bh4 > 1) as i32) as u32;
+
         let i = rt.r[(by4 as usize & 31) + 5 - 1] + bx4 as usize;
         // We can't offset below 0.
         b_top_offset = match i {
@@ -982,6 +1009,7 @@ pub(crate) fn rav1d_refmvs_find(
     let max_cols;
     let n_cols;
     let b_left;
+
     if bx4 > rt.tile_col.start {
         max_cols = cmp::min(bx4 - rt.tile_col.start + 1 >> 1, 2 + (bw4 > 1) as i32) as u32;
         b_left = &rt.r[(by4 as usize & 31) + 5..];
@@ -1026,21 +1054,25 @@ pub(crate) fn rav1d_refmvs_find(
 
     let nearest_match = have_col_mvs + have_row_mvs;
     let nearest_cnt = *cnt;
+
     for cand in &mut mvstack[..nearest_cnt] {
         cand.weight += 640;
     }
 
     // temporal
     let mut globalmv_ctx = frame_hdr.use_ref_frame_mvs as i32;
+
     if rf.use_ref_frame_mvs != 0 {
         let stride = rf.rp_stride as usize;
         let by8 = by4 >> 1;
         let bx8 = bx4 >> 1;
+
         let rbi = rt.rp_proj + (by8 as usize & 15) * stride + bx8 as usize;
         let step_h = if bw4 >= 16 { 2 } else { 1 };
         let step_v = if bh4 >= 16 { 2 } else { 1 };
         let w8 = cmp::min(w4 + 1 >> 1, 8) as usize;
         let h8 = cmp::min(h4 + 1 >> 1, 8) as usize;
+
         for y in (0..h8).step_by(step_v) {
             for x in (0..w8).step_by(step_h) {
                 add_temporal_candidate(
@@ -1063,26 +1095,32 @@ pub(crate) fn rav1d_refmvs_find(
             let bw8 = bw4 >> 1;
             let rbi = rbi + bh8 as usize * stride;
             let has_bottom = by8 + bh8 < cmp::min(rt.tile_row.end >> 1, (by8 & !7) + 8);
+
             if has_bottom && bx8 - 1 >= cmp::max(rt.tile_col.start >> 1, bx8 & !7) {
                 let rb = *rf.rp_proj.index(rbi - 1);
+
                 add_temporal_candidate(rf, mvstack, cnt, rb, r#ref, None, frame_hdr);
             }
             if bx8 + bw8 < cmp::min(rt.tile_col.end >> 1, (bx8 & !7) + 8) {
                 if has_bottom {
                     let rb = *rf.rp_proj.index(rbi + bw8 as usize);
+
                     add_temporal_candidate(rf, mvstack, cnt, rb, r#ref, None, frame_hdr);
                 }
                 if (by8 + bh8 - 1) < cmp::min(rt.tile_row.end >> 1, (by8 & !7) + 8) {
                     let rb = *rf.rp_proj.index(rbi + bw8 as usize - stride);
+
                     add_temporal_candidate(rf, mvstack, cnt, rb, r#ref, None, frame_hdr);
                 }
             }
         }
     }
+
     assert!(*cnt <= 8);
 
     // top/left (which, confusingly, is part of "secondary" references)
     let mut have_dummy_newmv_match = 0;
+
     if n_rows | n_cols != !0 {
         add_spatial_candidate(
             mvstack,
@@ -1100,9 +1138,11 @@ pub(crate) fn rav1d_refmvs_find(
     // what is different about secondary is that everything is now in 8x8 resolution
     let mut n_rows = n_rows;
     let mut n_cols = n_cols;
+
     for n in 2..=3 {
         if n > n_rows && n <= max_rows {
             let ri = rt.r[(((by4 & 31) - 2 * n as i32 + 1 | 1) + 5) as usize] + (bx4 as usize | 1);
+
             n_rows = n_rows.wrapping_add(scan_row(
                 mvstack,
                 cnt,
@@ -1136,6 +1176,7 @@ pub(crate) fn rav1d_refmvs_find(
             ) as u32);
         }
     }
+
     assert!(*cnt <= 8);
 
     let ref_match_count = have_col_mvs + have_row_mvs;
@@ -1168,6 +1209,7 @@ pub(crate) fn rav1d_refmvs_find(
                 let mut x = 0;
                 while x < sz4 {
                     let cand_b = *rf.r.index(b_top + x as usize + b_top_offset);
+
                     add_compound_extended_candidate(
                         same,
                         &mut same_count,
@@ -1186,6 +1228,7 @@ pub(crate) fn rav1d_refmvs_find(
                 let mut y = 0;
                 while y < sz4 {
                     let cand_b = *rf.r.index(b_left[y as usize] + bx4 as usize - 1);
+
                     add_compound_extended_candidate(
                         same,
                         &mut same_count,
@@ -1214,6 +1257,7 @@ pub(crate) fn rav1d_refmvs_find(
                 }
 
                 let l = diff_count[n];
+
                 if l != 0 {
                     same[m].mv.mv[n] = diff[0].mv.mv[n];
                     m += 1;
@@ -1234,6 +1278,7 @@ pub(crate) fn rav1d_refmvs_find(
             // then replace it with the second extended one
             let n = *cnt;
             let same = &mvstack[cur_cnt..]; // need to reborrow to get a &, not &mut
+
             if n == 1 && mvstack[0].mv == same[0].mv {
                 mvstack[1].mv = mvstack[2].mv;
             }
@@ -1253,6 +1298,7 @@ pub(crate) fn rav1d_refmvs_find(
 
         for cand in &mut mvstack[..n_refmvs] {
             let mv = &mut cand.mv.mv;
+
             mv[0].x = iclip(mv[0].x as i32, left, right) as i16;
             mv[0].y = iclip(mv[0].y as i32, top, bottom) as i16;
             mv[1].x = iclip(mv[1].x as i32, left, right) as i16;
@@ -1276,6 +1322,7 @@ pub(crate) fn rav1d_refmvs_find(
             let mut x = 0;
             while x < sz4 && *cnt < 2 {
                 let cand_b = *rf.r.index(b_top + x as usize + b_top_offset);
+
                 add_single_extended_candidate(mvstack, cnt, cand_b, sign, &rf.sign_bias);
                 x += cand_b.bs.dimensions()[0] as i32;
             }
@@ -1286,15 +1333,18 @@ pub(crate) fn rav1d_refmvs_find(
             let mut y = 0;
             while y < sz4 && *cnt < 2 {
                 let cand_b = *rf.r.index(b_left[y as usize] + bx4 as usize - 1);
+
                 add_single_extended_candidate(mvstack, cnt, cand_b, sign, &rf.sign_bias);
                 y += cand_b.bs.dimensions()[1] as i32;
             }
         }
     }
+
     assert!(*cnt <= 8);
 
     // clamping
     let n_refmvs = *cnt;
+
     if n_refmvs != 0 {
         let left = -(bx4 + bw4 + 4) * 4 * 8;
         let right = (rf.iw4 - bx4 + 4) * 4 * 8;
@@ -1303,6 +1353,7 @@ pub(crate) fn rav1d_refmvs_find(
 
         for cand in &mut mvstack[..n_refmvs] {
             let mv = &mut cand.mv.mv;
+
             mv[0].x = iclip(mv[0].x as i32, left, right) as i16;
             mv[0].y = iclip(mv[0].y as i32, top, bottom) as i16;
         }
@@ -1330,6 +1381,7 @@ pub(crate) fn rav1d_refmvs_tile_sbrow_init(
     if rf.n_tile_threads == 1 {
         tile_row_idx = 0;
     }
+
     let rp_stride = rf.rp_stride as usize;
     let r_stride = rp_stride * 2;
     let rp_proj = 16 * rp_stride * tile_row_idx as usize;
@@ -1338,6 +1390,7 @@ pub(crate) fn rav1d_refmvs_tile_sbrow_init(
     } else {
         0
     };
+
     let mut r = 35 * r_stride * tile_row_idx as usize + pass_off;
     let sbsz = rf.sbsz;
     let off = sbsz * sby & 16;
@@ -1419,13 +1472,17 @@ fn load_tmvs_rust(
     if rf.n_tile_threads == 1 {
         tile_row_idx = 0;
     }
+
     assert!(row_start8 >= 0);
     assert!((row_end8 - row_start8) as u32 <= 16);
+
     row_end8 = cmp::min(row_end8, rf.ih8);
+
     let col_start8i = cmp::max(col_start8 - 8, 0);
     let col_end8i = cmp::min(col_end8 + 8, rf.iw8);
     let stride = rf.rp_stride as usize;
     let rp_proj_offset = 16 * stride * tile_row_idx as usize;
+
     for y in row_start8..row_end8 {
         let offset = rp_proj_offset + (y & 15) as usize * stride;
         for rp_proj in
@@ -1436,9 +1493,11 @@ fn load_tmvs_rust(
     }
     for n in 0..rf.n_mfmvs {
         let ref2cur = rf.mfmv_ref2cur[n as usize];
+
         if ref2cur == i32::MIN {
             continue;
         }
+
         let r#ref = rf.mfmv_ref[n as usize];
         let ref_sign = r#ref as i32 - 4;
         let r = &*rp_ref[r#ref as usize].as_ref().unwrap().inner;
@@ -1449,16 +1508,21 @@ fn load_tmvs_rust(
             let mut x = col_start8i;
             while x < col_end8i {
                 let mut rbi = y as usize * stride + x as usize;
+
                 let mut rb = *r.index(rbi);
+
                 if rb.r#ref == 0 {
                     x += 1;
                     continue;
                 }
+
                 let ref2ref = rf.mfmv_ref2ref[n as usize][(rb.r#ref - 1) as usize];
+
                 if ref2ref == 0 {
                     x += 1;
                     continue;
                 }
+
                 let offset = mv_projection(rb.mv, ref2cur, ref2ref);
                 let mut pos_x =
                     x + apply_sign((offset.x as i32).abs() >> 6, offset.x as i32 ^ ref_sign);
@@ -1468,6 +1532,7 @@ fn load_tmvs_rust(
                     let pos = (pos_y & 15) as usize * stride;
                     loop {
                         let x_sb_align = x & !7;
+
                         if pos_x >= cmp::max(x_sb_align - 8, col_start8)
                             && pos_x < cmp::min(x_sb_align + 16, col_end8)
                         {
@@ -1482,7 +1547,9 @@ fn load_tmvs_rust(
                         if x >= col_end8i {
                             break;
                         }
+
                         let prev_rb = rb;
+
                         rbi += 1;
                         rb = *r.index(rbi);
                         if rb != prev_rb {
@@ -1496,7 +1563,9 @@ fn load_tmvs_rust(
                         if x >= col_end8i {
                             break;
                         }
+
                         let prev_rb = rb;
+
                         rbi += 1;
                         rb = *r.index(rbi);
                         if rb != prev_rb {
@@ -1568,6 +1637,7 @@ fn save_tmvs_rust(
             };
             let block = block(1).or_else(|| block(0)).unwrap_or_default();
             let offset = y * stride + x;
+
             rp.index_mut(offset..offset + bw8 as usize).fill(block);
             x += bw8 as usize;
         }
@@ -1590,6 +1660,7 @@ pub(crate) fn rav1d_refmvs_init_frame(
     } else {
         1
     };
+
     let n_blocks = rp_stride * n_tile_rows;
 
     rf.sbsz = 16 << seq_hdr.sb128;
@@ -1614,8 +1685,10 @@ pub(crate) fn rav1d_refmvs_init_frame(
     }
 
     let poc = frm_hdr.frame_offset as u32;
+
     for i in 0..7 {
         let poc_diff = get_poc_diff(seq_hdr.order_hint_n_bits, ref_poc[i] as i32, poc as i32);
+
         rf.sign_bias[i] = (poc_diff > 0) as u8;
         rf.mfmv_sign[i] = (poc_diff < 0) as u8;
         rf.pocdiff[i] = iclip(
@@ -1629,6 +1702,7 @@ pub(crate) fn rav1d_refmvs_init_frame(
     rf.n_mfmvs = 0;
     if frm_hdr.use_ref_frame_mvs != 0 && seq_hdr.order_hint_n_bits != 0 {
         let mut total = 2;
+
         if rp_ref[0].is_some() && ref_ref_poc[0][6] != ref_poc[3] {
             rf.mfmv_ref[rf.n_mfmvs as usize] = 0; // last
             rf.n_mfmvs += 1;

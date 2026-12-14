@@ -4,38 +4,28 @@
 
 use std::rc::Rc;
 
-use anyhow::anyhow;
-use anyhow::Context;
+use anyhow::{anyhow, Context};
 use libva::Display;
 
-use crate::backend::vaapi::decoder::va_surface_id;
-use crate::backend::vaapi::decoder::DecodedHandle as VADecodedHandle;
-use crate::backend::vaapi::decoder::VaStreamInfo;
-use crate::backend::vaapi::decoder::VaapiBackend;
-use crate::backend::vaapi::decoder::VaapiPicture;
-use crate::codec::av1::parser::BitDepth;
-use crate::codec::av1::parser::FrameHeaderObu;
-use crate::codec::av1::parser::Profile;
-use crate::codec::av1::parser::StreamInfo;
-use crate::codec::av1::parser::TileGroupObu;
-use crate::codec::av1::parser::WarpModelType;
-use crate::codec::av1::parser::MAX_SEGMENTS;
-use crate::codec::av1::parser::MAX_TILE_COLS;
-use crate::codec::av1::parser::MAX_TILE_ROWS;
-use crate::codec::av1::parser::NUM_REF_FRAMES;
-use crate::codec::av1::parser::SEG_LVL_MAX;
-use crate::decoder::stateless::av1::Av1;
-use crate::decoder::stateless::av1::StatelessAV1DecoderBackend;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::video_frame::VideoFrame;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::decoder::{
+        va_surface_id, DecodedHandle as VADecodedHandle, VaStreamInfo, VaapiBackend, VaapiPicture,
+    },
+    codec::av1::parser::{
+        BitDepth, FrameHeaderObu, Profile, StreamInfo, TileGroupObu, WarpModelType, MAX_SEGMENTS,
+        MAX_TILE_COLS, MAX_TILE_ROWS, NUM_REF_FRAMES, SEG_LVL_MAX,
+    },
+    decoder::{
+        stateless::{
+            av1::{Av1, StatelessAV1DecoderBackend},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendResult,
+            StatelessDecoder, StatelessDecoderBackendPicture,
+        },
+        BlockingMode,
+    },
+    video_frame::VideoFrame,
+    Rect, Resolution,
+};
 
 /// The number of surfaces to allocate for this codec.
 const NUM_SURFACES: usize = 16;
@@ -122,43 +112,53 @@ impl From<&FrameHeaderObu> for libva::AV1FilmGrain {
         );
 
         const NUM_POINT_Y: usize = 14;
+
         let fg_point_y_value = {
             let mut fg_point_y_value = [0u8; NUM_POINT_Y];
+
             fg_point_y_value.copy_from_slice(&fg.point_y_value[0..NUM_POINT_Y]);
             fg_point_y_value
         };
         let fg_point_y_scaling = {
             let mut fg_point_y_scaling = [0u8; NUM_POINT_Y];
+
             fg_point_y_scaling.copy_from_slice(&fg.point_y_scaling[0..NUM_POINT_Y]);
             fg_point_y_scaling
         };
 
         const NUM_POINT_CB: usize = 10;
+
         let fg_point_cb_value = {
             let mut fg_point_cb_value = [0u8; NUM_POINT_CB];
+
             fg_point_cb_value.copy_from_slice(&fg.point_cb_value[0..NUM_POINT_CB]);
             fg_point_cb_value
         };
         let fg_point_cb_scaling = {
             let mut fg_point_cb_scaling = [0u8; NUM_POINT_CB];
+
             fg_point_cb_scaling.copy_from_slice(&fg.point_cb_scaling[0..NUM_POINT_CB]);
             fg_point_cb_scaling
         };
 
         const NUM_POINT_CR: usize = 10;
+
         let fg_point_cr_value = {
             let mut fg_point_cr_value = [0u8; NUM_POINT_CR];
+
             fg_point_cr_value.copy_from_slice(&fg.point_cr_value[0..NUM_POINT_CR]);
             fg_point_cr_value
         };
         let fg_point_cr_scaling = {
             let mut fg_point_cr_scaling = [0u8; NUM_POINT_CR];
+
             fg_point_cr_scaling.copy_from_slice(&fg.point_cr_scaling[0..NUM_POINT_CR]);
             fg_point_cr_scaling
         };
 
         let fg_ar_coeffs_y = {
             let mut fg_ar_coeffs_y = [0i8; 24];
+
             fg_ar_coeffs_y
                 .iter_mut()
                 .zip(fg.ar_coeffs_y_plus_128.iter().copied())
@@ -167,6 +167,7 @@ impl From<&FrameHeaderObu> for libva::AV1FilmGrain {
         };
         let fg_ar_coeffs_cb = {
             let mut fg_ar_coeffs_cb = [0i8; 25];
+
             fg_ar_coeffs_cb
                 .iter_mut()
                 .zip(fg.ar_coeffs_cb_plus_128.iter().copied())
@@ -175,6 +176,7 @@ impl From<&FrameHeaderObu> for libva::AV1FilmGrain {
         };
         let fg_ar_coeffs_cr = {
             let mut fg_ar_coeffs_cr = [0i8; 25];
+
             fg_ar_coeffs_cr
                 .iter_mut()
                 .zip(fg.ar_coeffs_cr_plus_128.iter().copied())
@@ -210,6 +212,7 @@ impl From<&FrameHeaderObu> for libva::AV1FilmGrain {
 fn build_wm_info(hdr: &FrameHeaderObu) -> [libva::AV1WarpedMotionParams; 7] {
     let mut wm = vec![];
     let gm = &hdr.global_motion_params;
+
     for i in 1..=7 {
         let wm_type = match gm.gm_type[i] {
             /* TODO: these were not exported in cros-libva */
@@ -221,6 +224,7 @@ fn build_wm_info(hdr: &FrameHeaderObu) -> [libva::AV1WarpedMotionParams; 7] {
 
         let params = {
             let mut params = [0; 8];
+
             params[0..6].copy_from_slice(&gm.gm_params[i][0..6]);
             params
         };
@@ -271,9 +275,11 @@ fn build_pic_param<V: VideoFrame>(
 
     let seg_feature_mask = {
         let mut seg_feature_mask = [0u8; MAX_SEGMENTS];
+
         #[allow(clippy::needless_range_loop)]
         for i in 0..MAX_SEGMENTS {
             let mut mask = 0;
+
             for j in 0..SEG_LVL_MAX {
                 if seg.feature_enabled[i][j] {
                     mask |= 1 << j;
@@ -317,6 +323,7 @@ fn build_pic_param<V: VideoFrame>(
 
     let width_in_sbs_minus_1 = {
         let mut width_in_sbs_minus_1 = [0; MAX_TILE_COLS - 1];
+
         #[allow(clippy::needless_range_loop)]
         for i in 0..width_in_sbs_minus_1.len() {
             width_in_sbs_minus_1[i] = u16::try_from(hdr.tile_info.width_in_sbs_minus_1[i])
@@ -327,6 +334,7 @@ fn build_pic_param<V: VideoFrame>(
 
     let height_in_sbs_minus_1 = {
         let mut height_in_sbs_minus_1 = [0; MAX_TILE_ROWS - 1];
+
         #[allow(clippy::needless_range_loop)]
         for i in 0..height_in_sbs_minus_1.len() {
             height_in_sbs_minus_1[i] = u16::try_from(hdr.tile_info.height_in_sbs_minus_1[i])
@@ -373,6 +381,7 @@ fn build_pic_param<V: VideoFrame>(
         #[allow(clippy::needless_range_loop)]
         for i in 0..num_cdef_strenghts {
             let mut sec_strength = cdef.cdef_y_sec_strength[i];
+
             if sec_strength == 4 {
                 sec_strength -= 1;
             }
@@ -384,6 +393,7 @@ fn build_pic_param<V: VideoFrame>(
         #[allow(clippy::needless_range_loop)]
         for i in 0..num_cdef_strenghts {
             let mut sec_strength = cdef.cdef_uv_sec_strength[i];
+
             if sec_strength == 4 {
                 sec_strength -= 1;
             }
@@ -522,6 +532,7 @@ impl<V: VideoFrame> StatelessAV1DecoderBackend for VaapiBackend<V> {
             .context
             .create_buffer(pic_param)
             .context("Failed to create picture parameter buffer")?;
+
         picture.add_buffer(pic_param);
 
         Ok(())
@@ -570,15 +581,19 @@ impl<V: VideoFrame> StatelessDecoder<Av1, VaapiBackend<V>> {
 mod tests {
     use libva::Display;
 
-    use crate::bitstream_utils::IvfIterator;
-    use crate::decoder::stateless::av1::Av1;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use crate::{
+        bitstream_utils::IvfIterator,
+        decoder::{
+            stateless::{
+                av1::Av1,
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the vaapi decoder, in both blocking and non-blocking modes.
     fn test_decoder_vaapi(
@@ -612,6 +627,7 @@ mod tests {
     #[ignore]
     fn test_25fps_av1_blocking() {
         use crate::decoder::stateless::av1::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::Blocking);
     }
 
@@ -620,6 +636,7 @@ mod tests {
     #[ignore]
     fn test_25fps_av1_non_blocking() {
         use crate::decoder::stateless::av1::tests::DECODE_TEST_25FPS;
+
         test_decoder_vaapi(&DECODE_TEST_25FPS, DecodedFormat::NV12, BlockingMode::NonBlocking);
     }
 }

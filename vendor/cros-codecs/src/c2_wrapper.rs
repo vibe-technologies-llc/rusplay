@@ -2,24 +2,22 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use nix::errno::Errno;
-use nix::sys::eventfd::EfdFlags;
-use nix::sys::eventfd::EventFd;
+use std::{
+    collections::VecDeque,
+    marker::PhantomData,
+    sync::{atomic::AtomicU32, Arc, Mutex},
+    thread,
+    thread::JoinHandle,
+    vec::Vec,
+};
 
+use nix::{
+    errno::Errno,
+    sys::eventfd::{EfdFlags, EventFd},
+};
 use thiserror::Error;
 
-use std::collections::VecDeque;
-use std::marker::PhantomData;
-use std::sync::atomic::AtomicU32;
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::thread;
-use std::thread::JoinHandle;
-use std::vec::Vec;
-
-use crate::decoder::StreamInfo;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
+use crate::{decoder::StreamInfo, video_frame::VideoFrame, Fourcc};
 
 pub mod c2_decoder;
 pub mod c2_encoder;
@@ -32,7 +30,7 @@ pub mod c2_vaapi_decoder;
 #[cfg(feature = "vaapi")]
 pub mod c2_vaapi_encoder;
 
-#[derive(Debug, Default, PartialEq, Eq, Copy, Clone)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DrainMode {
     // Not draining
     #[default]
@@ -126,7 +124,7 @@ where
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum C2State {
     C2Running,
     C2Stopped,
@@ -139,7 +137,7 @@ pub enum C2State {
 // hopefully make the FFI easier to write. Numerical values taken from
 // frameworks/av/media/codec2/core/include/C2.h
 // TODO: Improve error handling by adding more statuses.
-#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum C2Status {
     C2Ok = 0,
     C2BadState = 1,  // EPERM
@@ -247,6 +245,7 @@ where
     pub fn start(&mut self) -> C2Status {
         {
             let mut state = self.state.lock().unwrap();
+
             if *state != C2State::C2Stopped {
                 (*self.error_cb.lock().unwrap())(C2Status::C2BadState);
                 return C2Status::C2BadState;
@@ -264,6 +263,7 @@ where
         let awaiting_job_event = self.awaiting_job_event.clone();
         let framepool_hint_cb = self.framepool_hint_cb.clone();
         let alloc_cb = self.alloc_cb.clone();
+
         self.worker_thread = Some(thread::spawn(move || {
             let worker = W::new(
                 input_fourcc,
@@ -277,6 +277,7 @@ where
                 alloc_cb,
                 options,
             );
+
             match worker {
                 Ok(mut worker) => worker.process_loop(),
                 Err(msg) => {
@@ -297,7 +298,9 @@ where
     // State will be C2Stopped after this call.
     pub fn stop(&mut self) -> C2Status {
         *self.state.lock().unwrap() = C2State::C2Stopped;
+
         let mut worker_thread: Option<JoinHandle<()>> = None;
+
         std::mem::swap(&mut worker_thread, &mut self.worker_thread);
         self.worker_thread = match worker_thread {
             Some(worker_thread) => {
@@ -340,6 +343,7 @@ where
         }
 
         let mut tmp = self.work_queue.lock().unwrap().drain(..).collect::<Vec<J>>();
+
         flushed_work.append(&mut tmp);
 
         C2Status::C2Ok
@@ -359,6 +363,7 @@ where
         }
 
         let mut drain_job: J = Default::default();
+
         drain_job.set_drain(mode);
         self.work_queue.lock().unwrap().push_back(drain_job);
 

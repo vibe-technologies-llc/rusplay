@@ -2,45 +2,33 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use nix::sys::epoll::Epoll;
-use nix::sys::epoll::EpollCreateFlags;
-use nix::sys::epoll::EpollEvent;
-use nix::sys::epoll::EpollFlags;
-use nix::sys::epoll::EpollTimeout;
-use nix::sys::eventfd::EventFd;
+use std::{
+    collections::VecDeque,
+    marker::PhantomData,
+    os::fd::AsFd,
+    sync::{atomic::Ordering, Arc, Mutex},
+    time::Duration,
+};
 
-use std::collections::VecDeque;
-use std::marker::PhantomData;
-use std::os::fd::AsFd;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::time::Duration;
+use nix::sys::{
+    epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout},
+    eventfd::EventFd,
+};
 
-use crate::c2_wrapper::C2EncodeJob;
-use crate::c2_wrapper::C2State;
-use crate::c2_wrapper::C2Status;
-use crate::c2_wrapper::C2Worker;
-use crate::c2_wrapper::DrainMode;
-use crate::c2_wrapper::Job;
-use crate::decoder::StreamInfo;
-use crate::encoder::FrameMetadata;
-use crate::encoder::RateControl;
-use crate::encoder::RateControl::ConstantBitrate;
-use crate::encoder::RateControl::ConstantQuality;
-use crate::encoder::Tunings;
-use crate::encoder::VideoEncoder;
-use crate::image_processing::convert_video_frame;
-use crate::image_processing::extend_border_nv12;
 #[cfg(feature = "v4l2")]
 use crate::video_frame::V4l2VideoFrame;
-use crate::video_frame::VideoFrame;
-use crate::video_frame::UV_PLANE;
-use crate::video_frame::Y_PLANE;
-use crate::DecodedFormat;
-use crate::EncodedFormat;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    c2_wrapper::{C2EncodeJob, C2State, C2Status, C2Worker, DrainMode, Job},
+    decoder::StreamInfo,
+    encoder::{
+        FrameMetadata, RateControl,
+        RateControl::{ConstantBitrate, ConstantQuality},
+        Tunings, VideoEncoder,
+    },
+    image_processing::{convert_video_frame, extend_border_nv12},
+    video_frame::{VideoFrame, UV_PLANE, Y_PLANE},
+    DecodedFormat, EncodedFormat, Fourcc, Resolution,
+};
 
 pub trait C2EncoderBackend {
     type EncoderOptions: Clone + Send + 'static;
@@ -96,6 +84,7 @@ where
             match self.encoder.poll() {
                 Ok(Some(coded)) => {
                     let mut job = self.in_flight_queue.pop_front().unwrap();
+
                     job.output = coded.bitstream;
                     (*self.work_done_cb.lock().unwrap())(job);
                 }
@@ -131,8 +120,10 @@ where
         options: Self::Options,
     ) -> Result<Self, String> {
         let mut backend = B::new(options)?;
+
         let (encoder, visible_resolution, coded_resolution) = backend
             .get_encoder(DecodedFormat::from(input_fourcc), EncodedFormat::from(output_fourcc))?;
+
         (*framepool_hint_cb.lock().unwrap())(StreamInfo {
             format: DecodedFormat::from(input_fourcc),
             coded_resolution: coded_resolution.clone(),
@@ -170,6 +161,7 @@ where
             let _ = epoll_fd
                 .wait(&mut events, EpollTimeout::try_from(Duration::from_millis(10)).unwrap())
                 .expect("Epoll wait failed");
+
             if events != [EpollEvent::new(EpollFlags::EPOLLIN, 1)] {
                 self.poll_complete_frames();
                 continue;
@@ -183,6 +175,7 @@ where
             let mut job = (*self.work_queue.lock().unwrap())
                 .pop_front()
                 .expect("Missing job from work queue!");
+
             if job.get_drain() != DrainMode::NoDrain {
                 if let Err(err) = self.encoder.drain() {
                     log::debug!("Error draining encoder! {:?}", err);
@@ -196,6 +189,7 @@ where
             } else {
                 let frame_y_stride = job.input.as_ref().unwrap().get_plane_pitch()[0];
                 let frame_y_size = job.input.as_ref().unwrap().get_plane_size()[0];
+
                 let can_import_frame = frame_y_stride == self.coded_resolution.width as usize
                     && frame_y_size >= self.coded_resolution.get_area();
                 let frame = if can_import_frame {
@@ -212,6 +206,7 @@ where
                     {
                         let tmp_mapping = tmp.map_mut().expect("Failed to map tmp frame!");
                         let tmp_planes = tmp_mapping.get();
+
                         extend_border_nv12(
                             *tmp_planes[Y_PLANE].borrow_mut(),
                             *tmp_planes[UV_PLANE].borrow_mut(),
@@ -235,6 +230,7 @@ where
                     }
                 };
                 let new_framerate = job.framerate.load(Ordering::Relaxed);
+
                 if job.bitrate != curr_bitrate || new_framerate != self.current_tunings.framerate {
                     self.current_tunings.rate_control = RateControl::ConstantBitrate(job.bitrate);
                     self.current_tunings.framerate = new_framerate;

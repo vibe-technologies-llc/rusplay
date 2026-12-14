@@ -1,10 +1,9 @@
-use crate::include::common::bitdepth::BitDepth;
-use crate::src::pixels::Pixels;
-use crate::src::strided::Strided;
-use std::ops::Add;
-use std::ops::AddAssign;
-use std::ops::Sub;
-use std::ops::SubAssign;
+use std::ops::{Add, AddAssign, Sub, SubAssign};
+
+use crate::{
+    include::common::bitdepth::BitDepth,
+    src::{pixels::Pixels, strided::Strided},
+};
 
 #[derive(Clone, Copy)]
 pub struct WithOffset<T> {

@@ -1,20 +1,16 @@
-use crate::include::common::intops::clip;
-use crate::src::align::Align16;
-use crate::src::align::Align8;
-use crate::src::align::ArrayDefault;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::ffi::c_void;
-use std::fmt;
-use std::fmt::Display;
-use std::fmt::Formatter;
-use std::ops::Add;
-use std::ops::Div;
-use std::ops::Mul;
-use std::ops::Rem;
-use std::ops::Shr;
-use zerocopy::AsBytes;
-use zerocopy::FromBytes;
+use std::{
+    ffi::{c_int, c_uint, c_void},
+    fmt,
+    fmt::{Display, Formatter},
+    ops::{Add, Div, Mul, Rem, Shr},
+};
+
+use zerocopy::{AsBytes, FromBytes};
+
+use crate::{
+    include::common::intops::clip,
+    src::align::{Align16, Align8, ArrayDefault},
+};
 
 pub trait FromPrimitive<T> {
     fn from_prim(t: T) -> Self;
@@ -84,7 +80,7 @@ impl_FromPrimitive!(isize => {, ...});
 impl_FromPrimitive!(f32 => {, ...});
 impl_FromPrimitive!(f64 => {, ...});
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BPC {
     BPC8,
     BPC16,
@@ -114,6 +110,7 @@ impl BPC {
         T: Copy + Eq + From<u8> + Div<Output = T> + Rem<Output = T>,
     {
         let scale = (self.bitdepth() / 8).into();
+
         debug_assert!(n % scale == 0.into());
         n / scale
     }
@@ -126,6 +123,7 @@ impl BPC {
         T: Copy + Eq + From<u8> + Div<Output = T> + Rem<Output = T>,
     {
         let scale = (self.bitdepth() / 4).into();
+
         debug_assert!(n % scale == 0.into());
         n / scale
     }
@@ -489,12 +487,10 @@ macro_rules! fn_identity {
     not(any(target_arch = "riscv64", target_arch = "riscv32"))
 ))]
 pub(crate) use bd_fn;
-
 #[cfg(all(
     feature = "asm",
     any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub(crate) use bpc_fn;
-
 #[allow(unused)]
 pub(crate) use fn_identity;

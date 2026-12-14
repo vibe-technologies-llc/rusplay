@@ -2,64 +2,43 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::num::TryFromIntError;
-use std::rc::Rc;
+use std::{num::TryFromIntError, rc::Rc};
 
-use libva::AV1EncLoopFilterFlags;
-use libva::AV1EncLoopRestorationFlags;
-use libva::AV1EncModeControlFlags;
-use libva::AV1EncPictureFlags;
-use libva::AV1EncQMatrixFlags;
-use libva::AV1EncSeqFields;
-use libva::AV1EncTileGroupObuHdrInfo;
-use libva::EncCodedBuffer;
-use libva::EncPictureParameterBufferAV1;
-use libva::EncSegParamAV1;
-use libva::EncSegParamFlagsAV1;
-use libva::EncSequenceParameterBufferAV1;
-use libva::EncTileGroupBufferAV1;
-use libva::Picture;
-use libva::RefFrameCtrlAV1;
-use libva::Surface;
-use libva::SurfaceMemoryDescriptor;
-use libva::VAProfile::VAProfileAV1Profile0;
-use libva::VAProfile::VAProfileAV1Profile1;
-use libva::VaError;
-use libva::VA_INVALID_ID;
+use libva::{
+    AV1EncLoopFilterFlags, AV1EncLoopRestorationFlags, AV1EncModeControlFlags, AV1EncPictureFlags,
+    AV1EncQMatrixFlags, AV1EncSeqFields, AV1EncTileGroupObuHdrInfo, EncCodedBuffer,
+    EncPictureParameterBufferAV1, EncSegParamAV1, EncSegParamFlagsAV1,
+    EncSequenceParameterBufferAV1, EncTileGroupBufferAV1, Picture, RefFrameCtrlAV1, Surface,
+    SurfaceMemoryDescriptor,
+    VAProfile::{VAProfileAV1Profile0, VAProfileAV1Profile1},
+    VaError, VA_INVALID_ID,
+};
 
-use crate::backend::vaapi::encoder::CodedOutputPromise;
-use crate::backend::vaapi::encoder::Reconstructed;
-use crate::backend::vaapi::encoder::VaapiBackend;
-use crate::codec::av1::parser::Profile;
-use crate::codec::av1::parser::ReferenceFrameType;
-use crate::codec::av1::parser::CDEF_MAX;
-use crate::codec::av1::parser::MAX_SEGMENTS;
-use crate::codec::av1::parser::MAX_TILE_COLS;
-use crate::codec::av1::parser::MAX_TILE_ROWS;
-use crate::codec::av1::parser::REFS_PER_FRAME;
-use crate::codec::av1::parser::SEG_LVL_MAX;
-use crate::encoder::av1::EncoderConfig;
-use crate::encoder::av1::AV1;
-use crate::encoder::stateless::av1::predictor::MAX_BASE_QINDEX;
-use crate::encoder::stateless::av1::predictor::MIN_BASE_QINDEX;
-use crate::encoder::stateless::av1::BackendRequest;
-use crate::encoder::stateless::av1::StatelessAV1EncoderBackend;
-use crate::encoder::stateless::ReadyPromise;
-use crate::encoder::stateless::StatelessBackendError;
-use crate::encoder::stateless::StatelessBackendResult;
-use crate::encoder::stateless::StatelessEncoder;
-use crate::encoder::stateless::StatelessVideoEncoderBackend;
-use crate::encoder::EncodeError;
-use crate::encoder::EncodeResult;
-use crate::encoder::RateControl;
-use crate::video_frame::VideoFrame;
-use crate::BlockingMode;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    backend::vaapi::encoder::{CodedOutputPromise, Reconstructed, VaapiBackend},
+    codec::av1::parser::{
+        Profile, ReferenceFrameType, CDEF_MAX, MAX_SEGMENTS, MAX_TILE_COLS, MAX_TILE_ROWS,
+        REFS_PER_FRAME, SEG_LVL_MAX,
+    },
+    encoder::{
+        av1::{EncoderConfig, AV1},
+        stateless::{
+            av1::{
+                predictor::{MAX_BASE_QINDEX, MIN_BASE_QINDEX},
+                BackendRequest, StatelessAV1EncoderBackend,
+            },
+            ReadyPromise, StatelessBackendError, StatelessBackendResult, StatelessEncoder,
+            StatelessVideoEncoderBackend,
+        },
+        EncodeError, EncodeResult, RateControl,
+    },
+    video_frame::VideoFrame,
+    BlockingMode, Fourcc, Resolution,
+};
 
 type Request<H> = BackendRequest<H, Reconstructed>;
 
-#[derive(thiserror::Error, Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum BackendError {
     #[error(transparent)]
     ConversionError(#[from] TryFromIntError),
@@ -101,6 +80,7 @@ where
             request.sequence.operating_points_cnt_minus_1 == 0,
             "Only a single operating point is supported for now"
         );
+
         const OPERATING_POINT: usize = 0;
 
         let seq_profile = request.sequence.seq_profile as u8;
@@ -170,6 +150,7 @@ where
             }
 
             let idx = type_ as u32 - ReferenceFrameType::Last as u32;
+
             if refs[idx as usize].is_none() {
                 return 0;
             }
@@ -199,6 +180,7 @@ where
         }
 
         let mut ref_frame_idx = [0; 7];
+
         for (i, idx) in ref_frame_idx.iter_mut().enumerate() {
             *idx = request.frame.ref_frame_idx[i];
         }
@@ -255,6 +237,7 @@ where
         let interpolation_filter = request.frame.interpolation_filter as u8;
 
         let mut loop_filter_ref_deltas = [0; 8];
+
         for (i, delta) in loop_filter_ref_deltas.iter_mut().enumerate() {
             *delta = request.frame.loop_filter_params.loop_filter_ref_deltas[i];
         }
@@ -285,6 +268,7 @@ where
             request.frame.segmentation_params.segmentation_temporal_update;
 
         const SEGMENT_NUMBER: u8 = 0;
+
         assert!(
             !request.frame.segmentation_params.segmentation_enabled,
             "Unsupported segmentation_enabled=1"
@@ -292,6 +276,7 @@ where
 
         // Segementation feature mask
         let mut feature_mask = [0u8; MAX_SEGMENTS];
+
         for (seg, mask) in feature_mask.iter_mut().enumerate() {
             for lvl in 0..u8::try_from(SEG_LVL_MAX)? {
                 if request.frame.segmentation_params.feature_enabled[seg][lvl as usize] {
@@ -307,15 +292,18 @@ where
                 && request.frame.tile_info.tile_rows_log2 == 0,
             "Single tile is only supported for now"
         );
+
         let tile_cols = u8::try_from(request.frame.tile_info.tile_cols)?;
         let tile_rows = u8::try_from(request.frame.tile_info.tile_rows)?;
 
         let mut width_in_sbs_minus_1 = [0u16; MAX_TILE_COLS - 1];
+
         for (i, width) in width_in_sbs_minus_1.iter_mut().enumerate() {
             *width = u16::try_from(request.frame.tile_info.width_in_sbs_minus_1[i])?;
         }
 
         let mut height_in_sbs_minus_1 = [0u16; MAX_TILE_ROWS - 1];
+
         for (i, height) in height_in_sbs_minus_1.iter_mut().enumerate() {
             *height = u16::try_from(request.frame.tile_info.height_in_sbs_minus_1[i])?;
         }
@@ -326,11 +314,13 @@ where
 
         let cdef_bits = u8::try_from(request.frame.cdef_params.cdef_bits)?;
         let mut cdef_y_strengths = [0u8; CDEF_MAX];
+
         for (i, strength) in cdef_y_strengths.iter_mut().enumerate() {
             *strength = u8::try_from(request.frame.cdef_params.cdef_y_pri_strength[i])?;
         }
 
         let mut cdef_uv_strengths = [0u8; CDEF_MAX];
+
         for (i, strength) in cdef_uv_strengths.iter_mut().enumerate() {
             *strength = u8::try_from(request.frame.cdef_params.cdef_uv_pri_strength[i])?;
         }
@@ -578,48 +568,35 @@ impl<V: VideoFrame>
 
 #[cfg(test)]
 mod tests {
-    use libva::Display;
-    use libva::UsageHint;
-    use libva::VAEntrypoint::VAEntrypointEncSliceLP;
-    use libva::VAProfile::VAProfileAV1Profile0;
-    use libva::VA_RT_FORMAT_YUV420;
-    use libva::VA_RT_FORMAT_YUV420_10;
+    use libva::{
+        Display, UsageHint, VAEntrypoint::VAEntrypointEncSliceLP, VAProfile::VAProfileAV1Profile0,
+        VA_RT_FORMAT_YUV420, VA_RT_FORMAT_YUV420_10,
+    };
 
     use super::*;
-    use crate::backend::vaapi::encoder::tests::upload_test_frame_nv12;
-    use crate::backend::vaapi::encoder::tests::TestFrameGenerator;
-    use crate::backend::vaapi::surface_pool::PooledVaSurface;
-    use crate::backend::vaapi::surface_pool::VaSurfacePool;
-    use crate::bitstream_utils::IvfFileHeader;
-    use crate::bitstream_utils::IvfFrameHeader;
-    use crate::codec::av1::parser::BitDepth;
-    use crate::codec::av1::parser::CdefParams;
-    use crate::codec::av1::parser::ColorConfig;
-    use crate::codec::av1::parser::FrameHeaderObu;
-    use crate::codec::av1::parser::FrameType;
-    use crate::codec::av1::parser::ObuHeader;
-    use crate::codec::av1::parser::ObuType;
-    use crate::codec::av1::parser::OperatingPoint;
-    use crate::codec::av1::parser::QuantizationParams;
-    use crate::codec::av1::parser::SequenceHeaderObu;
-    use crate::codec::av1::parser::TemporalDelimiterObu;
-    use crate::codec::av1::parser::TileInfo;
-    use crate::codec::av1::parser::TxMode;
-    use crate::codec::av1::parser::MAX_NUM_OPERATING_POINTS;
-    use crate::codec::av1::parser::PRIMARY_REF_NONE;
-    use crate::codec::av1::parser::SELECT_INTEGER_MV;
-    use crate::codec::av1::parser::SUPERRES_NUM;
-    use crate::codec::av1::synthesizer::Synthesizer;
-    use crate::decoder::FramePool;
-    use crate::encoder::simple_encode_loop;
-    use crate::encoder::stateless::BackendPromise;
-    use crate::encoder::stateless::StatelessEncoderBackendImport;
-    use crate::encoder::FrameMetadata;
-    use crate::encoder::RateControl;
-    use crate::encoder::Tunings;
-    use crate::FrameLayout;
-    use crate::PlaneLayout;
-    use crate::Resolution;
+    use crate::{
+        backend::vaapi::{
+            encoder::tests::{upload_test_frame_nv12, TestFrameGenerator},
+            surface_pool::{PooledVaSurface, VaSurfacePool},
+        },
+        bitstream_utils::{IvfFileHeader, IvfFrameHeader},
+        codec::av1::{
+            parser::{
+                BitDepth, CdefParams, ColorConfig, FrameHeaderObu, FrameType, ObuHeader, ObuType,
+                OperatingPoint, QuantizationParams, SequenceHeaderObu, TemporalDelimiterObu,
+                TileInfo, TxMode, MAX_NUM_OPERATING_POINTS, PRIMARY_REF_NONE, SELECT_INTEGER_MV,
+                SUPERRES_NUM,
+            },
+            synthesizer::Synthesizer,
+        },
+        decoder::FramePool,
+        encoder::{
+            simple_encode_loop,
+            stateless::{BackendPromise, StatelessEncoderBackendImport},
+            FrameMetadata, RateControl, Tunings,
+        },
+        FrameLayout, PlaneLayout, Resolution,
+    };
 
     #[test]
     // Ignore this test by default as it requires libva-compatible hardware.
@@ -631,6 +608,7 @@ mod tests {
         type Surface = libva::Surface<Descriptor>;
         const WIDTH: u32 = 512;
         const HEIGHT: u32 = 512;
+
         let fourcc = b"NV12".into();
 
         let frame_layout = FrameLayout {
@@ -704,6 +682,7 @@ mod tests {
 
             operating_points: {
                 let mut ops: [OperatingPoint; MAX_NUM_OPERATING_POINTS] = Default::default();
+
                 ops[0].seq_level_idx = 7;
                 ops
             },
@@ -745,11 +724,13 @@ mod tests {
                 tile_rows_log2: 0,
                 width_in_sbs_minus_1: {
                     let mut value = [0u32; MAX_TILE_COLS];
+
                     value[0] = WIDTH / 64 - 1;
                     value
                 },
                 height_in_sbs_minus_1: {
                     let mut value = [0u32; MAX_TILE_ROWS];
+
                     value[0] = HEIGHT / 64 - 1;
                     value
                 },
@@ -910,7 +891,9 @@ mod tests {
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
         if write_to_file {
             use std::io::Write;
+
             let mut out = std::fs::File::create("test_vaapi_encoder.av1.ivf").unwrap();
+
             out.write_all(&bitstream).unwrap();
             out.flush().unwrap();
         }
@@ -1001,7 +984,9 @@ mod tests {
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
         if write_to_file {
             use std::io::Write;
+
             let mut out = std::fs::File::create("test_vaapi_encoder_p010.av1.ivf").unwrap();
+
             out.write_all(&bitstream).unwrap();
             out.flush().unwrap();
         }

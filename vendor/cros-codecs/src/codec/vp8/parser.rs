@@ -2,24 +2,20 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::convert::TryFrom;
-use std::fmt;
+use std::{convert::TryFrom, fmt};
 
 use log::debug;
 
-use crate::bitstream_utils::BitReader;
-use crate::codec::vp8::bool_decoder::BoolDecoder;
-use crate::codec::vp8::bool_decoder::BoolDecoderError;
-use crate::codec::vp8::bool_decoder::BoolDecoderResult;
-use crate::codec::vp8::bool_decoder::BoolDecoderState;
-use crate::codec::vp8::probs::COEFF_DEFAULT_PROBS;
-use crate::codec::vp8::probs::COEFF_UPDATE_PROBS;
-use crate::codec::vp8::probs::KF_UV_MODE_PROBS;
-use crate::codec::vp8::probs::KF_Y_MODE_PROBS;
-use crate::codec::vp8::probs::MV_DEFAULT_PROBS;
-use crate::codec::vp8::probs::MV_UPDATE_PROBS;
-use crate::codec::vp8::probs::NK_UV_MODE_PROBS;
-use crate::codec::vp8::probs::NK_Y_MODE_PROBS;
+use crate::{
+    bitstream_utils::BitReader,
+    codec::vp8::{
+        bool_decoder::{BoolDecoder, BoolDecoderError, BoolDecoderResult, BoolDecoderState},
+        probs::{
+            COEFF_DEFAULT_PROBS, COEFF_UPDATE_PROBS, KF_UV_MODE_PROBS, KF_Y_MODE_PROBS,
+            MV_DEFAULT_PROBS, MV_UPDATE_PROBS, NK_UV_MODE_PROBS, NK_Y_MODE_PROBS,
+        },
+    },
+};
 
 /// Dequantization indices as parsed from the quant_indices() syntax.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -278,12 +274,14 @@ impl Header {
             let size_code = reader
                 .read_le::<u16>(2)
                 .map_err(|err| ParseUncompressedChunkError::IoError(err))?;
+
             header.horiz_scale_code = (size_code >> 14) as u8;
             header.width = size_code & 0x3fff;
 
             let size_code = reader
                 .read_le::<u16>(2)
                 .map_err(|err| ParseUncompressedChunkError::IoError(err))?;
+
             header.vert_scale_code = (size_code >> 14) as u8;
             header.height = size_code & 0x3fff;
         }
@@ -299,6 +297,7 @@ impl Header {
     fn compute_partition_sizes(&mut self, data: &[u8]) -> Result<(), ComputePartitionSizesError> {
         let num_partitions = self.num_dct_partitions();
         let mut part_size_ofs = self.first_part_size as usize;
+
         let mut ofs = part_size_ofs + 3 * (num_partitions - 1);
 
         if ofs > data.len() {
@@ -311,6 +310,7 @@ impl Header {
             let b2 = u32::from(data[part_size_ofs + 2]) << 16;
 
             let part_size = b0 | b1 | b2;
+
             part_size_ofs += 3;
 
             self.partition_size[i] = part_size;
@@ -525,6 +525,7 @@ impl Parser {
         }
 
         let y2_dc_delta_present = bd.read_bool()?;
+
         if y2_dc_delta_present {
             q.y2_dc_delta = bd.read_sint(4)?;
         } else {
@@ -532,6 +533,7 @@ impl Parser {
         }
 
         let y2_ac_delta_present = bd.read_bool()?;
+
         if y2_ac_delta_present {
             q.y2_ac_delta = bd.read_sint(4)?;
         } else {
@@ -539,6 +541,7 @@ impl Parser {
         }
 
         let uv_dc_delta_present = bd.read_bool()?;
+
         if uv_dc_delta_present {
             q.uv_dc_delta = bd.read_sint(4)?;
         } else {
@@ -546,6 +549,7 @@ impl Parser {
         }
 
         let uv_ac_delta_present = bd.read_bool()?;
+
         if uv_ac_delta_present {
             q.uv_ac_delta = bd.read_sint(4)?;
         } else {
@@ -599,6 +603,7 @@ impl Parser {
 
     fn parse_frame_header(&mut self, data: &[u8], frame: &mut Header) -> BoolDecoderResult<()> {
         debug!("Parsing VP8 frame header.");
+
         let mut bd = BoolDecoder::new(data);
 
         if frame.key_frame {
@@ -665,6 +670,7 @@ impl Parser {
             frame.prob_golden = bd.read_uint(8)?;
 
             let intra_16x16_prob_update_flag = bd.read_bool()?;
+
             if intra_16x16_prob_update_flag {
                 for prob in frame.mode_probs.intra_16x16_prob.iter_mut() {
                     *prob = bd.read_uint(8)?;
@@ -672,6 +678,7 @@ impl Parser {
             }
 
             let intra_chroma_prob_update_flag = bd.read_bool()?;
+
             if intra_chroma_prob_update_flag {
                 for prob in frame.mode_probs.intra_chroma_prob.iter_mut() {
                     *prob = bd.read_uint(8)?;
@@ -693,6 +700,7 @@ impl Parser {
         frame.header_size = bd.pos() as u32;
 
         let state: BoolDecoderState = bd.into();
+
         frame.bd_range = state.range;
         frame.bd_value = state.value;
         frame.bd_count = state.count;
@@ -703,6 +711,7 @@ impl Parser {
     /// Parse a single frame from the chunk in `data`.
     pub fn parse_frame<'a>(&mut self, bitstream: &'a [u8]) -> Result<Frame<'a>, ParseFrameError> {
         let mut header = Header::parse_uncompressed_data_chunk(bitstream)?;
+
         if header.key_frame {
             // Reset on every key frame.
             *self = Default::default();
@@ -720,6 +729,7 @@ impl Parser {
         header.compute_partition_sizes(compressed_area)?;
 
         let frame_len = header.frame_len();
+
         if frame_len > bitstream.as_ref().len() {
             return Err(ParseFrameError::BitstreamTooShort(bitstream.as_ref().len(), frame_len));
         }
@@ -755,6 +765,7 @@ mod tests {
     #[test]
     fn gst_intra() {
         let mut parser = Parser::default();
+
         let frame = parser.parse_frame(VP8_TEST_0_INTRA).expect("Parsing a intra frame failed");
 
         assert!(frame.header.key_frame);
@@ -787,6 +798,7 @@ mod tests {
     #[test]
     fn gst_inter() {
         let mut parser = Parser::default();
+
         let frame = parser.parse_frame(VP8_TEST_0_INTER).expect("Parsing a inter frame failed");
 
         assert!(!frame.header.key_frame);

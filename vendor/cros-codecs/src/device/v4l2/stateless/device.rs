@@ -2,32 +2,37 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::os::fd::{AsRawFd, RawFd};
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
-use std::thread::sleep;
-use std::time::Duration;
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    os::fd::{AsRawFd, RawFd},
+    rc::{Rc, Weak},
+    sync::Arc,
+    thread::sleep,
+    time::Duration,
+};
 
-use v4l2r::device::Device as VideoDevice;
-use v4l2r::device::DeviceConfig;
-use v4l2r::ioctl;
-use v4l2r::nix::fcntl::open;
-use v4l2r::nix::fcntl::OFlag;
-use v4l2r::nix::sys::stat::Mode;
+use v4l2r::{
+    device::{Device as VideoDevice, DeviceConfig},
+    ioctl,
+    nix::{
+        fcntl::{open, OFlag},
+        sys::stat::Mode,
+    },
+};
 
-use crate::decoder::stateless::DecodeError;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::device::v4l2::stateless::queue::QueueError;
-use crate::device::v4l2::stateless::queue::V4l2CaptureBuffer;
-use crate::device::v4l2::stateless::queue::V4l2CaptureQueue;
-use crate::device::v4l2::stateless::queue::V4l2OutputQueue;
-use crate::device::v4l2::stateless::request::V4l2Request;
-use crate::device::v4l2::utils::enumerate_devices;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    decoder::stateless::{DecodeError, NewStatelessDecoderError},
+    device::v4l2::{
+        stateless::{
+            queue::{QueueError, V4l2CaptureBuffer, V4l2CaptureQueue, V4l2OutputQueue},
+            request::V4l2Request,
+        },
+        utils::enumerate_devices,
+    },
+    video_frame::VideoFrame,
+    Fourcc, Resolution,
+};
 
 //TODO: handle other memory backends for OUTPUT queue
 //TODO: handle video formats other than h264
@@ -99,6 +104,7 @@ impl<V: VideoFrame> DeviceHandle<V> {
     }
     fn insert_request_into_hash(&mut self, request: Weak<RefCell<V4l2Request<V>>>) {
         let timestamp = request.upgrade().unwrap().as_ref().borrow().timestamp();
+
         self.requests.insert(timestamp, request);
     }
     fn try_dequeue_capture_buffers(&mut self) {
@@ -107,6 +113,7 @@ impl<V: VideoFrame> DeviceHandle<V> {
                 Ok(Some(buffer)) => {
                     let timestamp = buffer.timestamp();
                     let request = self.requests.remove(&timestamp).unwrap();
+
                     match request.upgrade().unwrap().as_ref().try_borrow_mut() {
                         Ok(mut request) => {
                             request.associate_dequeued_buffer(buffer);
@@ -194,6 +201,7 @@ impl<V: VideoFrame> V4l2Device<V> {
             }
             Err(error) => return Err(error),
         };
+
         self.handle.borrow_mut().try_dequeue_capture_buffers();
 
         let request = Rc::new(RefCell::new(V4l2Request::new(
@@ -203,6 +211,7 @@ impl<V: VideoFrame> V4l2Device<V> {
             output_buffer,
             frame,
         )));
+
         self.handle.borrow_mut().insert_request_into_hash(Rc::downgrade(&request.clone()));
         Ok(request)
     }

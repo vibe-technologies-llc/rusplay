@@ -4,21 +4,19 @@
 
 use std::rc::Rc;
 
-use crate::c2_wrapper::c2_encoder::C2EncoderBackend;
-use crate::encoder::av1::EncoderConfig as AV1EncoderConfig;
-use crate::encoder::h264::EncoderConfig as H264EncoderConfig;
-use crate::encoder::stateless::av1;
-use crate::encoder::stateless::h264;
-use crate::encoder::stateless::vp9;
-use crate::encoder::vp9::EncoderConfig as VP9EncoderConfig;
-use crate::encoder::VideoEncoder;
-use crate::utils::align_up;
-use crate::video_frame::VideoFrame;
-use crate::BlockingMode;
-use crate::DecodedFormat;
-use crate::EncodedFormat;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    c2_wrapper::c2_encoder::C2EncoderBackend,
+    encoder::{
+        av1::EncoderConfig as AV1EncoderConfig,
+        h264::EncoderConfig as H264EncoderConfig,
+        stateless::{av1, h264, vp9},
+        vp9::EncoderConfig as VP9EncoderConfig,
+        VideoEncoder,
+    },
+    utils::align_up,
+    video_frame::VideoFrame,
+    BlockingMode, DecodedFormat, EncodedFormat, Fourcc, Resolution,
+};
 
 #[derive(Clone, Debug)]
 pub struct C2VaapiEncoderOptions {

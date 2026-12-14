@@ -1,11 +1,12 @@
-use crate::include::common::intops::apply_sign;
-use crate::include::common::intops::apply_sign64;
-use crate::include::common::intops::iclip;
-use crate::include::common::intops::u64log2;
-use crate::include::common::intops::ulog2;
-use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
-use crate::src::levels::Mv;
 use std::ffi::c_int;
+
+use crate::{
+    include::{
+        common::intops::{apply_sign, apply_sign64, iclip, u64log2, ulog2},
+        dav1d::headers::Rav1dWarpedMotionParams,
+    },
+    src::levels::Mv,
+};
 
 static div_lut: [u16; 257] = [
     16384, 16320, 16257, 16194, 16132, 16070, 16009, 15948, 15888, 15828, 15768, 15709, 15650,
@@ -39,6 +40,7 @@ fn iclip_wmp(v: c_int) -> c_int {
 fn resolve_divisor_32(d: u32) -> (c_int, c_int) {
     let shift = ulog2(d);
     let e = d - (1 << shift);
+
     let f = if shift > 8 {
         e + (1 << shift - 9) >> shift - 8
     } else {
@@ -62,11 +64,13 @@ pub(crate) fn rav1d_get_shear_params(wm: &Rav1dWarpedMotionParams) -> bool {
     let y = apply_sign(y, mat[2]);
     let v1 = mat[4] as i64 * 0x10000 * y as i64;
     let rnd = 1 << shift >> 1;
+
     let gamma = iclip_wmp(apply_sign64((v1.abs() + rnd as i64 >> shift) as c_int, v1)) as i16;
     let v2 = mat[3] as i64 * mat[4] as i64 * y as i64;
     let delta =
         iclip_wmp(mat[5] - apply_sign64((v2.abs() + rnd as i64 >> shift) as c_int, v2) - 0x10000)
             as i16;
+
     wm.abcd.set([alpha, beta, gamma, delta]);
 
     4 * (alpha as i32).abs() + 7 * (beta as i32).abs() >= 0x10000
@@ -76,6 +80,7 @@ pub(crate) fn rav1d_get_shear_params(wm: &Rav1dWarpedMotionParams) -> bool {
 fn resolve_divisor_64(d: u64) -> (c_int, c_int) {
     let shift = u64log2(d);
     let e = d - (1 << shift);
+
     let f = if shift > 8 {
         e + (1 << shift - 9) >> shift - 8
     } else {
@@ -164,11 +169,14 @@ pub(crate) fn rav1d_find_affine_int(
 
     // compute determinant of a
     let det = a[0][0] as i64 * a[1][1] as i64 - a[0][1] as i64 * a[0][1] as i64;
+
     if det == 0 {
         return true;
     }
+
     let (mut shift, idet) = resolve_divisor_64(det.abs() as u64);
     let mut idet = apply_sign64(idet, det);
+
     shift -= 16;
     if shift < 0 {
         idet <<= -shift;

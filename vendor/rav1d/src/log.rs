@@ -1,13 +1,12 @@
+use std::{
+    ffi::{c_char, c_uint, c_void},
+    fmt,
+    fmt::Write as _,
+    io::{stderr, stdout, Write as _},
+    ptr::fn_addr_eq,
+};
+
 use crate::src::send_sync_non_null::SendSyncNonNull;
-use std::ffi::c_char;
-use std::ffi::c_uint;
-use std::ffi::c_void;
-use std::fmt;
-use std::fmt::Write as _;
-use std::io::stderr;
-use std::io::stdout;
-use std::io::Write as _;
-use std::ptr::fn_addr_eq;
 
 pub type Dav1dLoggerCallback = unsafe extern "C" fn(
     // [`Dav1dLogger::cookie`].
@@ -62,6 +61,7 @@ impl fmt::Write for Dav1dLogger {
         // This may be slow, but logging can be disabled if it's slow,
         // or the Rust API can be used instead.
         let fmt = c"%c";
+
         for &byte in s.as_bytes() {
             // SAFETY:
             //

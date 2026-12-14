@@ -1,9 +1,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::src::cpu::CpuFlags;
-use crate::src::wrap_fn_ptr::wrap_fn_ptr;
-use std::ffi::c_int;
-use std::slice;
+use std::{ffi::c_int, slice};
+
+use crate::src::{cpu::CpuFlags, wrap_fn_ptr::wrap_fn_ptr};
 
 wrap_fn_ptr!(pub unsafe extern "C" fn pal_idx_finish(
     dst: *mut u8,
@@ -94,12 +93,14 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
             for y in 0..h {
                 let src = y * bw;
                 let dst = y * dst_bw;
+
                 for x in 0..dst_w {
                     let src = &tmp[src + 2 * x..][..2];
                     tmp[dst + x] = src[0] | (src[1] << 4)
                 }
                 if dst_w < dst_bw {
                     let src = tmp[src + w];
+
                     tmp[dst..][dst_w..dst_bw].fill(0x11 * src);
                 }
             }
@@ -110,6 +111,7 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
             for y in 0..h {
                 let src = &src[y * bw..];
                 let dst = &mut dst[y * dst_bw..];
+
                 for x in 0..dst_w {
                     dst[x] = src[2 * x] | (src[2 * x + 1] << 4)
                 }

@@ -2,10 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use crate::codec::h265::parser::NaluType;
-use crate::codec::h265::parser::Slice;
+use crate::codec::h265::parser::{NaluType, Slice};
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Reference {
     #[default]
     None,
@@ -15,7 +14,7 @@ pub enum Reference {
 
 /// Data associated with an h.265 picture. Most fields are extracted from the
 /// slice header and kept for future processing.
-#[derive(Debug, Default, Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PictureData {
     // Fields extracted from the slice header. These are the CamelCase
     // variables, unless noted otherwise.

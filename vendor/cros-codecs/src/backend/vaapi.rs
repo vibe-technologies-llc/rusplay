@@ -4,18 +4,15 @@
 
 //! VAAPI backend for both stateless decoders and encoders.
 
-use std::collections::HashSet;
-use std::fmt::Debug;
-use std::os::fd::AsRawFd;
+use std::{collections::HashSet, fmt::Debug, os::fd::AsRawFd};
 
 use anyhow::anyhow;
-use libva::Display;
-use libva::VAConfigAttrib;
-use libva::VAConfigAttribType;
+use libva::{Display, VAConfigAttrib, VAConfigAttribType};
 
-use crate::utils::DmabufFrame;
-use crate::utils::UserPtrFrame;
-use crate::DecodedFormat;
+use crate::{
+    utils::{DmabufFrame, UserPtrFrame},
+    DecodedFormat,
+};
 
 pub mod decoder;
 pub mod encoder;
@@ -38,7 +35,7 @@ fn va_rt_format_to_string(va_rt_format: u32) -> String {
 }
 
 #[allow(dead_code)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 struct FormatMap {
     pub rt_format: u32,
     pub va_fourcc: u32,

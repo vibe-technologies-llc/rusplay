@@ -2,22 +2,18 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-use crate::backend::v4l2::decoder::V4l2StreamInfo;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::DecodedHandle;
-use crate::decoder::StreamInfo;
-use crate::device::v4l2::stateless::device::V4l2Device;
-use crate::device::v4l2::stateless::request::V4l2Request;
-use crate::video_frame::VideoFrame;
-use crate::DecodedFormat;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{
+    backend::v4l2::decoder::V4l2StreamInfo,
+    decoder::{
+        stateless::{NewStatelessDecoderError, StatelessBackendResult, StatelessDecoderBackend},
+        DecodedHandle, StreamInfo,
+    },
+    device::v4l2::stateless::{device::V4l2Device, request::V4l2Request},
+    video_frame::VideoFrame,
+    DecodedFormat, Fourcc, Resolution,
+};
 
 pub struct V4l2Picture<V: VideoFrame> {
     request: Rc<RefCell<V4l2Request<V>>>,

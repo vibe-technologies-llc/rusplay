@@ -2,48 +2,41 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use v4l2r::bindings::v4l2_ctrl_h264_pps;
-use v4l2r::bindings::v4l2_ctrl_h264_scaling_matrix;
-use v4l2r::bindings::v4l2_ctrl_h264_sps;
-use v4l2r::controls::codec::H264Pps;
-use v4l2r::controls::codec::H264ScalingMatrix;
-use v4l2r::controls::codec::H264Sps;
-use v4l2r::controls::SafeExtControl;
+use v4l2r::{
+    bindings::{v4l2_ctrl_h264_pps, v4l2_ctrl_h264_scaling_matrix, v4l2_ctrl_h264_sps},
+    controls::{
+        codec::{H264Pps, H264ScalingMatrix, H264Sps},
+        SafeExtControl,
+    },
+};
 
-use crate::backend::v4l2::decoder::stateless::V4l2Picture;
-use crate::backend::v4l2::decoder::stateless::V4l2StatelessDecoderBackend;
-use crate::backend::v4l2::decoder::stateless::V4l2StatelessDecoderHandle;
-use crate::backend::v4l2::decoder::V4l2StreamInfo;
-use crate::backend::v4l2::decoder::ADDITIONAL_REFERENCE_FRAME_BUFFER;
-use crate::codec::h264::dpb::Dpb;
-use crate::codec::h264::dpb::DpbEntry;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::Slice;
-use crate::codec::h264::parser::SliceHeader;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::picture::PictureData;
-use crate::decoder::stateless::h264::StatelessH264DecoderBackend;
-use crate::decoder::stateless::h264::H264;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::device::v4l2::stateless::controls::h264::V4l2CtrlH264DecodeMode;
-use crate::device::v4l2::stateless::controls::h264::V4l2CtrlH264DecodeParams;
-use crate::device::v4l2::stateless::controls::h264::V4l2CtrlH264DpbEntry;
-use crate::device::v4l2::stateless::controls::h264::V4l2CtrlH264StartCode;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::v4l2::decoder::{
+        stateless::{V4l2Picture, V4l2StatelessDecoderBackend, V4l2StatelessDecoderHandle},
+        V4l2StreamInfo, ADDITIONAL_REFERENCE_FRAME_BUFFER,
+    },
+    codec::h264::{
+        dpb::{Dpb, DpbEntry},
+        parser::{Pps, Slice, SliceHeader, Sps},
+        picture::PictureData,
+    },
+    decoder::{
+        stateless::{
+            h264::{StatelessH264DecoderBackend, H264},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendResult,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    device::v4l2::stateless::controls::h264::{
+        V4l2CtrlH264DecodeMode, V4l2CtrlH264DecodeParams, V4l2CtrlH264DpbEntry,
+        V4l2CtrlH264StartCode,
+    },
+    video_frame::VideoFrame,
+    Fourcc, Rect, Resolution,
+};
 
 impl V4l2StreamInfo for &Rc<Sps> {
     fn min_num_frames(&self) -> usize {
@@ -84,6 +77,7 @@ impl<V: VideoFrame> StatelessH264DecoderBackend for V4l2StatelessDecoderBackend<
         };
 
         let picture = Rc::new(RefCell::new(V4l2Picture::new(request_buffer.clone())));
+
         request_buffer
             .as_ref()
             .borrow_mut()
@@ -106,11 +100,13 @@ impl<V: VideoFrame> StatelessH264DecoderBackend for V4l2StatelessDecoderBackend<
     ) -> StatelessBackendResult<()> {
         let mut dpb_entries = Vec::<V4l2CtrlH264DpbEntry>::new();
         let mut ref_pictures = Vec::<Rc<RefCell<V4l2Picture<V>>>>::new();
+
         for entry in dpb.entries() {
             let ref_picture = match &entry.reference {
                 Some(handle) => handle.picture.clone(),
                 None => todo!(),
             };
+
             dpb_entries.push(V4l2CtrlH264DpbEntry {
                 timestamp: ref_picture.borrow().timestamp(),
                 pic: entry.pic.clone(),
@@ -128,10 +124,12 @@ impl<V: VideoFrame> StatelessH264DecoderBackend for V4l2StatelessDecoderBackend<
             .set_picture_data(picture_data)
             .set_dpb_entries(dpb_entries)
             .set_slice_header(slice_header);
+
         let mut picture = picture.borrow_mut();
 
         let request = picture.request();
         let mut request = request.as_ref().borrow_mut();
+
         request
             .ioctl(h264_sps)?
             .ioctl(h264_pps)?
@@ -165,6 +163,7 @@ impl<V: VideoFrame> StatelessH264DecoderBackend for V4l2StatelessDecoderBackend<
     fn submit_picture(&mut self, picture: Self::Picture) -> StatelessBackendResult<Self::Handle> {
         let request = picture.borrow_mut().request();
         let mut request = request.as_ref().borrow_mut();
+
         request.submit()?;
         Ok(V4l2StatelessDecoderHandle {
             picture: picture.clone(),

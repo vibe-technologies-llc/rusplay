@@ -1,66 +1,25 @@
-use crate::include::dav1d::headers::Rav1dFilterMode;
-use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
-use crate::include::dav1d::headers::Rav1dWarpedMotionType;
-use crate::src::align::Align16;
-use crate::src::align::Align4;
-use crate::src::align::Align64;
-use crate::src::align::Align8;
-use crate::src::enum_map::DefaultValue;
-use crate::src::levels::BlockLevel;
-use crate::src::levels::BlockPartition;
-use crate::src::levels::BlockSize;
-use crate::src::levels::Filter2d;
-use crate::src::levels::InterPredMode;
-use crate::src::levels::TxClass;
-use crate::src::levels::TxfmSize;
-use crate::src::levels::TxfmType;
-use crate::src::levels::ADST_ADST;
-use crate::src::levels::ADST_DCT;
-use crate::src::levels::ADST_FLIPADST;
-use crate::src::levels::DCT_ADST;
-use crate::src::levels::DCT_DCT;
-use crate::src::levels::DCT_FLIPADST;
-use crate::src::levels::DC_PRED;
-use crate::src::levels::DIAG_DOWN_LEFT_PRED;
-use crate::src::levels::DIAG_DOWN_RIGHT_PRED;
-use crate::src::levels::FLIPADST_ADST;
-use crate::src::levels::FLIPADST_DCT;
-use crate::src::levels::FLIPADST_FLIPADST;
-use crate::src::levels::GLOBALMV;
-use crate::src::levels::GLOBALMV_GLOBALMV;
-use crate::src::levels::HOR_DOWN_PRED;
-use crate::src::levels::HOR_PRED;
-use crate::src::levels::HOR_UP_PRED;
-use crate::src::levels::H_ADST;
-use crate::src::levels::H_DCT;
-use crate::src::levels::H_FLIPADST;
-use crate::src::levels::IDTX;
-use crate::src::levels::NEARESTMV;
-use crate::src::levels::NEARESTMV_NEARESTMV;
-use crate::src::levels::NEARESTMV_NEWMV;
-use crate::src::levels::NEARMV;
-use crate::src::levels::NEARMV_NEARMV;
-use crate::src::levels::NEARMV_NEWMV;
-use crate::src::levels::NEWMV;
-use crate::src::levels::NEWMV_NEARESTMV;
-use crate::src::levels::NEWMV_NEARMV;
-use crate::src::levels::NEWMV_NEWMV;
-use crate::src::levels::N_COMP_INTER_PRED_MODES;
-use crate::src::levels::N_INTRA_PRED_MODES;
-use crate::src::levels::N_TX_TYPES_PLUS_LL;
-use crate::src::levels::N_UV_INTRA_PRED_MODES;
-use crate::src::levels::PAETH_PRED;
-use crate::src::levels::SMOOTH_H_PRED;
-use crate::src::levels::SMOOTH_PRED;
-use crate::src::levels::SMOOTH_V_PRED;
-use crate::src::levels::VERT_LEFT_PRED;
-use crate::src::levels::VERT_PRED;
-use crate::src::levels::VERT_RIGHT_PRED;
-use crate::src::levels::V_ADST;
-use crate::src::levels::V_DCT;
-use crate::src::levels::V_FLIPADST;
 use std::ffi::c_uint;
+
 use strum::EnumCount;
+
+use crate::{
+    include::dav1d::headers::{Rav1dFilterMode, Rav1dWarpedMotionParams, Rav1dWarpedMotionType},
+    src::{
+        align::{Align16, Align4, Align64, Align8},
+        enum_map::DefaultValue,
+        levels::{
+            BlockLevel, BlockPartition, BlockSize, Filter2d, InterPredMode, TxClass, TxfmSize,
+            TxfmType, ADST_ADST, ADST_DCT, ADST_FLIPADST, DCT_ADST, DCT_DCT, DCT_FLIPADST, DC_PRED,
+            DIAG_DOWN_LEFT_PRED, DIAG_DOWN_RIGHT_PRED, FLIPADST_ADST, FLIPADST_DCT,
+            FLIPADST_FLIPADST, GLOBALMV, GLOBALMV_GLOBALMV, HOR_DOWN_PRED, HOR_PRED, HOR_UP_PRED,
+            H_ADST, H_DCT, H_FLIPADST, IDTX, NEARESTMV, NEARESTMV_NEARESTMV, NEARESTMV_NEWMV,
+            NEARMV, NEARMV_NEARMV, NEARMV_NEWMV, NEWMV, NEWMV_NEARESTMV, NEWMV_NEARMV, NEWMV_NEWMV,
+            N_COMP_INTER_PRED_MODES, N_INTRA_PRED_MODES, N_TX_TYPES_PLUS_LL, N_UV_INTRA_PRED_MODES,
+            PAETH_PRED, SMOOTH_H_PRED, SMOOTH_PRED, SMOOTH_V_PRED, VERT_LEFT_PRED, VERT_PRED,
+            VERT_RIGHT_PRED, V_ADST, V_DCT, V_FLIPADST,
+        },
+    },
+};
 
 #[repr(C)]
 pub struct TxfmInfo {
@@ -419,6 +378,7 @@ pub static dav1d_max_txfm_size_for_bs: [[TxfmSize; 4]; BlockSize::COUNT] = {
 
 pub static dav1d_txtp_from_uvmode: [TxfmType; N_UV_INTRA_PRED_MODES] = {
     let mut tbl = [0; N_UV_INTRA_PRED_MODES];
+
     tbl[DC_PRED as usize] = DCT_DCT;
     tbl[VERT_PRED as usize] = ADST_DCT;
     tbl[HOR_PRED as usize] = DCT_ADST;
@@ -437,6 +397,7 @@ pub static dav1d_txtp_from_uvmode: [TxfmType; N_UV_INTRA_PRED_MODES] = {
 
 pub static dav1d_comp_inter_pred_modes: [[InterPredMode; 2]; N_COMP_INTER_PRED_MODES] = {
     let mut tbl = [[0; 2]; 8];
+
     tbl[NEARESTMV_NEARESTMV as usize] = [NEARESTMV, NEARESTMV];
     tbl[NEARMV_NEARMV as usize] = [NEARMV, NEARMV];
     tbl[NEWMV_NEWMV as usize] = [NEWMV, NEWMV];
@@ -1100,6 +1061,7 @@ const FILTER_INDICES: [usize; 7] = if cfg!(any(target_arch = "x86", target_arch 
 pub fn filter_fn(flt_ptr: &[i8], p: [i32; 7]) -> i32 {
     let flt_ptr = &flt_ptr[..48 + 1];
     let mut sum = 0;
+
     for i in 0..7 {
         sum += flt_ptr[FILTER_INDICES[i]] as i32 * p[i] as i32;
     }
@@ -1108,6 +1070,7 @@ pub fn filter_fn(flt_ptr: &[i8], p: [i32; 7]) -> i32 {
 
 const fn gen_filter(mut a: [i8; 64], idx: usize, f: [i8; 7]) -> [i8; 64] {
     let mut i = 0;
+
     while i < 7 {
         a[FLT_INCR * idx + FILTER_INDICES[i]] = f[i];
         i += 1;
@@ -1119,6 +1082,7 @@ const fn gen_filters(f: [[i8; 7]; 8]) -> Align64<[i8; 64]> {
     let mut a = [0; 64];
 
     let mut i = 0;
+
     while i < 8 {
         a = gen_filter(a, i, f[i]);
         i += 1;

@@ -47,7 +47,7 @@ pub use libva;
 #[cfg(feature = "v4l2")]
 pub use v4l2r;
 
-#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameMemoryType {
     Managed,
     Prime,
@@ -68,14 +68,14 @@ impl FromStr for FrameMemoryType {
 }
 
 /// Rounding modes for `Resolution`
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResolutionRoundMode {
     /// Rounds component-wise to the next even value.
     Even,
 }
 
 /// A frame resolution in pixels.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resolution {
     pub width: u32,
     pub height: u32,
@@ -121,7 +121,7 @@ impl From<Resolution> for (u32, u32) {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
     pub x: u32,
     pub y: u32,
@@ -196,7 +196,7 @@ impl std::fmt::Debug for Fourcc {
 /// Formats that buffers can be mapped into for the CPU to read.
 ///
 /// The conventions here largely follow these of libyuv.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum DecodedFormat {
     /// Y, U and V planes, 4:2:0 sampling, 8 bits per sample.
     I420,
@@ -267,7 +267,7 @@ impl From<DecodedFormat> for Fourcc {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodedFormat {
     H264,
     H265,
@@ -317,7 +317,7 @@ impl From<EncodedFormat> for Fourcc {
 }
 
 /// Describes the layout of a plane within a frame.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlaneLayout {
     /// Index of the memory buffer the plane belongs to.
     pub buffer_index: usize,
@@ -331,7 +331,7 @@ pub struct PlaneLayout {
 ///
 /// A frame can be made of one or several memory buffers, each containing one or several planes.
 /// For a given frame, this structure defines where each plane can be found.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrameLayout {
     /// `(Fourcc, modifier)` tuple describing the arrangement of the planes.
     ///
@@ -418,7 +418,7 @@ pub fn decoded_frame_size(format: DecodedFormat, width: usize, height: usize) ->
 }
 
 /// Instructs on whether it should block on the operation(s).
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BlockingMode {
     Blocking,
     #[default]
@@ -435,6 +435,7 @@ mod tests {
     fn fourcc_u32() {
         let fourcc = Fourcc::from(NV12_FOURCC);
         let value: u32 = fourcc.into();
+
         assert_eq!(value, NV12_FOURCC);
     }
 
@@ -442,18 +443,21 @@ mod tests {
     fn fourcc_u8_4() {
         let fourcc = Fourcc::from(NV12_FOURCC);
         let value: [u8; 4] = fourcc.into();
+
         assert_eq!(value, *b"NV12");
     }
 
     #[test]
     fn fourcc_display() {
         let fourcc = Fourcc::from(NV12_FOURCC);
+
         assert_eq!(fourcc.to_string(), "NV12");
     }
 
     #[test]
     fn fourcc_debug() {
         let fourcc = Fourcc::from(NV12_FOURCC);
+
         assert_eq!(format!("{:?}", fourcc), "0x3231564e (NV12)");
     }
 }

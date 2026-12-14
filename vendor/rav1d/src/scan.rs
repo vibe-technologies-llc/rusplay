@@ -1,7 +1,6 @@
-use crate::src::align::Align32;
-use crate::src::in_range::InRange;
-use crate::src::levels::TxfmSize;
 use strum::EnumCount;
+
+use crate::src::{align::Align32, in_range::InRange, levels::TxfmSize};
 
 type Scan = InRange<u16, 0, { 1024 - 1 }>;
 

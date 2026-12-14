@@ -6,13 +6,12 @@ use std::collections::VecDeque;
 
 use thiserror::Error;
 
-use crate::encoder::CodedBitstreamBuffer;
-use crate::encoder::EncodeError;
-use crate::encoder::EncodeResult;
-use crate::encoder::FrameMetadata;
-use crate::encoder::Tunings;
-use crate::encoder::VideoEncoder;
-use crate::BlockingMode;
+use crate::{
+    encoder::{
+        CodedBitstreamBuffer, EncodeError, EncodeResult, FrameMetadata, Tunings, VideoEncoder,
+    },
+    BlockingMode,
+};
 
 #[cfg(feature = "vaapi")]
 pub mod av1;
@@ -23,7 +22,7 @@ pub(crate) mod predictor;
 #[cfg(feature = "vaapi")]
 pub mod vp9;
 
-#[derive(Error, Debug)]
+#[derive(Debug, Error)]
 pub enum StatelessBackendError {
     #[error("unsupported profile")]
     UnsupportedProfile,
@@ -317,6 +316,7 @@ where
 
         while let Some(recon) = self.recon_queue.poll(mode)? {
             let requests = self.predictor.reconstructed(recon)?;
+
             if requests.is_empty() {
                 // No promise was submitted, therefore break
                 break;
@@ -353,6 +353,7 @@ where
 
         // Ask predictor to decide on the next move and execute it
         let requests = self.predictor.new_frame(backend_pic, metadata)?;
+
         for request in requests {
             self.execute(request)?;
         }
@@ -369,6 +370,7 @@ where
                 // The OutputQueue is empty and predictor holds frames, force it to yield a request
                 // to empty it's internal queue.
                 let requests = self.predictor.drain()?;
+
                 if requests.is_empty() {
                     log::error!("failed to drain predictor, no request was returned");
                     return Err(EncodeError::InvalidInternalState);

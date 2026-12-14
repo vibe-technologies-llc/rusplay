@@ -1,54 +1,50 @@
+use std::{
+    cmp,
+    ffi::{c_int, c_uint},
+    mem,
+    num::NonZeroU32,
+    ops::{Add, AddAssign, Deref},
+    process::abort,
+    sync::{
+        atomic::{AtomicBool, AtomicI32, Ordering},
+        Arc,
+    },
+    thread,
+};
+
+use atomig::{Atom, Atomic};
+use parking_lot::{Mutex, MutexGuard, RwLock, RwLockReadGuard};
+
 #[cfg(feature = "bitdepth_16")]
 use crate::include::common::bitdepth::BitDepth16;
 #[cfg(feature = "bitdepth_8")]
 use crate::include::common::bitdepth::BitDepth8;
-use crate::include::common::intops::iclip;
-use crate::include::dav1d::headers::Rav1dPixelLayout;
-use crate::include::dav1d::picture::Rav1dPicture;
-use crate::src::cdf::rav1d_cdf_thread_update;
-use crate::src::decode::rav1d_decode_frame_exit;
-use crate::src::decode::rav1d_decode_frame_init;
-use crate::src::decode::rav1d_decode_frame_init_cdf;
-use crate::src::decode::rav1d_decode_tile_sbrow;
-use crate::src::error::Rav1dError::EINVAL;
-use crate::src::error::Rav1dError::ENOMEM;
-use crate::src::error::Rav1dResult;
-use crate::src::fg_apply::rav1d_apply_grain_row;
-use crate::src::fg_apply::rav1d_prep_grain;
-use crate::src::filmgrain::FG_BLOCK_SIZE;
-use crate::src::internal::Grain;
-use crate::src::internal::Rav1dBitDepthDSPContext;
-use crate::src::internal::Rav1dContext;
-use crate::src::internal::Rav1dFrameContext;
-use crate::src::internal::Rav1dFrameContextTaskThread;
-use crate::src::internal::Rav1dFrameData;
-use crate::src::internal::Rav1dTask;
-use crate::src::internal::Rav1dTaskContext;
-use crate::src::internal::Rav1dTaskContextTaskThread;
-use crate::src::internal::TaskThreadData;
-use crate::src::internal::TaskType;
-use crate::src::iter::wrapping_iter;
-use crate::src::relaxed_atomic::RelaxedAtomic;
-use atomig::Atom;
-use atomig::Atomic;
-use parking_lot::Mutex;
-use parking_lot::MutexGuard;
-use parking_lot::RwLock;
-use parking_lot::RwLockReadGuard;
-use std::cmp;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::mem;
-use std::num::NonZeroU32;
-use std::ops::Add;
-use std::ops::AddAssign;
-use std::ops::Deref;
-use std::process::abort;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicI32;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use std::thread;
+use crate::{
+    include::{
+        common::intops::iclip,
+        dav1d::{headers::Rav1dPixelLayout, picture::Rav1dPicture},
+    },
+    src::{
+        cdf::rav1d_cdf_thread_update,
+        decode::{
+            rav1d_decode_frame_exit, rav1d_decode_frame_init, rav1d_decode_frame_init_cdf,
+            rav1d_decode_tile_sbrow,
+        },
+        error::{
+            Rav1dError::{EINVAL, ENOMEM},
+            Rav1dResult,
+        },
+        fg_apply::{rav1d_apply_grain_row, rav1d_prep_grain},
+        filmgrain::FG_BLOCK_SIZE,
+        internal::{
+            Grain, Rav1dBitDepthDSPContext, Rav1dContext, Rav1dFrameContext,
+            Rav1dFrameContextTaskThread, Rav1dFrameData, Rav1dTask, Rav1dTaskContext,
+            Rav1dTaskContextTaskThread, TaskThreadData, TaskType,
+        },
+        iter::wrapping_iter,
+        relaxed_atomic::RelaxedAtomic,
+    },
+};
 
 pub const FRAME_ERROR: u32 = u32::MAX - 1;
 pub const TILE_ERROR: i32 = i32::MAX - 1;
@@ -73,10 +69,12 @@ fn reset_task_cur(c: &Rav1dContext, ttd: &TaskThreadData, mut frame_idx: c_uint)
         }
         return 1;
     }
+
     let min_frame_idx: c_uint;
     let cur_frame_idx: c_uint;
     let first = ttd.first.load(Ordering::SeqCst);
     let mut reset_frame_idx: c_uint = ttd.reset_task_cur.swap(u32::MAX, Ordering::SeqCst);
+
     if reset_frame_idx < first {
         if frame_idx == u32::MAX {
             return 0 as c_int;
@@ -133,10 +131,13 @@ fn reset_task_cur(c: &Rav1dContext, ttd: &TaskThreadData, mut frame_idx: c_uint)
 #[inline]
 fn reset_task_cur_async(ttd: &TaskThreadData, mut frame_idx: c_uint, n_frames: c_uint) {
     let first = ttd.first.load(Ordering::SeqCst);
+
     if frame_idx < first {
         frame_idx += n_frames;
     }
+
     let mut last_idx = frame_idx;
+
     loop {
         frame_idx = last_idx;
         last_idx = ttd.reset_task_cur.swap(frame_idx, Ordering::SeqCst);
@@ -180,11 +181,13 @@ impl Rav1dTasks {
         cond_signal: c_int,
     ) {
         let ttd = &*c.task_thread;
+
         if c.flush.load(Ordering::SeqCst) {
             return;
         }
         if a.is_some() {
             assert_eq!(self.index(a).next(), b);
+
             self.index(a).set_next(first);
         } else {
             self.head.store(first, Ordering::SeqCst);
@@ -206,6 +209,7 @@ impl Rav1dTasks {
         // insert task back into task queue
         let mut prev_t = Rav1dTaskIndex::None;
         let mut t = self.head.load(Ordering::SeqCst);
+
         while t.is_some() {
             'next: {
                 // entropy coding precedes other steps
@@ -252,8 +256,10 @@ impl Rav1dTasks {
                 );
                 assert!(self.index(first).type_0 == self.index(t).type_0);
                 assert!(self.index(t).sby == self.index(first).sby);
+
                 let t_tile_idx = self.index(first).tile_idx;
                 let p_tile_idx = self.index(t).tile_idx;
+
                 assert!(t_tile_idx != p_tile_idx);
                 if !(t_tile_idx > p_tile_idx) {
                     self.insert_tasks_between(c, first, last, prev_t, t, cond_signal);
@@ -269,6 +275,7 @@ impl Rav1dTasks {
 
     fn push(&self, task: Rav1dTask) -> Rav1dTaskIndex {
         let mut tasks = self.tasks.try_write().unwrap();
+
         tasks.push(task);
         // 1-based index into tasks, so we use length after pushing
         Rav1dTaskIndex(NonZeroU32::new(tasks.len() as u32))
@@ -284,6 +291,7 @@ impl Rav1dTasks {
 
     pub fn remove(&self, t: Rav1dTaskIndex, prev_t: Rav1dTaskIndex) -> Option<Rav1dTask> {
         let next_t = self.index(t).next();
+
         if prev_t.is_some() {
             self.index(prev_t)
                 .next
@@ -318,14 +326,19 @@ impl Rav1dTasks {
     #[inline]
     fn merge_pending_frame(&self, c: &Rav1dContext) -> bool {
         let merge = self.pending_tasks_merge.swap(false, Ordering::SeqCst);
+
         if merge {
             let mut pending_tasks = self.pending_tasks.lock();
+
             let range = {
                 let mut tasks = self.tasks.try_write().unwrap();
+
                 if self.head.load(Ordering::Relaxed).is_none() {
                     tasks.clear();
                 }
+
                 let start = tasks.len() as u32;
+
                 tasks.extend(pending_tasks.drain(..));
                 start..tasks.len() as u32
             };
@@ -333,6 +346,7 @@ impl Rav1dTasks {
             for i in range {
                 // 1-based index, so we have to add 1
                 let task_idx = Rav1dTaskIndex(NonZeroU32::new(i + 1));
+
                 self.insert_tasks(c, task_idx, task_idx, 0);
             }
         }
@@ -343,13 +357,14 @@ impl Rav1dTasks {
 impl Rav1dFrameContextTaskThread {
     fn insert_task(&self, c: &Rav1dContext, task: Rav1dTask, cond_signal: c_int) -> Rav1dTaskIndex {
         let idx = self.tasks.push(task);
+
         self.tasks.insert_tasks(c, idx, idx, cond_signal);
         idx
     }
 }
 
 /// 1-based index into the task queue vector. 0 is reserved for None.
-#[derive(Copy, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Debug, Atom)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Atom)]
 #[repr(transparent)]
 pub struct Rav1dTaskIndex(Option<NonZeroU32>);
 
@@ -387,6 +402,7 @@ impl AddAssign<u32> for Rav1dTaskIndex {
 #[inline]
 fn merge_pending(c: &Rav1dContext) -> c_int {
     let mut res = 0;
+
     for fc in c.fc.iter() {
         res |= fc.task_thread.tasks.merge_pending_frame(c) as c_int;
     }
@@ -400,21 +416,25 @@ fn create_filter_sbrow(fc: &Rav1dFrameContext, f: &Rav1dFrameData, pass: c_int) 
     let has_cdef = seq_hdr.cdef;
     let has_resize = (frame_hdr.size.width[0] != frame_hdr.size.width[1]) as c_int;
     let has_lr = !f.lf.restore_planes.is_empty();
+
     if pass & 1 != 0 {
         fc.frame_thread_progress.entropy.store(0, Ordering::Relaxed);
     } else {
         let prog_sz = ((f.sbh + 31 & !(31 as c_int)) >> 5) as usize;
         let mut frame = fc.frame_thread_progress.frame.try_write().unwrap();
+
         frame.clear();
         frame.resize_with(prog_sz, Default::default);
         // copy_lpf is read during task selection, so we are seeing contention
         // here. This seems rare enough that it is not worth optimizing.
         let mut copy_lpf = fc.frame_thread_progress.copy_lpf.write();
+
         copy_lpf.clear();
         copy_lpf.resize_with(prog_sz, Default::default);
         fc.frame_thread_progress.deblock.store(0, Ordering::SeqCst);
     }
     f.frame_thread.next_tile_row[(pass & 1) as usize].set(0);
+
     let type_0 = if pass == 1 {
         TaskType::EntropyProgress
     } else if has_deblock != 0 {
@@ -435,6 +455,7 @@ fn create_filter_sbrow(fc: &Rav1dFrameContext, f: &Rav1dFrameData, pass: c_int) 
         deblock_progress: 0,
         ..Default::default()
     };
+
     fc.task_thread.tasks.add_pending(t);
     Ok(())
 }
@@ -448,6 +469,7 @@ pub(crate) fn rav1d_task_create_tile_sbrow(
     let tasks = &fc.task_thread.tasks;
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
     let num_tasks = frame_hdr.tiling.cols as usize * frame_hdr.tiling.rows as usize;
+
     fc.task_thread.done[(pass & 1) as usize].store(0, Ordering::SeqCst);
     create_filter_sbrow(fc, f, pass)?;
     {
@@ -468,6 +490,7 @@ pub(crate) fn rav1d_task_create_tile_sbrow(
                 tile_idx: tile_idx as c_uint,
                 next: Default::default(),
             };
+
             pending_tasks.push(t);
         }
     }
@@ -478,14 +501,18 @@ pub(crate) fn rav1d_task_create_tile_sbrow(
 
 pub(crate) fn rav1d_task_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) {
     fc.task_thread.init_done.store(0, Ordering::SeqCst);
+
     let init_task = Rav1dTask::init(fc.index as c_uint);
+
     fc.task_thread.insert_task(c, init_task, 1);
 }
 
 pub(crate) fn rav1d_task_delayed_fg(c: &Rav1dContext, out: &mut Rav1dPicture, in_0: &Rav1dPicture) {
     let ttd = &*c.task_thread;
+
     {
         let mut delayed_fg = ttd.delayed_fg.try_write().unwrap();
+
         delayed_fg.in_0 = in_0.clone();
         delayed_fg.out = out.clone();
         delayed_fg.type_0 = TaskType::FgPrep;
@@ -504,7 +531,9 @@ pub(crate) fn rav1d_task_delayed_fg(c: &Rav1dContext, out: &mut Rav1dPicture, in
             _ => unreachable!(),
         }
     }
+
     let mut task_thread_lock = ttd.lock.lock();
+
     ttd.delayed_fg_exec.set(1);
     ttd.cond.notify_one();
     ttd.delayed_fg_cond.wait(&mut task_thread_lock);
@@ -525,6 +554,7 @@ fn ensure_progress<'l, 'ttd: 'l>(
     task_thread_lock: &'l mut Option<MutexGuard<'ttd, ()>>,
 ) -> c_int {
     let p1 = state.load(Ordering::SeqCst);
+
     if p1 < t.sby {
         let t = Rav1dTask {
             type_0,
@@ -532,6 +562,7 @@ fn ensure_progress<'l, 'ttd: 'l>(
             deblock_progress: t.sby,
             ..t.without_next()
         };
+
         f.task_thread.tasks.add_pending(t);
         *task_thread_lock = Some(ttd.lock.lock());
         return 1 as c_int;
@@ -549,21 +580,28 @@ fn check_tile(
     let tp = t.type_0 == TaskType::TileEntropy;
     let tile_idx = t.tile_idx as usize;
     let ts = &f.ts[tile_idx];
+
     let p1 = ts.progress[tp as usize].load(Ordering::SeqCst);
+
     if p1 < t.sby {
         return 1;
     }
+
     let mut error = (p1 == TILE_ERROR) as c_int;
+
     error |= task_thread.error.fetch_or(error, Ordering::SeqCst);
     if error == 0 && frame_mt != 0 && !tp {
         let p2 = ts.progress[1].load(Ordering::SeqCst);
+
         if p2 <= t.sby {
             return 1;
         }
         error = (p2 == TILE_ERROR) as c_int;
         error |= task_thread.error.fetch_or(error, Ordering::SeqCst);
     }
+
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
     if error == 0 && frame_mt != 0 && !frame_hdr.frame_type.is_key_or_intra() {
         // check reference state
         let p = &f.sr_cur;
@@ -592,7 +630,9 @@ fn check_tile(
                     } else {
                         lowest_px[n as usize][1] * ((1 as c_int) << ss_ver) + 8
                     };
+
                     let max = cmp::max(y, uv);
+
                     if max == i32::MIN {
                         break 'next;
                     }
@@ -600,6 +640,7 @@ fn check_tile(
                 };
                 let p3 = f.refp[n as usize].progress.as_ref().unwrap()[!tp as usize]
                     .load(Ordering::SeqCst);
+
                 if p3 < lowest {
                     return 1;
                 }
@@ -623,9 +664,11 @@ fn get_frame_progress(fc: &Rav1dFrameContext, f: &Rav1dFrameData) -> c_int {
         .as_ref()
         .map(|progress| progress[1].load(Ordering::SeqCst))
         .unwrap_or(0);
+
     if frame_prog >= FRAME_ERROR {
         return f.sbh - 1;
     }
+
     let frame = fc.frame_thread_progress.frame.try_read().unwrap();
     let (idx, prog) = frame
         .iter()
@@ -653,10 +696,13 @@ fn abort_frame(c: &Rav1dContext, fc: &Rav1dFrameContext, error: Rav1dResult) {
     {
         let f = fc.data.try_read().unwrap();
         let progress = &**f.sr_cur.progress.as_ref().unwrap();
+
         progress[0].store(FRAME_ERROR, Ordering::SeqCst);
         progress[1].store(FRAME_ERROR, Ordering::SeqCst);
     }
+
     let _ = rav1d_decode_frame_exit(c, fc, error);
+
     fc.task_thread.cond.notify_one();
 }
 
@@ -669,6 +715,7 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
     let mut row;
     let mut progmax;
     let mut done;
+
     match delayed_fg_type {
         TaskType::FgPrep => {
             ttd.delayed_fg_exec.set(0);
@@ -681,6 +728,7 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
                 .as_ref()
                 .unwrap()
                 .fg;
+
             match &mut delayed_fg.grain {
                 #[cfg(feature = "bitdepth_8")]
                 Grain::Bpc8(grain) => {
@@ -710,8 +758,10 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
         }
     }
     row = ttd.delayed_fg_progress[0].fetch_add(1, Ordering::SeqCst);
+
     let _ = task_thread_lock.take();
     let delayed_fg = ttd.delayed_fg.try_read().unwrap();
+
     progmax = (delayed_fg.out.p.h + FG_BLOCK_SIZE as i32 - 1) / FG_BLOCK_SIZE as i32;
     loop {
         if (row + 1) < progmax {
@@ -722,6 +772,7 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
             if row >= progmax {
                 break;
             }
+
             let _ = task_thread_lock.take();
         }
         {
@@ -775,6 +826,7 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
 pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
     // The main thread will unpark us once `task_thread.c` is set.
     thread::park();
+
     let c = &*task_thread.c.lock().take().unwrap();
     let mut tc = Rav1dTaskContext::new(task_thread);
 
@@ -799,6 +851,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
     }
 
     let mut task_thread_lock = Some(ttd.lock.lock());
+
     'outer: while !tc.task_thread.die.get() {
         if c.flush.load(Ordering::SeqCst) {
             park(c, &mut tc, ttd, task_thread_lock.as_mut().unwrap());
@@ -819,14 +872,19 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     wrapping_iter(c.fc.iter(), ttd.first.load(Ordering::SeqCst) as usize)
                 {
                     let tasks = &fc.task_thread.tasks;
+
                     if fc.task_thread.init_done.load(Ordering::SeqCst) != 0 {
                         continue 'init_tasks;
                     }
+
                     let t_idx = tasks.head.load(Ordering::SeqCst);
+
                     if t_idx.is_none() {
                         continue 'init_tasks;
                     }
+
                     let t = tasks.index(t_idx);
+
                     if t.type_0 == TaskType::Init {
                         break 'found (fc, t_idx, Rav1dTaskIndex::None);
                     }
@@ -858,15 +916,20 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 let first = ttd.first.load(Ordering::SeqCst);
                 let fc = &c.fc[(first + ttd.cur.get()) as usize % c.fc.len()];
                 let tasks = &fc.task_thread.tasks;
+
                 tasks.merge_pending_frame(c);
+
                 let mut prev_t = tasks.cur_prev.get();
+
                 let mut t_idx = if prev_t.is_some() {
                     tasks.index(prev_t).next()
                 } else {
                     tasks.head.load(Ordering::SeqCst)
                 };
+
                 while t_idx.is_some() {
                     let t = tasks.index(t_idx);
+
                     'next: {
                         if t.type_0 == TaskType::InitCdf {
                             break 'next;
@@ -894,12 +957,16 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             let p = t.type_0 == TaskType::EntropyProgress;
                             let error = fc.task_thread.error.load(Ordering::SeqCst);
                             let done = fc.task_thread.done[p as usize].load(Ordering::SeqCst);
+
                             assert!(done == 0 || error != 0, "done: {done}, error: {error}");
+
                             let frame_hdr = fc.frame_hdr();
                             let tile_row_base = frame_hdr.tiling.cols as c_int
                                 * f.frame_thread.next_tile_row[p as usize].get();
+
                             if p {
                                 let p1_0 = fc.frame_thread_progress.entropy.load(Ordering::SeqCst);
+
                                 if p1_0 < t.sby {
                                     break 'next;
                                 }
@@ -910,6 +977,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             for tc_0 in 0..frame_hdr.tiling.cols {
                                 let ts = &f.ts[(tile_row_base + tc_0 as c_int) as usize];
                                 let p2 = ts.progress[p as usize].load(Ordering::SeqCst);
+
                                 if p2 < t.recon_progress {
                                     break 'next;
                                 }
@@ -926,6 +994,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                 };
                                 let ntr = f.frame_thread.next_tile_row[p as usize].get() + 1;
                                 let start = frame_hdr.tiling.row_start_sb[ntr as usize] as c_int;
+
                                 if next_t.sby == start {
                                     f.frame_thread.next_tile_row[p as usize].set(ntr);
                                 }
@@ -944,6 +1013,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             if t.deblock_progress == 0 {
                                 unreachable!();
                             }
+
                             let p1_2 = fc.frame_thread_progress.deblock.load(Ordering::SeqCst);
                             if p1_2 >= t.deblock_progress {
                                 fc.task_thread
@@ -976,6 +1046,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             eprintln!("Task {t_idx:?} already consumed");
             continue 'outer;
         };
+
         if t.type_0 > TaskType::InitCdf
             && fc.task_thread.tasks.head.load(Ordering::SeqCst).is_none()
         {
@@ -995,20 +1066,24 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             // run it
             let mut sby = t.sby;
             let mut task_type = t.type_0;
+
             'fallthrough: loop {
                 match task_type {
                     TaskType::Init => {
                         if !(c.fc.len() > 1) {
                             unreachable!();
                         }
+
                         let res = rav1d_decode_frame_init(c, fc);
                         let p1_3 = (if let Some(progress) = fc.in_cdf().progress() {
                             progress.load(Ordering::SeqCst)
                         } else {
                             1 as c_int as c_uint
                         }) as c_int;
+
                         if res.is_err() || p1_3 == TILE_ERROR {
                             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                             task_thread_lock = Some(ttd.lock.lock());
                             abort_frame(c, fc, if res.is_err() { res } else { Err(EINVAL) });
                             reset_task_cur(c, ttd, t.frame_idx);
@@ -1018,7 +1093,9 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                 continue 'found_unlocked;
                             }
                             fc.task_thread.tasks.add_pending(t);
+
                             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                             task_thread_lock = Some(ttd.lock.lock());
                         }
                         continue 'outer;
@@ -1027,12 +1104,16 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                         if !(c.fc.len() > 1) {
                             unreachable!();
                         }
+
                         let mut res_0 = Err(EINVAL);
                         let mut f = fc.data.try_write().unwrap();
+
                         if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
                             res_0 = rav1d_decode_frame_init_cdf(c, fc, &mut f, &fc.in_cdf());
                         }
+
                         let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
                         if frame_hdr.refresh_context != 0 && !fc.task_thread.update_set.get() {
                             f.out_cdf.progress().unwrap().store(
                                 (if res_0.is_err() {
@@ -1048,21 +1129,27 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             if !(c.fc.len() > 1) {
                                 unreachable!();
                             }
+
                             let mut p_0 = 1;
+
                             while p_0 <= 2 {
                                 let f = fc.data.try_read().unwrap();
                                 let res_1 = rav1d_task_create_tile_sbrow(fc, &f, p_0, 0);
+
                                 if res_1.is_err() {
                                     assert!(
                                         task_thread_lock.is_none(),
                                         "thread lock should not be held"
                                     );
+
                                     task_thread_lock = Some(ttd.lock.lock());
                                     // memory allocation failed
                                     fc.task_thread.done[(2 - p_0) as usize]
                                         .store(1 as c_int, Ordering::SeqCst);
                                     fc.task_thread.error.store(-(1 as c_int), Ordering::SeqCst);
+
                                     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
                                     fc.task_thread.task_counter.fetch_sub(
                                         frame_hdr.tiling.cols as c_int
                                             * frame_hdr.tiling.rows as c_int
@@ -1072,6 +1159,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
 
                                     // Note that `progress.is_some() == c.fc.len() > 1`.
                                     let progress = &**f.sr_cur.progress.as_ref().unwrap();
+
                                     progress[(p_0 - 1) as usize]
                                         .store(FRAME_ERROR, Ordering::SeqCst);
                                     if p_0 == 2
@@ -1081,7 +1169,9 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                             unreachable!();
                                         }
                                         drop(f);
+
                                         let _ = rav1d_decode_frame_exit(c, fc, Err(ENOMEM));
+
                                         fc.task_thread.cond.notify_one();
                                     } else {
                                         drop(
@@ -1093,10 +1183,13 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                 }
                                 p_0 += 1;
                             }
+
                             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                             task_thread_lock = Some(ttd.lock.lock());
                         } else {
                             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                             task_thread_lock = Some(ttd.lock.lock());
                             abort_frame(c, fc, res_0);
                             reset_task_cur(c, ttd, t.frame_idx);
@@ -1108,10 +1201,14 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                         let f = fc.data.try_read().unwrap();
                         let p_1 = t.type_0 == TaskType::TileEntropy;
                         let tile_idx = t.tile_idx as usize;
+
                         let ts = &f.ts[tile_idx];
+
                         tc.ts = tile_idx;
                         tc.b.y = sby << f.sb_shift;
+
                         let uses_2pass = (c.fc.len() > 1) as c_int;
+
                         tc.frame_thread.pass = if uses_2pass == 0 {
                             0 as c_int
                         } else {
@@ -1123,6 +1220,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                 Err(()) => 1,
                             };
                         }
+
                         let progress = if error_0 != 0 { TILE_ERROR } else { 1 + sby };
 
                         // signal progress
@@ -1140,16 +1238,21 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             }
                             ts.progress[p_1 as usize].store(progress, Ordering::SeqCst);
                             fc.task_thread.tasks.add_pending(t);
+
                             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                             drop(f);
                             task_thread_lock = Some(ttd.lock.lock());
                         } else {
                             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                             task_thread_lock = Some(ttd.lock.lock());
                             ts.progress[p_1 as usize].store(progress, Ordering::SeqCst);
                             reset_task_cur(c, ttd, t.frame_idx);
                             error_0 = fc.task_thread.error.load(Ordering::SeqCst);
+
                             let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
                             if frame_hdr.refresh_context != 0
                                 && tc.frame_thread.pass <= 1
                                 && fc.task_thread.update_set.get()
@@ -1181,6 +1284,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             {
                                 error_0 = fc.task_thread.error.load(Ordering::SeqCst);
                                 drop(f);
+
                                 let _ = rav1d_decode_frame_exit(
                                     c,
                                     fc,
@@ -1192,6 +1296,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                         Ok(())
                                     },
                                 );
+
                                 fc.task_thread.cond.notify_one();
                             }
                             if !(fc.task_thread.task_counter.load(Ordering::SeqCst) >= 0) {
@@ -1226,12 +1331,14 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     }
                     TaskType::DeblockRows => {
                         let f = fc.data.try_read().unwrap();
+
                         if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
                             (f.bd_fn().filter_sbrow_deblock_rows)(c, &f, &mut tc, sby);
                         }
                         // signal deblock progress
                         let seq_hdr = &***f.seq_hdr.as_ref().unwrap();
                         let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
                         if frame_hdr.loopfilter.level_y != [0; 2] {
                             drop(f);
                             error_0 = fc.task_thread.error.load(Ordering::SeqCst);
@@ -1245,7 +1352,9 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             }
                         } else if seq_hdr.cdef != 0 || !f.lf.restore_planes.is_empty() {
                             drop(f);
+
                             let copy_lpf = fc.frame_thread_progress.copy_lpf.try_read().unwrap();
+
                             copy_lpf[(sby >> 5) as usize]
                                 .fetch_or((1 as c_uint) << (sby & 31), Ordering::SeqCst);
                             // CDEF needs the top buffer to be saved by lr_copy_lpf of the
@@ -1258,10 +1367,12 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                                     t.deblock_progress = 0 as c_int;
                                     t.recon_progress = t.deblock_progress;
                                     fc.task_thread.tasks.add_pending(t);
+
                                     assert!(
                                         task_thread_lock.is_none(),
                                         "thread lock should not be held"
                                     );
+
                                     task_thread_lock = Some(ttd.lock.lock());
                                     continue 'outer;
                                 }
@@ -1273,6 +1384,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     TaskType::Cdef => {
                         let f = fc.data.try_read().unwrap();
                         let seq_hdr = &***f.seq_hdr.as_ref().unwrap();
+
                         if seq_hdr.cdef != 0 {
                             if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
                                 (f.bd_fn().filter_sbrow_cdef)(c, &f, &mut tc, sby);
@@ -1289,6 +1401,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     TaskType::SuperResolution => {
                         let f = fc.data.try_read().unwrap();
                         let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
+
                         if frame_hdr.size.width[0] != frame_hdr.size.width[1] {
                             if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
                                 (f.bd_fn().filter_sbrow_resize)(c, &f, &mut tc, sby);
@@ -1299,6 +1412,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     }
                     TaskType::LoopRestoration => {
                         let f = fc.data.try_read().unwrap();
+
                         if fc.task_thread.error.load(Ordering::SeqCst) == 0
                             && !f.lf.restore_planes.is_empty()
                         {
@@ -1324,8 +1438,10 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             let uses_2pass_0 = (c.fc.len() > 1) as c_int;
             let sbh = f.sbh;
             let sbsz = f.sb_step * 4;
+
             if t.type_0 == TaskType::EntropyProgress {
                 error_0 = fc.task_thread.error.load(Ordering::SeqCst);
+
                 let y: c_uint = if sby + 1 == sbh {
                     u32::MAX
                 } else {
@@ -1333,6 +1449,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 };
                 // Note that `progress.is_some() == c.fc.len() > 1`.
                 let progress = &**f.sr_cur.progress.as_ref().unwrap();
+
                 if f.sr_cur.p.data.is_some() {
                     progress[0].store(if error_0 != 0 { FRAME_ERROR } else { y }, Ordering::SeqCst);
                 }
@@ -1344,9 +1461,13 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 if sby + 1 == sbh {
                     fc.task_thread.done[1].store(1, Ordering::SeqCst);
                 }
+
                 assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
                 task_thread_lock = Some(ttd.lock.lock());
+
                 let num_tasks = fc.task_thread.task_counter.fetch_sub(1, Ordering::SeqCst) - 1;
+
                 if (sby + 1) < sbh && num_tasks != 0 {
                     reset_task_cur(c, ttd, t.frame_idx);
                     continue 'outer;
@@ -1356,6 +1477,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     && fc.task_thread.done[1].load(Ordering::SeqCst) != 0
                 {
                     error_0 = fc.task_thread.error.load(Ordering::SeqCst);
+
                     let _ = rav1d_decode_frame_exit(
                         c,
                         fc,
@@ -1367,6 +1489,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             Ok(())
                         },
                     );
+
                     fc.task_thread.cond.notify_one();
                 }
                 reset_task_cur(c, ttd, t.frame_idx);
@@ -1377,8 +1500,10 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 .fetch_or((1 as c_uint) << (sby & 31), Ordering::SeqCst);
             {
                 let _task_thread_lock = fc.task_thread.lock.lock();
+
                 sby = get_frame_progress(fc, &f);
                 error_0 = fc.task_thread.error.load(Ordering::SeqCst);
+
                 let y_0: c_uint = if sby + 1 == sbh {
                     u32::MAX
                 } else {
@@ -1399,9 +1524,13 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             if sby + 1 == sbh {
                 fc.task_thread.done[0].store(1, Ordering::SeqCst);
             }
+
             assert!(task_thread_lock.is_none(), "thread lock should not be held");
+
             task_thread_lock = Some(ttd.lock.lock());
+
             let num_tasks_0 = fc.task_thread.task_counter.fetch_sub(1, Ordering::SeqCst) - 1;
+
             if (sby + 1) < sbh && num_tasks_0 != 0 {
                 reset_task_cur(c, ttd, t.frame_idx);
                 continue 'outer;
@@ -1411,6 +1540,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 && (uses_2pass_0 == 0 || fc.task_thread.done[1].load(Ordering::SeqCst) != 0)
             {
                 error_0 = fc.task_thread.error.load(Ordering::SeqCst);
+
                 let _ = rav1d_decode_frame_exit(
                     c,
                     fc,
@@ -1422,6 +1552,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                         Ok(())
                     },
                 );
+
                 fc.task_thread.cond.notify_one();
             }
             reset_task_cur(c, ttd, t.frame_idx);

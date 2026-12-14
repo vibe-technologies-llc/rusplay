@@ -1,9 +1,12 @@
-use crate::include::common::bitdepth::BitDepth;
-use crate::src::disjoint_mut::AsMutPtr;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::strided::WithStride;
-use std::mem;
-use std::ops::Deref;
+use std::{mem, ops::Deref};
+
+use crate::{
+    include::common::bitdepth::BitDepth,
+    src::{
+        disjoint_mut::{AsMutPtr, DisjointMut},
+        strided::WithStride,
+    },
+};
 
 pub trait Pixels {
     /// Length in number of [`u8`] bytes.
@@ -42,6 +45,7 @@ pub trait Pixels {
         }
 
         let pixel_len = self.pixel_len::<BD>();
+
         if pixel_offset > pixel_len {
             out_of_bounds(pixel_offset, pixel_len);
         }

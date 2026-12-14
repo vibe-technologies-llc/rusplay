@@ -2,18 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::fmt::Debug;
 #[cfg(feature = "vaapi")]
 use std::rc::Rc;
 #[cfg(feature = "v4l2")]
 use std::sync::Arc;
+use std::{cell::RefCell, fmt::Debug};
 
-use crate::utils::align_up;
-use crate::DecodedFormat;
-use crate::EncodedFormat;
-use crate::Fourcc;
-use crate::Resolution;
+use crate::{utils::align_up, DecodedFormat, EncodedFormat, Fourcc, Resolution};
 
 pub mod frame_pool;
 #[cfg(feature = "backend")]
@@ -140,6 +135,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
 
     fn get_horizontal_subsampling(&self) -> Vec<usize> {
         let mut ret: Vec<usize> = vec![];
+
         for plane_idx in 0..self.num_planes() {
             if self.is_compressed() {
                 ret.push(1);
@@ -168,6 +164,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
 
     fn get_vertical_subsampling(&self) -> Vec<usize> {
         let mut ret: Vec<usize> = vec![];
+
         for plane_idx in 0..self.num_planes() {
             if self.is_compressed() {
                 ret.push(1);
@@ -198,6 +195,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
 
     fn get_bytes_per_element(&self) -> Vec<usize> {
         let mut ret: Vec<usize> = vec![];
+
         for plane_idx in 0..self.num_planes() {
             if self.is_compressed() {
                 ret.push(1);
@@ -244,11 +242,13 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
                 align_up(self.resolution().width as usize, horizontal_subsampling[plane])
                     * bytes_per_element[plane]
                     / horizontal_subsampling[plane];
+
             if plane_pitch[plane] < minimum_pitch {
                 return Err(
                     "Pitch of plane {plane} is insufficient to accomodate format!".to_string()
                 );
             }
+
             let minimum_size =
                 align_up(self.resolution().height as usize, vertical_subsampling[plane])
                     / vertical_subsampling[plane]

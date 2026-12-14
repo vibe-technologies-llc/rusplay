@@ -11,19 +11,16 @@
 
 pub mod stateless;
 
-use std::collections::VecDeque;
-use std::os::fd::AsFd;
-use std::os::fd::BorrowedFd;
-use std::sync::Arc;
+use std::{
+    collections::VecDeque,
+    os::fd::{AsFd, BorrowedFd},
+    sync::Arc,
+};
 
-use nix::errno::Errno;
-use nix::sys::eventfd::EventFd;
+use nix::{errno::Errno, sys::eventfd::EventFd};
 
 pub use crate::BlockingMode;
-
-use crate::video_frame::VideoFrame;
-use crate::DecodedFormat;
-use crate::Resolution;
+use crate::{video_frame::VideoFrame, DecodedFormat, Resolution};
 
 /// Trait for a pool of frames in a particular format.
 ///
@@ -177,6 +174,7 @@ impl<T> ReadyFramesQueue<T> {
 impl<T> Extend<T> for ReadyFramesQueue<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let len_before = self.queue.len();
+
         self.queue.extend(iter);
         if let Err(e) = self.poll_fd.write((self.queue.len() - len_before) as u64) {
             log::error!("failed to write ready frames queue poll FD: {:#}", e);
@@ -205,11 +203,7 @@ impl<T> Iterator for ReadyFramesQueue<T> {
 
 #[cfg(test)]
 mod tests {
-    use nix::sys::epoll::Epoll;
-    use nix::sys::epoll::EpollCreateFlags;
-    use nix::sys::epoll::EpollEvent;
-    use nix::sys::epoll::EpollFlags;
-    use nix::sys::epoll::EpollTimeout;
+    use nix::sys::epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout};
 
     use super::ReadyFramesQueue;
 
@@ -217,49 +211,70 @@ mod tests {
     fn test_ready_frame_queue_poll() {
         let mut queue = ReadyFramesQueue::<()>::new().unwrap();
         let epoll = Epoll::new(EpollCreateFlags::empty()).unwrap();
+
         epoll.add(queue.poll_fd(), EpollEvent::new(EpollFlags::EPOLLIN, 1)).unwrap();
 
         // Empty queue should not signal.
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 0);
 
         // Events in the queue should signal.
         queue.push(());
+
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 1);
         assert_eq!(events, [EpollEvent::new(EpollFlags::EPOLLIN, 1)]);
 
         // The queue is empty again and should not signal.
         queue.next().unwrap();
+
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 0);
         assert_eq!(events, [EpollEvent::empty()]);
 
         // Add 3 elements to the queue, it should signal until we remove them all.
         queue.extend(std::iter::repeat(()).take(3));
+
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 1);
         assert_eq!(events, [EpollEvent::new(EpollFlags::EPOLLIN, 1)]);
 
         queue.next().unwrap();
+
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 1);
         assert_eq!(events, [EpollEvent::new(EpollFlags::EPOLLIN, 1)]);
 
         queue.next().unwrap();
+
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 1);
         assert_eq!(events, [EpollEvent::new(EpollFlags::EPOLLIN, 1)]);
 
         queue.next().unwrap();
+
         let mut events = [EpollEvent::empty()];
+
         let nb_fds = epoll.wait(&mut events, EpollTimeout::ZERO).unwrap();
+
         assert_eq!(nb_fds, 0);
         assert_eq!(events, [EpollEvent::empty()]);
     }

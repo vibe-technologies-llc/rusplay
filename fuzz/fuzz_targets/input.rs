@@ -13,6 +13,7 @@ fn decode_records(section: &[u8]) {
 
 fn apply(held: &mut HeldInput, record: InputRecord) {
     let mut events = Vec::new();
+
     match record {
         InputRecord::Event(event) => events.push(event),
         InputRecord::State(state) => held.reconcile(&state, &mut events),
@@ -26,6 +27,7 @@ fn apply(held: &mut HeldInput, record: InputRecord) {
 fn round_trips(bytes: &[u8]) {
     if let Ok(record) = InputRecord::decode(bytes) {
         let mut again = Vec::new();
+
         record.encode_into(&mut again);
 
         assert_eq!(again, bytes);

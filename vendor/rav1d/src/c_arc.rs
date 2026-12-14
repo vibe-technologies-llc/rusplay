@@ -1,13 +1,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::src::c_box::CBox;
-use crate::src::error::Rav1dResult;
-use std::marker::PhantomData;
-use std::ops::Deref;
-use std::pin::Pin;
-use std::ptr::NonNull;
-use std::slice::SliceIndex;
-use std::sync::Arc;
+use std::{marker::PhantomData, ops::Deref, pin::Pin, ptr::NonNull, slice::SliceIndex, sync::Arc};
+
+use crate::src::{c_box::CBox, error::Rav1dResult};
 
 pub fn arc_into_raw<T: ?Sized>(arc: Arc<T>) -> NonNull<T> {
     let raw = Arc::into_raw(arc).cast_mut();
@@ -77,13 +72,14 @@ impl<T: ?Sized> AsRef<T> for CArc<T> {
     fn as_ref(&self) -> &T {
         #[cfg(debug_assertions)]
         {
-            use std::mem;
-            use std::ptr;
+            use std::{mem, ptr};
+
             use to_method::To;
 
             // Some extra checks to check if our ptrs are definitely invalid.
 
             let real_ref = (*self.owner).as_ref().get_ref();
+
             assert_eq!(real_ref.to::<NonNull<T>>(), self.base_stable_ref.0);
 
             let real_ptr = ptr::from_ref(real_ref);
@@ -93,6 +89,7 @@ impl<T: ?Sized> AsRef<T> for CArc<T> {
             // as they don't have safety conditions (which we're checking here).
             let [real_address, stable_address] =
                 [real_ptr, stable_ptr].map(|ptr| ptr.cast::<()>() as isize);
+
             let offset = stable_address - real_address;
             let len = mem::size_of_val(real_ref);
             if offset < 0 || offset > len as isize {
@@ -262,6 +259,7 @@ impl<T> CArc<[T]> {
     pub fn split_at(this: Self, mid: usize) -> (Self, Self) {
         let mut first = this.clone();
         let mut second = this;
+
         first.slice_in_place(..mid);
         second.slice_in_place(mid..);
         (first, second)

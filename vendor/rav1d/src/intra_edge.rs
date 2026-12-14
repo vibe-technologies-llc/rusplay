@@ -1,8 +1,11 @@
-use crate::include::dav1d::headers::Rav1dPixelLayout;
-use crate::src::enum_map::DefaultValue;
-use crate::src::levels::BlockLevel;
-use bitflags::bitflags;
 use std::ops::Shr;
+
+use bitflags::bitflags;
+
+use crate::{
+    include::dav1d::headers::Rav1dPixelLayout,
+    src::{enum_map::DefaultValue, levels::BlockLevel},
+};
 
 bitflags! {
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -87,6 +90,7 @@ impl EdgeIndex {
     #[must_use]
     pub const fn pop_front(mut self) -> (Self, Self) {
         let front = self;
+
         self.index = self.index.wrapping_add(1);
         (front, self)
     }
@@ -131,6 +135,7 @@ impl EdgeTip {
                 EdgeFlags::I422_LEFT_HAS_BOTTOM,
             ])),
         ];
+
         let node = EdgeNode { o, h, v };
 
         let split = [
@@ -160,6 +165,7 @@ impl EdgeBranch {
             edge_flags.union(EdgeFlags::ALL_TOP_HAS_RIGHT),
             edge_flags.intersection(EdgeFlags::ALL_TOP_HAS_RIGHT),
         ];
+
         let node = EdgeNode { o, h, v };
 
         let h4 = edge_flags
@@ -208,6 +214,7 @@ struct IntraEdge<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize> {
 const fn level_index(mut level: u8) -> u8 {
     let mut level_size = 1;
     let mut index = 0;
+
     while level > 0 {
         index += level_size;
         level_size *= B;
@@ -235,10 +242,12 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
             ]),
             bl,
         );
+
         if matches!(bl, BlockLevel::Bl16x16) {
             let mut n = 0;
             while n < B as u8 {
                 let (tip, next) = indices.tip.pop_front();
+
                 indices.tip = next;
                 branch.split[n as usize] = tip;
                 self.tip[tip.index as usize] = EdgeTip::new(EdgeFlags::union_all([
@@ -251,6 +260,7 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
             let mut n = 0;
             while n < B as u8 {
                 let (child_branch, next) = indices.branch[bl as usize].pop_front();
+
                 indices.branch[bl as usize] = next;
                 branch.split[n as usize] = child_branch;
                 (self, indices) = self.init_mode_node(
@@ -285,6 +295,7 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
         let sb128 = SB128 as u8;
 
         let mut bl = BlockLevel::Bl128x128 as u8;
+
         while bl <= BlockLevel::Bl32x32 as u8 {
             indices.branch[bl as usize].index = level_index(bl as u8 + sb128);
             bl += 1;
@@ -295,16 +306,20 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
         } else {
             BlockLevel::Bl64x64
         };
+
         (self, indices) = self.init_mode_node(EdgeIndex::root(), bl, indices, true, false);
 
         let mut bl = BlockLevel::Bl128x128 as u8;
+
         while bl <= BlockLevel::Bl32x32 as u8 {
             let index = indices.branch[bl as usize].index;
+
             if index != 0 {
                 assert!(index == level_index(1 + bl + sb128));
             }
             bl += 1;
         }
+
         assert!(indices.tip.index == self.tip.len() as u8);
 
         self
@@ -313,11 +328,14 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
     /// Check that all indices are in bound so that bounds checks are not needed at runtime.
     const fn check_indices(self) -> Self {
         let mut i = 0;
+
         while i < self.branch.len() {
             let mut j = 0;
+
             while j < B {
                 let edge = self.branch[i].split[j];
                 let index = edge.index as usize;
+
                 match edge.kind {
                     EdgeKind::Branch => assert!(index < self.branch.len()),
                     EdgeKind::Tip => assert!(index < self.tip.len()),

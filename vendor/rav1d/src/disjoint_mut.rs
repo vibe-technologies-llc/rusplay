@@ -3,30 +3,25 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::src::align::AlignedByteChunk;
-use crate::src::align::AlignedVec;
-use std::cell::UnsafeCell;
-use std::fmt;
-use std::fmt::Debug;
-use std::fmt::Display;
-use std::fmt::Formatter;
-use std::marker::PhantomData;
-use std::mem;
-use std::mem::ManuallyDrop;
-use std::ops::Deref;
-use std::ops::DerefMut;
-use std::ops::Index;
-use std::ops::Range;
-use std::ops::RangeFrom;
-use std::ops::RangeFull;
-use std::ops::RangeInclusive;
-use std::ops::RangeTo;
-use std::ops::RangeToInclusive;
-use std::ptr;
-use std::ptr::addr_of_mut;
-use std::sync::Arc;
-use zerocopy::AsBytes;
-use zerocopy::FromBytes;
+use std::{
+    cell::UnsafeCell,
+    fmt,
+    fmt::{Debug, Display, Formatter},
+    marker::PhantomData,
+    mem,
+    mem::ManuallyDrop,
+    ops::{
+        Deref, DerefMut, Index, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo,
+        RangeToInclusive,
+    },
+    ptr,
+    ptr::addr_of_mut,
+    sync::Arc,
+};
+
+use zerocopy::{AsBytes, FromBytes};
+
+use crate::src::align::{AlignedByteChunk, AlignedVec};
 
 /// Wraps an indexable collection to allow unchecked concurrent mutable borrows.
 ///
@@ -122,6 +117,7 @@ impl<'a, T: AsMutPtr> DisjointMutGuard<'a, T, [u8]> {
         // We don't want to drop the old guard, because we aren't changing or
         // removing the bounds from parent here.
         let mut old_guard = ManuallyDrop::new(self);
+
         let bytes = mem::take(&mut old_guard.slice);
         DisjointMutGuard {
             slice: V::mut_slice_from(bytes).unwrap(),
@@ -138,6 +134,7 @@ impl<'a, T: AsMutPtr> DisjointMutGuard<'a, T, [u8]> {
         // We don't want to drop the old guard, because we aren't changing or
         // removing the bounds from parent here.
         let mut old_guard = ManuallyDrop::new(self);
+
         let bytes = mem::take(&mut old_guard.slice);
         DisjointMutGuard {
             slice: V::mut_from(bytes).unwrap(),
@@ -182,6 +179,7 @@ impl<'a, T: AsMutPtr> DisjointImmutGuard<'a, T, [u8]> {
         // We don't want to drop the old guard, because we aren't changing or
         // removing the bounds from parent here.
         let mut old_guard = ManuallyDrop::new(self);
+
         let bytes = mem::take(&mut old_guard.slice);
         DisjointImmutGuard {
             slice: V::slice_from(bytes).unwrap(),
@@ -198,6 +196,7 @@ impl<'a, T: AsMutPtr> DisjointImmutGuard<'a, T, [u8]> {
         // We don't want to drop the old guard, because we aren't changing or
         // removing the bounds from parent here.
         let mut old_guard = ManuallyDrop::new(self);
+
         let bytes = mem::take(&mut old_guard.slice);
         DisjointImmutGuard {
             slice: V::ref_from(bytes).unwrap(),
@@ -382,6 +381,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
     {
         let range = index.to_range(self.len() / mem::size_of::<V>());
         let range_len = range.end - range.start;
+
         assert!(slice.len() == range_len);
     }
 
@@ -410,6 +410,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
         V: AsBytes + FromBytes,
     {
         let slice = self.index_mut(index.mul(mem::size_of::<V>())).cast_slice();
+
         self.check_cast_slice_len(index, &slice);
         slice
     }
@@ -472,6 +473,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
         V: FromBytes,
     {
         let slice = self.index(index.mul(mem::size_of::<V>())).cast_slice();
+
         self.check_cast_slice_len(index, &slice);
         slice
     }
@@ -593,6 +595,7 @@ pub struct Bounds {
 impl Display for Bounds {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         let Range { start, end } = self.range;
+
         if start != 0 {
             write!(f, "{start}")?;
         }
@@ -710,6 +713,7 @@ impl<T> DisjointMutIndex<[T]> for usize {
             fn out_of_bounds(index: usize, len: usize) -> ! {
                 panic!("index out of bounds: the len is {len} but the index is {index}")
             }
+
             out_of_bounds(index, len);
         }
     }
@@ -744,6 +748,7 @@ where
                 }
                 unreachable!();
             }
+
             out_of_bounds(start, end, len);
         }
     }
@@ -774,14 +779,17 @@ mod release {
 
 #[cfg(debug_assertions)]
 mod debug {
-    use super::*;
+    use std::{
+        backtrace::{Backtrace, BacktraceStatus},
+        fmt::Debug,
+        panic::Location,
+        thread,
+        thread::ThreadId,
+    };
+
     use parking_lot::Mutex;
-    use std::backtrace::Backtrace;
-    use std::backtrace::BacktraceStatus;
-    use std::fmt::Debug;
-    use std::panic::Location;
-    use std::thread;
-    use std::thread::ThreadId;
+
+    use super::*;
 
     #[derive(Debug)]
     pub(super) struct DisjointMutBounds {
@@ -848,6 +856,7 @@ mod debug {
                 thread,
             } = self;
             let mutable = if *mutable { "&mut" } else { "   &" };
+
             write!(f, "{mutable} _[{bounds}] on {thread:?} at {location}")?;
             if backtrace.status() == BacktraceStatus::Captured {
                 write!(f, ":\nstack backtrace:\n{backtrace}")?;
@@ -878,7 +887,9 @@ mod debug {
             for existing in self.bounds.immutable.lock().iter() {
                 current.check_overlaps(existing);
             }
+
             let mut mut_bounds = self.bounds.mutable.lock();
+
             for existing in mut_bounds.iter() {
                 current.check_overlaps(existing);
             }
@@ -888,6 +899,7 @@ mod debug {
         #[track_caller]
         fn add_immut_bounds(&self, current: DisjointMutBounds) {
             let mut_bounds = self.bounds.mutable.lock();
+
             for existing in mut_bounds.iter() {
                 current.check_overlaps(existing);
             }
@@ -900,10 +912,12 @@ mod debug {
             } else {
                 self.bounds.immutable.lock()
             };
+
             let idx = all_bounds
                 .iter()
                 .position(|r| r == bounds)
                 .expect("Expected range {range:?} to be in the active ranges");
+
             all_bounds.remove(idx);
         }
     }
@@ -912,6 +926,7 @@ mod debug {
         #[track_caller]
         pub fn new(parent: &'a DisjointMut<T>, slice: &'a mut V, bounds: Bounds) -> Self {
             parent.add_mut_bounds(DisjointMutBounds::new(bounds.clone(), true));
+
             let bounds = DisjointMutBounds::new(bounds, true);
             Self {
                 parent,
@@ -932,6 +947,7 @@ mod debug {
         #[track_caller]
         pub fn new(parent: &'a DisjointMut<T>, slice: &'a V, bounds: Bounds) -> Self {
             parent.add_immut_bounds(DisjointMutBounds::new(bounds.clone(), false));
+
             let bounds = DisjointMutBounds::new(bounds, false);
             Self {
                 parent,
@@ -1037,6 +1053,7 @@ impl<V: Copy, C: AlignedByteChunk> DisjointMut<AlignedVec<V, C>> {
 #[test]
 fn test_overlapping_immut() {
     let mut v: DisjointMut<Vec<u8>> = Default::default();
+
     v.resize(10, 0u8);
 
     let guard1 = v.index(0..5);
@@ -1049,12 +1066,14 @@ fn test_overlapping_immut() {
 #[cfg_attr(debug_assertions, should_panic)]
 fn test_overlapping_mut() {
     let mut v: DisjointMut<Vec<u8>> = Default::default();
+
     v.resize(10, 0u8);
 
     let guard1 = v.index(0..5);
     let mut guard2 = v.index_mut(2..);
 
     guard2[0] = 42;
+
     assert_eq!(guard1[2], 42);
 }
 
@@ -1063,11 +1082,13 @@ fn test_overlapping_mut() {
 #[test]
 fn test_pointer_write_debug() {
     let mut v: DisjointMut<Vec<[u8; 4]>> = Default::default();
+
     v.resize(10, [0u8; 4]);
 
     let guard = v.index(0..);
     let borrow = &guard[..];
     let ptr = v.as_mut_ptr().wrapping_offset(3) as *mut u8;
+
     unsafe {
         ptr.wrapping_offset(2).write(42);
     }
@@ -1090,13 +1111,16 @@ fn test_pointer_write_debug() {
 #[test]
 fn test_pointer_write_release() {
     let mut v: DisjointMut<Vec<[u8; 4]>> = Default::default();
+
     v.resize(10, [0u8; 4]);
 
     let borrow = unsafe { v.index(0..) };
     let ptr = v.as_mut_ptr().wrapping_offset(3) as *mut u8;
+
     unsafe {
         ptr.wrapping_offset(2).write(42);
     }
+
     assert_eq!(borrow[4][0], 0);
 
     // The following triggers UB because the access is through a borrow active
@@ -1197,6 +1221,7 @@ impl<T> FromIterator<T> for DisjointMutArcSlice<T> {
             // Do our best to check that `DisjointMut` is in fact `#[repr(transparent)]`.
             const {
                 type A = Vec<u8>; // Some concrete sized type.
+
                 assert!(mem::size_of::<DisjointMut<A>>() == mem::size_of::<A>());
                 assert!(mem::align_of::<DisjointMut<A>>() == mem::align_of::<A>());
             }

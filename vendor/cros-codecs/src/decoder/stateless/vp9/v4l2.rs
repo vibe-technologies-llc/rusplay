@@ -2,41 +2,31 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use v4l2r::ioctl;
 
-use crate::backend::v4l2::decoder::stateless::V4l2Picture;
-use crate::backend::v4l2::decoder::stateless::V4l2StatelessDecoderBackend;
-use crate::backend::v4l2::decoder::stateless::V4l2StatelessDecoderHandle;
-use crate::backend::v4l2::decoder::V4l2StreamInfo;
-use crate::backend::v4l2::decoder::ADDITIONAL_REFERENCE_FRAME_BUFFER;
-use crate::codec::vp9::parser::Header;
-use crate::codec::vp9::parser::Segmentation;
-use crate::codec::vp9::parser::ALTREF_FRAME;
-use crate::codec::vp9::parser::GOLDEN_FRAME;
-use crate::codec::vp9::parser::LAST_FRAME;
-use crate::codec::vp9::parser::MAX_SEGMENTS;
-use crate::codec::vp9::parser::NUM_REF_FRAMES;
-use crate::decoder::stateless::vp9::StatelessVp9DecoderBackend;
-use crate::decoder::stateless::vp9::Vp9;
-use crate::decoder::stateless::NewPictureError;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessBackendError;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::device::v4l2::stateless::controls::vp9::V4l2CtrlVp9FrameParams;
-use crate::device::v4l2::stateless::controls::vp9::Vp9V4l2Control;
-use crate::video_frame::VideoFrame;
-use crate::Fourcc;
-use crate::Rect;
-use crate::Resolution;
+use crate::{
+    backend::v4l2::decoder::{
+        stateless::{V4l2Picture, V4l2StatelessDecoderBackend, V4l2StatelessDecoderHandle},
+        V4l2StreamInfo, ADDITIONAL_REFERENCE_FRAME_BUFFER,
+    },
+    codec::vp9::parser::{
+        Header, Segmentation, ALTREF_FRAME, GOLDEN_FRAME, LAST_FRAME, MAX_SEGMENTS, NUM_REF_FRAMES,
+    },
+    decoder::{
+        stateless::{
+            vp9::{StatelessVp9DecoderBackend, Vp9},
+            NewPictureError, NewPictureResult, NewStatelessDecoderError, StatelessBackendError,
+            StatelessBackendResult, StatelessDecoder, StatelessDecoderBackend,
+            StatelessDecoderBackendPicture,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    device::v4l2::stateless::controls::vp9::{V4l2CtrlVp9FrameParams, Vp9V4l2Control},
+    video_frame::VideoFrame,
+    Fourcc, Rect, Resolution,
+};
 
 impl V4l2StreamInfo for &Header {
     fn min_num_frames(&self) -> usize {
@@ -70,11 +60,13 @@ impl<V: VideoFrame> StatelessVp9DecoderBackend for V4l2StatelessDecoderBackend<V
     ) -> NewPictureResult<Self::Picture> {
         let timestamp = self.frame_counter;
         let frame = alloc_cb().ok_or(NewPictureError::OutOfOutputBuffers)?;
+
         let request_buffer = match self.device.alloc_request(timestamp, frame) {
             Ok(buffer) => buffer,
             _ => return Err(NewPictureError::OutOfOutputBuffers),
         };
         let picture = Rc::new(RefCell::new(V4l2Picture::new(request_buffer.clone())));
+
         request_buffer
             .as_ref()
             .borrow_mut()
@@ -126,10 +118,12 @@ impl<V: VideoFrame> StatelessVp9DecoderBackend for V4l2StatelessDecoderBackend<V
 
         // We have to do this manually since v4l2r does not directly support VP9
         let which = request.which();
+
         ioctl::s_ext_ctrls(&self.device, which, &mut ctrl)
             .map_err(|e| StatelessBackendError::Other(anyhow::anyhow!(e)))?;
 
         let mut reference_pictures = Vec::<Rc<RefCell<V4l2Picture<V>>>>::new();
+
         for frame in reference_frames {
             if frame.is_some() {
                 reference_pictures.push(frame.as_ref().unwrap().picture.clone());

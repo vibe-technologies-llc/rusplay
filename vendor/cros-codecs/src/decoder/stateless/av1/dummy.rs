@@ -5,17 +5,18 @@
 //! This file contains a dummy backend whose only purpose is to let the decoder
 //! run so we can test it in isolation.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use crate::backend::dummy::decoder::Backend;
-use crate::backend::dummy::decoder::Handle;
-
-use crate::decoder::stateless::av1::Av1;
-use crate::decoder::stateless::av1::StatelessAV1DecoderBackend;
-use crate::decoder::stateless::NewStatelessDecoderError;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::BlockingMode;
+use crate::{
+    backend::dummy::decoder::{Backend, Handle},
+    decoder::{
+        stateless::{
+            av1::{Av1, StatelessAV1DecoderBackend},
+            NewStatelessDecoderError, StatelessDecoder,
+        },
+        BlockingMode,
+    },
+};
 
 impl StatelessAV1DecoderBackend for Backend {
     fn new_sequence(

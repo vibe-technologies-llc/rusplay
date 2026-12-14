@@ -2,11 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use crate::codec::h264::parser::Level;
-use crate::codec::h264::parser::Profile;
-use crate::encoder::PredictionStructure;
-use crate::encoder::Tunings;
-use crate::Resolution;
+use crate::{
+    codec::h264::parser::{Level, Profile},
+    encoder::{PredictionStructure, Tunings},
+    Resolution,
+};
 
 pub struct H264;
 

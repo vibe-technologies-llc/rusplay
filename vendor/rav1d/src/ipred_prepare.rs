@@ -1,39 +1,33 @@
-use crate::include::common::bitdepth::AsPrimitive;
-use crate::include::common::bitdepth::BitDepth;
-use crate::include::dav1d::picture::Rav1dPictureDataComponentOffset;
-use crate::src::align::AlignedVec64;
-use crate::src::const_fn::const_for;
-use crate::src::disjoint_mut::DisjointMut;
-use crate::src::env::BlockContext;
-use crate::src::intra_edge::EdgeFlags;
-use crate::src::levels::IntraPredMode;
-use crate::src::levels::DC_128_PRED;
-use crate::src::levels::DC_PRED;
-use crate::src::levels::FILTER_PRED;
-use crate::src::levels::HOR_PRED;
-use crate::src::levels::LEFT_DC_PRED;
-use crate::src::levels::N_IMPL_INTRA_PRED_MODES;
-use crate::src::levels::N_INTRA_PRED_MODES;
-use crate::src::levels::PAETH_PRED;
-use crate::src::levels::SMOOTH_H_PRED;
-use crate::src::levels::SMOOTH_PRED;
-use crate::src::levels::SMOOTH_V_PRED;
-use crate::src::levels::TOP_DC_PRED;
-use crate::src::levels::VERT_LEFT_PRED;
-use crate::src::levels::VERT_PRED;
-use crate::src::levels::Z1_PRED;
-use crate::src::levels::Z2_PRED;
-use crate::src::levels::Z3_PRED;
-use crate::src::strided::Strided as _;
+use std::{cmp, ffi::c_int};
+
 use bitflags::bitflags;
-use std::cmp;
-use std::ffi::c_int;
+
+use crate::{
+    include::{
+        common::bitdepth::{AsPrimitive, BitDepth},
+        dav1d::picture::Rav1dPictureDataComponentOffset,
+    },
+    src::{
+        align::AlignedVec64,
+        const_fn::const_for,
+        disjoint_mut::DisjointMut,
+        env::BlockContext,
+        intra_edge::EdgeFlags,
+        levels::{
+            IntraPredMode, DC_128_PRED, DC_PRED, FILTER_PRED, HOR_PRED, LEFT_DC_PRED,
+            N_IMPL_INTRA_PRED_MODES, N_INTRA_PRED_MODES, PAETH_PRED, SMOOTH_H_PRED, SMOOTH_PRED,
+            SMOOTH_V_PRED, TOP_DC_PRED, VERT_LEFT_PRED, VERT_PRED, Z1_PRED, Z2_PRED, Z3_PRED,
+        },
+        strided::Strided as _,
+    },
+};
 
 #[inline]
 pub fn sm_flag(b: &BlockContext, idx: usize) -> c_int {
     if *b.intra.index(idx) == 0 {
         return 0;
     }
+
     let m = *b.mode.index(idx);
     if m == SMOOTH_PRED || m == SMOOTH_H_PRED || m == SMOOTH_V_PRED {
         512
@@ -54,6 +48,7 @@ pub fn sm_uv_flag(b: &BlockContext, idx: usize) -> c_int {
 
 static av1_mode_conv: [[[IntraPredMode; 2 /* have_top */]; 2 /* have_left */]; N_INTRA_PRED_MODES] = {
     let mut a = [[[0; 2]; 2]; N_INTRA_PRED_MODES];
+
     a[DC_PRED as usize] = [[DC_128_PRED, TOP_DC_PRED], [LEFT_DC_PRED, DC_PRED]];
     a[PAETH_PRED as usize] = [[DC_128_PRED, VERT_PRED], [HOR_PRED, PAETH_PRED]];
     a
@@ -86,6 +81,7 @@ static av1_intra_prediction_edges: [Av1IntraPredictionEdge; N_IMPL_INTRA_PRED_MO
 
     const fn all<const N: usize>(a: [Needs; N]) -> Needs {
         let mut needs = Needs::empty();
+
         const_for!(i in 0..N => {
             needs = needs.union(a[i]);
         });
@@ -93,6 +89,7 @@ static av1_intra_prediction_edges: [Av1IntraPredictionEdge; N_IMPL_INTRA_PRED_MO
     }
 
     let mut a = [Needs::empty(); N_IMPL_INTRA_PRED_MODES];
+
     a[DC_PRED as usize] = all([TOP, LEFT]);
     a[VERT_PRED as usize] = all([TOP]);
     a[HOR_PRED as usize] = all([LEFT]);
@@ -111,6 +108,7 @@ static av1_intra_prediction_edges: [Av1IntraPredictionEdge; N_IMPL_INTRA_PRED_MO
     let mut b = [Av1IntraPredictionEdge {
         needs: Needs::empty(),
     }; N_IMPL_INTRA_PRED_MODES];
+
     const_for!(i in 0..N_IMPL_INTRA_PRED_MODES => {
         b[i].needs = a[i];
     });
@@ -243,8 +241,10 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
     {
         let sz = 4 * th as usize;
         let left = &mut topleft_out[topleft_out_offset - sz..];
+
         if have_left {
             let px_have = cmp::min(sz, (h - y << 2) as usize);
+
             for i in 0..px_have {
                 left[sz - 1 - i] = *(dst + (i as isize * stride - 1)).index::<BD>();
             }
@@ -274,6 +274,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             };
             if have_bottomleft {
                 let px_have = cmp::min(sz, (h - y - th << 2) as usize);
+
                 for i in 0..px_have {
                     bottom_left[sz - 1 - i] =
                         *(dst + ((sz + i) as isize * stride - 1)).index::<BD>();
@@ -292,11 +293,14 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
     {
         let sz = 4 * tw as usize;
         let top = &mut topleft_out[topleft_out_offset + 1..];
+
         if have_top {
             let px_have = cmp::min(sz, (w - x << 2) as usize);
+
             BD::pixel_copy(top, &dst_top[have_left as usize..], px_have);
             if px_have < sz {
                 let fill_value = top[px_have - 1];
+
                 BD::pixel_set(&mut top[px_have..], fill_value, sz - px_have);
             }
         } else {
@@ -322,13 +326,16 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             if have_topright {
                 let top_right = &mut top[sz..];
                 let px_have = cmp::min(sz, (w - x - tw << 2) as usize);
+
                 BD::pixel_copy(top_right, &dst_top[sz + have_left as usize..], px_have);
                 if px_have < sz {
                     let fill_value = top_right[px_have - 1];
+
                     BD::pixel_set(&mut top_right[px_have..], fill_value, sz - px_have);
                 }
             } else {
                 let fill_value = top[sz - 1];
+
                 BD::pixel_set(&mut top[sz..], fill_value, sz);
             }
         }
@@ -340,6 +347,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
         // top-left sample and immediate neighbours
         let corner =
             <&mut [_; 3]>::try_from(&mut topleft_out[topleft_out_offset - 1..][..3]).unwrap();
+
         corner[1] = if have_top {
             dst_top[0]
         } else if have_left {

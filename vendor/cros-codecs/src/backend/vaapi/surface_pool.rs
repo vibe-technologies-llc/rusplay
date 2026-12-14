@@ -2,20 +2,16 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::borrow::Borrow;
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::collections::VecDeque;
-use std::rc::Rc;
-use std::rc::Weak;
+use std::{
+    borrow::Borrow,
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
+    rc::{Rc, Weak},
+};
 
-use libva::Display;
-use libva::Surface;
-use libva::SurfaceMemoryDescriptor;
-use libva::VASurfaceID;
+use libva::{Display, Surface, SurfaceMemoryDescriptor, VASurfaceID};
 
-use crate::decoder::FramePool;
-use crate::Resolution;
+use crate::{decoder::FramePool, Resolution};
 
 /// A VA Surface obtained from a `[SurfacePool]`.
 ///
@@ -153,6 +149,7 @@ impl<M: SurfaceMemoryDescriptor> VaSurfacePool<M> {
     /// Gets a free surface from the pool.
     pub fn get_surface(&mut self) -> Option<PooledVaSurface<M>> {
         let mut inner = (*self.inner).borrow_mut();
+
         let surface = inner.surfaces.pop_front();
 
         // Make sure the invariant holds when debugging. Can save costly

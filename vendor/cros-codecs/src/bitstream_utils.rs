@@ -2,17 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::borrow::Cow;
-use std::fmt;
-use std::io::Cursor;
-use std::io::Read;
-use std::io::Seek;
-use std::io::SeekFrom;
-use std::io::Write;
-use std::marker::PhantomData;
+use std::{
+    borrow::Cow,
+    fmt,
+    io::{Cursor, Read, Seek, SeekFrom, Write},
+    marker::PhantomData,
+};
 
-use crate::codec::h264::parser::Nalu as H264Nalu;
-use crate::codec::h265::parser::Nalu as H265Nalu;
+use crate::codec::{h264::parser::Nalu as H264Nalu, h265::parser::Nalu as H265Nalu};
 
 /// A bit reader for codec bitstreams. It properly handles emulation-prevention
 /// bytes and stop bits for H264.
@@ -128,6 +125,7 @@ impl<'a> BitReader<'a> {
             .read_bits::<u32>(num_bits)?
             .try_into()
             .map_err(|_| ReadBitsError::ConversionFailed.to_string())?;
+
         if out >> (num_bits - 1) != 0 {
             out |= -1i32 ^ ((1 << num_bits) - 1);
         }
@@ -148,6 +146,7 @@ impl<'a> BitReader<'a> {
     pub fn skip_bits(&mut self, mut num_bits: usize) -> Result<(), String> {
         while num_bits > 0 {
             let n = std::cmp::min(num_bits, 31);
+
             self.read_bits::<u32>(n)?;
             num_bits -= n;
         }
@@ -185,6 +184,7 @@ impl<'a> BitReader<'a> {
 
         let mut buf = [0u8; 1];
         let orig_pos = self.data.position();
+
         while let Ok(_) = self.data.read_exact(&mut buf) {
             if buf[0] != 0 {
                 self.data.set_position(orig_pos);
@@ -269,6 +269,7 @@ impl<'a> BitReader<'a> {
 
     fn get_byte(&mut self) -> Result<u8, GetByteError> {
         let mut buf = [0u8; 1];
+
         self.data.read_exact(&mut buf).map_err(|_| GetByteError::OutOfBits)?;
         Ok(buf[0])
     }
@@ -316,7 +317,9 @@ impl<'a> Iterator for IvfIterator<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         // Make sure we have a header.
         let mut len_buf = [0u8; 4];
+
         self.cursor.read_exact(&mut len_buf).ok()?;
+
         let len = ((len_buf[3] as usize) << 24)
             | ((len_buf[2] as usize) << 16)
             | ((len_buf[1] as usize) << 8)
@@ -485,6 +488,7 @@ impl<W: Write> BitWriter<W> {
         }
 
         let mut written = 0;
+
         for bit in (0..bits).rev() {
             let bit = (1 << bit) as u32;
 
@@ -562,6 +566,7 @@ mod tests {
         };
 
         let mut buf = Vec::new();
+
         hdr.writo_into(&mut buf).unwrap();
 
         const EXPECTED: [u8; 32] = [
@@ -595,6 +600,7 @@ mod tests {
         let mut hdr = IvfFrameHeader { frame_size: 199249, timestamp: 0 };
 
         let mut buf = Vec::new();
+
         hdr.writo_into(&mut buf).unwrap();
 
         const EXPECTED: [u8; 12] =
@@ -617,8 +623,10 @@ mod tests {
     #[test]
     fn test_bitwriter_f1() {
         let mut buf = Vec::<u8>::new();
+
         {
             let mut writer = BitWriter::new(&mut buf);
+
             writer.write_f(1, true).unwrap();
             writer.write_f(1, false).unwrap();
             writer.write_f(1, false).unwrap();
@@ -628,29 +636,36 @@ mod tests {
             writer.write_f(1, true).unwrap();
             writer.write_f(1, true).unwrap();
         }
+
         assert_eq!(buf, vec![0b10001111u8]);
     }
 
     #[test]
     fn test_bitwriter_f3() {
         let mut buf = Vec::<u8>::new();
+
         {
             let mut writer = BitWriter::new(&mut buf);
+
             writer.write_f(3, 0b100u8).unwrap();
             writer.write_f(3, 0b101u8).unwrap();
             writer.write_f(3, 0b011u8).unwrap();
         }
+
         assert_eq!(buf, vec![0b10010101u8, 0b10000000u8]);
     }
 
     #[test]
     fn test_bitwriter_f4() {
         let mut buf = Vec::<u8>::new();
+
         {
             let mut writer = BitWriter::new(&mut buf);
+
             writer.write_f(4, 0b1000u8).unwrap();
             writer.write_f(4, 0b1011u8).unwrap();
         }
+
         assert_eq!(buf, vec![0b10001011u8]);
     }
 
@@ -661,6 +676,7 @@ mod tests {
         const RBSP: [u8; 6] = [0x01, 0x23, 0x45, 0x67, 0x89, 0xa0];
 
         let mut reader = BitReader::new(&RBSP, true);
+
         assert_eq!(reader.read_bits::<u32>(1).unwrap(), 0);
         assert_eq!(reader.num_bits_left(), 47);
         assert!(reader.has_more_rsbp_data());
@@ -687,6 +703,7 @@ mod tests {
         const RBSP: [u8; 1] = [0x18];
 
         let mut reader = BitReader::new(&RBSP, true);
+
         assert_eq!(reader.num_bits_left(), 8);
         assert!(reader.has_more_rsbp_data());
         assert_eq!(reader.read_bits::<u32>(4).unwrap(), 1);
@@ -698,6 +715,7 @@ mod tests {
         const RBSP: [u8; 2] = [0xab, 0x80];
 
         let mut reader = BitReader::new(&RBSP, true);
+
         assert_eq!(reader.num_bits_left(), 16);
         assert!(reader.has_more_rsbp_data());
 
@@ -712,18 +730,21 @@ mod tests {
     fn read_ue() {
         // Regular value.
         let mut reader = BitReader::new(&[0b0001_1010], true);
+
         assert_eq!(reader.read_ue::<u32>().unwrap(), 12);
         assert_eq!(reader.data.position(), 1);
         assert_eq!(reader.num_remaining_bits_in_curr_byte, 1);
 
         // 0 value.
         let mut reader = BitReader::new(&[0b1000_0000], true);
+
         assert_eq!(reader.read_ue::<u32>().unwrap(), 0);
         assert_eq!(reader.data.position(), 1);
         assert_eq!(reader.num_remaining_bits_in_curr_byte, 7);
 
         // No prefix stop bit.
         let mut reader = BitReader::new(&[0b0000_0000], true);
+
         reader.read_ue::<u32>().unwrap_err();
 
         // u32 max value: 31 0-bits, 1 bit marker, 31 bits 1-bits.
@@ -740,6 +761,7 @@ mod tests {
             ],
             true,
         );
+
         assert_eq!(reader.read_ue::<u32>().unwrap(), 0xffff_fffe);
         assert_eq!(reader.data.position(), 8);
         assert_eq!(reader.num_remaining_bits_in_curr_byte, 1);
@@ -749,12 +771,14 @@ mod tests {
     #[test]
     fn skip_epb_when_enabled() {
         let mut reader = BitReader::new(&[0x00, 0x00, 0x03, 0x01], false);
+
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x00);
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x00);
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x03);
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x01);
 
         let mut reader = BitReader::new(&[0x00, 0x00, 0x03, 0x01], true);
+
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x00);
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x00);
         assert_eq!(reader.read_bits::<u32>(8).unwrap(), 0x01);
@@ -763,6 +787,7 @@ mod tests {
     #[test]
     fn read_signed_bits() {
         let mut reader = BitReader::new(&[0b1111_0000], false);
+
         assert_eq!(reader.read_bits_signed::<i32>(4).unwrap(), -1);
     }
 }

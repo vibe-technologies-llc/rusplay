@@ -1,19 +1,15 @@
 // Copyright 2024 The ChromiumOS Authors
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
-use std::fmt;
-use std::io::Write;
+use std::{fmt, io::Write};
 
-use crate::codec::h264::nalu_writer::NaluWriter;
-use crate::codec::h264::nalu_writer::NaluWriterError;
-use crate::codec::h264::parser::HrdParams;
-use crate::codec::h264::parser::NaluType;
-use crate::codec::h264::parser::Pps;
-use crate::codec::h264::parser::Sps;
-use crate::codec::h264::parser::DEFAULT_4X4_INTER;
-use crate::codec::h264::parser::DEFAULT_4X4_INTRA;
-use crate::codec::h264::parser::DEFAULT_8X8_INTER;
-use crate::codec::h264::parser::DEFAULT_8X8_INTRA;
+use crate::codec::h264::{
+    nalu_writer::{NaluWriter, NaluWriterError},
+    parser::{
+        HrdParams, NaluType, Pps, Sps, DEFAULT_4X4_INTER, DEFAULT_4X4_INTRA, DEFAULT_8X8_INTER,
+        DEFAULT_8X8_INTRA,
+    },
+};
 
 mod private {
     pub trait NaluStruct {}
@@ -97,8 +93,10 @@ impl<N: private::NaluStruct, W: Write> Synthesizer<'_, N, W> {
 
         // Encode deltas.
         let mut last_scale = 8;
+
         for scale in &list[0..run] {
             let delta_scale = *scale as i32 - last_scale;
+
             self.se(delta_scale)?;
             last_scale = *scale as i32;
         }
@@ -407,6 +405,7 @@ impl<'n, W: Write> Synthesizer<'n, Pps, W> {
 
         if self.nalu.pic_scaling_matrix_present_flag {
             let mut scaling_list_count = 6;
+
             if self.nalu.transform_8x8_mode_flag {
                 if self.nalu.sps.chroma_format_idc != 3 {
                     scaling_list_count += 2;
@@ -450,10 +449,7 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
-    use crate::codec::h264::parser::Nalu;
-    use crate::codec::h264::parser::NaluType;
-    use crate::codec::h264::parser::Parser;
-    use crate::codec::h264::parser::Profile;
+    use crate::codec::h264::parser::{Nalu, NaluType, Parser, Profile};
 
     #[test]
     fn synthesize_sps() {
@@ -461,24 +457,30 @@ mod tests {
         let mut raw_sps = Cursor::new(&raw_sps_buf[..]);
 
         let nalu = Nalu::next(&mut raw_sps).unwrap();
+
         assert_eq!(nalu.header.type_, NaluType::Sps);
 
         let mut parser = Parser::default();
+
         let sps = parser.parse_sps(&nalu).unwrap();
 
         let mut buf = Vec::<u8>::new();
+
         Synthesizer::<'_, Sps, _>::synthesize(0, sps, &mut buf, false).unwrap();
 
         assert_eq!(buf, raw_sps_buf);
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             let mut out = std::fs::File::create("sps.h264").unwrap();
+
             out.write_all(&buf).unwrap();
             out.flush().unwrap();
         }
 
         let mut cursor = Cursor::new(&buf[..]);
+
         let nalu = Nalu::next(&mut cursor).unwrap();
 
         let mut parser = Parser::default();
@@ -518,16 +520,20 @@ mod tests {
         };
 
         let mut buf = Vec::<u8>::new();
+
         Synthesizer::<'_, Sps, _>::synthesize(0, &sps, &mut buf, false).unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             let mut out = std::fs::File::create("sps.h264").unwrap();
+
             out.write_all(&buf).unwrap();
             out.flush().unwrap();
         }
 
         let mut cursor = Cursor::new(&buf[..]);
+
         let nalu = Nalu::next(&mut cursor).unwrap();
 
         let mut parser = Parser::default();
@@ -547,6 +553,7 @@ mod tests {
         ];
 
         let mut buf = Vec::<u8>::new();
+
         let mut out = Cursor::new(&mut buf);
 
         let mut cursor = Cursor::new(&raw_sps_pps[..]);
@@ -556,10 +563,12 @@ mod tests {
             match nalu.header.type_ {
                 NaluType::Sps => {
                     let sps = parser.parse_sps(&nalu).unwrap();
+
                     Synthesizer::<'_, Sps, _>::synthesize(0, sps, &mut out, false).unwrap();
                 }
                 NaluType::Pps => {
                     let pps = parser.parse_pps(&nalu).unwrap();
+
                     Synthesizer::<'_, Pps, _>::synthesize(0, pps, &mut out, false).unwrap();
                 }
                 _ => panic!(),
@@ -567,12 +576,15 @@ mod tests {
         }
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             let mut out = std::fs::File::create("sps_pps.h264").unwrap();
+
             out.write_all(&buf).unwrap();
             out.flush().unwrap();
 
             let mut out = std::fs::File::create("sps_pps_ref.h264").unwrap();
+
             out.write_all(&raw_sps_pps).unwrap();
             out.flush().unwrap();
         }

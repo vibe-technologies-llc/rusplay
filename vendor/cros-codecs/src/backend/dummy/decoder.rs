@@ -5,21 +5,18 @@
 //! This file contains a dummy backend whose only purpose is to let the decoder
 //! run so we can test it in isolation.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use crate::decoder::stateless::PoolLayer;
-use crate::decoder::stateless::StatelessCodec;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::stateless::TryFormat;
-use crate::decoder::DecodedHandle;
-use crate::decoder::DynHandle;
-use crate::decoder::FramePool;
-use crate::decoder::MappableHandle;
-use crate::decoder::StreamInfo;
-use crate::DecodedFormat;
-use crate::Resolution;
+use crate::{
+    decoder::{
+        stateless::{
+            PoolLayer, StatelessCodec, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+            TryFormat,
+        },
+        DecodedHandle, DynHandle, FramePool, MappableHandle, StreamInfo,
+    },
+    DecodedFormat, Resolution,
+};
 
 #[derive(Default)]
 pub struct BackendHandle(());

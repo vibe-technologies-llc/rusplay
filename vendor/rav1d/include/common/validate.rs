@@ -1,5 +1,4 @@
-use std::any::type_name;
-use std::process::abort;
+use std::{any::type_name, process::abort};
 
 fn type_name_of<T>(_: &T) -> &'static str {
     type_name::<T>()
@@ -56,9 +55,7 @@ impl ValidatedIntoResult<(), ()> for bool {
 
 macro_rules! validate_input {
     ($condition:expr, $block:block) => {{
-        use $crate::include::common::validate::debug_abort;
-        use $crate::include::common::validate::func_name;
-        use $crate::include::common::validate::ValidatedIntoResult;
+        use $crate::include::common::validate::{debug_abort, func_name, ValidatedIntoResult};
 
         // Needs to be outside of the closure.
         let func_name = func_name!();

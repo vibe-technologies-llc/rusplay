@@ -33,7 +33,9 @@ const init_d: u32 = 0x10325476;
 
 fn bytes_to_words(chunk: &[u8]) -> Vec<u32> {
     assert_eq!(chunk.len() % 4, 0);
+
     let mut ret: Vec<u32> = vec![0; chunk.len() / 4];
+
     for i in 0..chunk.len() {
         ret[i / 4] |= u32::from(chunk[i]) << ((i % 4) * 8);
     }
@@ -66,6 +68,7 @@ fn process_chunk(byte_chunk: &[u8], a0: u32, b0: u32, c0: u32, d0: u32) -> (u32,
     for i in 0..64 {
         let mut F: u32 = 0;
         let mut g: usize = 0;
+
         if (0..=15).contains(&i) {
             F = (B & C) | ((!B) & D);
             g = i
@@ -171,6 +174,7 @@ impl MD5Context {
     pub fn flush(&mut self) -> String {
         let padded_buffer = pad(&self.buffer[..], self.len_already_processed);
         let ret = md5_digest_padded(&padded_buffer, self.A, self.B, self.C, self.D);
+
         *self = Self::new();
         ret
     }

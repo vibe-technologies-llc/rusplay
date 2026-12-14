@@ -2,33 +2,25 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-use std::os::fd::AsFd;
-use std::os::fd::BorrowedFd;
+use std::os::fd::{AsFd, BorrowedFd};
 
 use anyhow::anyhow;
 
-use crate::codec::av1::parser::FrameHeaderObu;
-use crate::codec::av1::parser::FrameObu;
-use crate::codec::av1::parser::FrameType;
-use crate::codec::av1::parser::ObuAction;
-use crate::codec::av1::parser::ObuType;
-use crate::codec::av1::parser::ParsedObu;
-use crate::codec::av1::parser::Parser;
-use crate::codec::av1::parser::StreamInfo;
-use crate::codec::av1::parser::TileGroupObu;
-use crate::codec::av1::parser::NUM_REF_FRAMES;
-use crate::decoder::stateless::DecodeError;
-use crate::decoder::stateless::DecodingState;
-use crate::decoder::stateless::NewPictureResult;
-use crate::decoder::stateless::StatelessBackendResult;
-use crate::decoder::stateless::StatelessCodec;
-use crate::decoder::stateless::StatelessDecoder;
-use crate::decoder::stateless::StatelessDecoderBackend;
-use crate::decoder::stateless::StatelessDecoderBackendPicture;
-use crate::decoder::stateless::StatelessVideoDecoder;
-use crate::decoder::BlockingMode;
-use crate::decoder::DecodedHandle;
-use crate::Resolution;
+use crate::{
+    codec::av1::parser::{
+        FrameHeaderObu, FrameObu, FrameType, ObuAction, ObuType, ParsedObu, Parser, StreamInfo,
+        TileGroupObu, NUM_REF_FRAMES,
+    },
+    decoder::{
+        stateless::{
+            DecodeError, DecodingState, NewPictureResult, StatelessBackendResult, StatelessCodec,
+            StatelessDecoder, StatelessDecoderBackend, StatelessDecoderBackendPicture,
+            StatelessVideoDecoder,
+        },
+        BlockingMode, DecodedHandle,
+    },
+    Resolution,
+};
 
 #[cfg(test)]
 mod dummy;
@@ -176,6 +168,7 @@ where
                 [frame_header.frame_to_show_map_idx as usize]
                 .as_ref()
                 .ok_or(anyhow!("Broken stream: no reference picture to display"))?;
+
             self.codec.current_pic = Some(CurrentPicState::ShowExistingFrame {
                 header: frame_header,
                 handle: ref_frame.clone(),
@@ -228,6 +221,7 @@ where
         >,
     ) -> Result<(), DecodeError> {
         let FrameObu { header, tile_group } = frame;
+
         self.decode_frame_header(header, timestamp, alloc_cb)?;
         self.decode_tile_group(tile_group)?;
         Ok(())
@@ -277,6 +271,7 @@ where
         }
 
         let show_existing_frame = header.show_existing_frame;
+
         if header.show_frame || show_existing_frame {
             match self.codec.highest_spatial_layer {
                 None => self.ready_queue.push(handle),
@@ -429,6 +424,7 @@ where
                             render_height: sequence.max_frame_height_minus_1 as u32 + 1,
                         },
                     };
+
                     self.backend.change_stream_info(&stream_info)?;
                     self.await_format_change(stream_info);
                 }
@@ -450,6 +446,7 @@ where
                     self.codec.stream_info.as_ref().ok_or(DecodeError::DecoderError(anyhow!(
                         "broken stream: a picture is being decoded without a sequence header"
                     )))?;
+
                 if stream_info.render_width != frame.header.render_width
                     || stream_info.render_height != frame.header.render_height
                 {
@@ -458,6 +455,7 @@ where
                         render_width: frame.header.render_width,
                         render_height: frame.header.render_height,
                     };
+
                     self.backend.change_stream_info(&new_stream_info)?;
                 }
                 if self.codec.current_pic.is_some() {
@@ -515,15 +513,19 @@ where
 
 #[cfg(test)]
 pub mod tests {
-    use crate::bitstream_utils::IvfIterator;
-    use crate::decoder::stateless::av1::Av1;
-    use crate::decoder::stateless::tests::test_decode_stream;
-    use crate::decoder::stateless::tests::TestStream;
-    use crate::decoder::stateless::StatelessDecoder;
-    use crate::decoder::BlockingMode;
-    use crate::utils::simple_playback_loop;
-    use crate::utils::simple_playback_loop_owned_frames;
-    use crate::DecodedFormat;
+    use crate::{
+        bitstream_utils::IvfIterator,
+        decoder::{
+            stateless::{
+                av1::Av1,
+                tests::{test_decode_stream, TestStream},
+                StatelessDecoder,
+            },
+            BlockingMode,
+        },
+        utils::{simple_playback_loop, simple_playback_loop_owned_frames},
+        DecodedFormat,
+    };
 
     /// Run `test` using the dummy decoder, in both blocking and non-blocking modes.
     fn test_decoder_dummy(test: &TestStream, blocking_mode: BlockingMode) {

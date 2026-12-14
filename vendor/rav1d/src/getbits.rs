@@ -1,8 +1,9 @@
-use crate::include::common::intops::inv_recenter;
-use crate::include::common::intops::ulog2;
-use std::ffi::c_int;
-use std::ffi::c_uint;
-use std::ops::Index;
+use std::{
+    ffi::{c_int, c_uint},
+    ops::Index,
+};
+
+use crate::include::common::intops::{inv_recenter, ulog2};
 
 #[repr(C)]
 pub struct GetBits<'a> {
@@ -35,13 +36,16 @@ impl<'a> GetBits<'a> {
                 self.error = 1;
             } else {
                 let state = self.data[self.index];
+
                 self.index += 1;
                 self.bits_left = 7;
                 self.state = (state as u64) << 57;
                 return (state >> 7) != 0;
             }
         }
+
         let state = self.state;
+
         self.bits_left -= 1;
         self.state = state << 1;
         (state >> 63) != 0
@@ -50,7 +54,9 @@ impl<'a> GetBits<'a> {
     #[inline]
     fn refill(&mut self, n: c_int) {
         assert!(self.bits_left >= 0 && self.bits_left < 32);
+
         let mut state = 0;
+
         loop {
             if self.index >= self.data.len() {
                 self.error = 1;
@@ -76,7 +82,9 @@ impl<'a> GetBits<'a> {
         if n as c_uint > self.bits_left as c_uint {
             self.refill(n);
         }
+
         let state = self.state;
+
         self.bits_left -= n;
         self.state = state << n;
         (state as u64 >> 64 - n) as c_uint
@@ -88,7 +96,9 @@ impl<'a> GetBits<'a> {
         if n as c_uint > self.bits_left as c_uint {
             self.refill(n);
         }
+
         let state = self.state;
+
         self.bits_left -= n;
         self.state = state << n;
         (state as i64 >> 64 - n) as c_int
@@ -98,8 +108,10 @@ impl<'a> GetBits<'a> {
         let mut val = 0;
         let mut i = 0 as c_uint;
         let mut more;
+
         loop {
             let v = self.get_bits(8) as c_int;
+
             more = (v & 0x80) as c_uint;
             val |= ((v & 0x7f) as u64) << i;
             i += 7;
@@ -116,8 +128,11 @@ impl<'a> GetBits<'a> {
 
     pub fn get_uniform(&mut self, max: c_uint) -> c_uint {
         assert!(max > 1);
+
         let l = ulog2(max) + 1;
+
         assert!(l > 1);
+
         let m = (1 << l) - max;
         let v = self.get_bits(l - 1);
         if v < m {
@@ -131,7 +146,9 @@ impl<'a> GetBits<'a> {
         if self.get_bit() {
             return 0;
         }
+
         let mut n_bits = 0;
+
         loop {
             n_bits += 1;
             if n_bits == 32 {
@@ -147,6 +164,7 @@ impl<'a> GetBits<'a> {
     fn get_bits_subexp_u(&mut self, r#ref: c_uint, n: c_uint) -> c_uint {
         let mut v = 0 as c_uint;
         let mut i = 0;
+
         loop {
             let b = if i != 0 { 3 + i - 1 } else { 3 };
             if n < v + (3 * (1 << b)) {
@@ -182,6 +200,7 @@ impl<'a> GetBits<'a> {
         // discard `(bits_left % 8)`, subtract that from `bits_left` and then
         // shift `state` right by that amount.
         assert!(self.bits_left <= 7);
+
         self.bits_left = 0;
         self.state = 0;
     }
@@ -209,7 +228,9 @@ impl<'a> GetBits<'a> {
 
     pub fn get_bytes(&mut self, n: usize) -> &[u8] {
         assert_eq!(self.bits_left, 0);
+
         let i = self.index;
+
         self.index += n;
         &self.data[i..][..n]
     }

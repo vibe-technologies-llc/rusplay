@@ -1,29 +1,26 @@
 #![deny(unsafe_code)]
 
-use crate::include::dav1d::headers::Rav1dFilterMode;
-use crate::include::dav1d::headers::Rav1dFrameHeader;
-use crate::src::align::Align16;
-use crate::src::align::Align32;
-use crate::src::align::Align4;
-use crate::src::align::Align8;
-use crate::src::error::Rav1dResult;
-use crate::src::levels::BlockLevel;
-use crate::src::levels::BlockPartition;
-use crate::src::levels::BlockSize;
-use crate::src::levels::MVJoint;
-use crate::src::levels::SegmentId;
-use crate::src::levels::TxfmSize;
-use crate::src::levels::N_COMP_INTER_PRED_MODES;
-use crate::src::levels::N_INTRA_PRED_MODES;
-use crate::src::levels::N_UV_INTRA_PRED_MODES;
-use crate::src::tables::dav1d_partition_type_count;
-use parking_lot::RwLock;
-use parking_lot::RwLockWriteGuard;
-use std::cmp;
-use std::ffi::c_uint;
-use std::sync::atomic::AtomicU32;
-use std::sync::Arc;
+use std::{
+    cmp,
+    ffi::c_uint,
+    sync::{atomic::AtomicU32, Arc},
+};
+
+use parking_lot::{RwLock, RwLockWriteGuard};
 use strum::EnumCount;
+
+use crate::{
+    include::dav1d::headers::{Rav1dFilterMode, Rav1dFrameHeader},
+    src::{
+        align::{Align16, Align32, Align4, Align8},
+        error::Rav1dResult,
+        levels::{
+            BlockLevel, BlockPartition, BlockSize, MVJoint, SegmentId, TxfmSize,
+            N_COMP_INTER_PRED_MODES, N_INTRA_PRED_MODES, N_UV_INTRA_PRED_MODES,
+        },
+        tables::dav1d_partition_type_count,
+    },
+};
 
 #[derive(Clone, Default)]
 #[repr(C)]
@@ -177,8 +174,10 @@ pub struct CdfThreadContextData {
 
 const fn cdf0d<const P: usize, const N: usize>(probs: [u16; P]) -> [u16; N] {
     assert!(P < N);
+
     let mut cdf0d = [0; N];
     let mut i = 0;
+
     while i < P {
         cdf0d[i] = (32768 - probs[i]) & !32768;
         i += 1;
@@ -191,6 +190,7 @@ const fn cdf1d<const P: usize, const N: usize, const M: usize>(
 ) -> [[u16; N]; M] {
     let mut cdf1d = [[0; N]; M];
     let mut i = 0;
+
     while i < M {
         cdf1d[i] = cdf0d(probs[i]);
         i += 1;
@@ -203,6 +203,7 @@ const fn cdf2d<const P: usize, const N: usize, const M: usize, const L: usize>(
 ) -> [[[u16; N]; M]; L] {
     let mut cdf2d = [[[0; N]; M]; L];
     let mut i = 0;
+
     while i < L {
         cdf2d[i] = cdf1d(probs[i]);
         i += 1;
@@ -215,6 +216,7 @@ const fn cdf3d<const P: usize, const N: usize, const M: usize, const L: usize, c
 ) -> [[[[u16; N]; M]; L]; K] {
     let mut cdf3d = [[[[0; N]; M]; L]; K];
     let mut i = 0;
+
     while i < K {
         cdf3d[i] = cdf2d(probs[i]);
         i += 1;

@@ -37,9 +37,9 @@
 //! e.g. x86 assembly, integer overflows are not considered UB, but they merely
 //! wrap around.
 
+use std::{ffi::c_int, num::NonZeroUsize};
+
 use crate::include::common::intops::iclip;
-use std::ffi::c_int;
-use std::num::NonZeroUsize;
 
 #[inline(never)]
 fn inv_dct4_1d_internal_c(
@@ -59,6 +59,7 @@ fn inv_dct4_1d_internal_c(
     let t1;
     let t2;
     let t3;
+
     if tx64 != 0 {
         t1 = in0 * 181 + 128 >> 8;
         t0 = t1;
@@ -104,6 +105,7 @@ fn inv_dct8_1d_internal_c(
     let mut t5a;
     let mut t6a;
     let t7a;
+
     if tx64 != 0 {
         t4a = in1 * 799 + 2048 >> 12;
         t5a = in3 * -2276 + 2048 >> 12;
@@ -120,8 +122,11 @@ fn inv_dct8_1d_internal_c(
     }
 
     let t4 = clip(t4a + t5a);
+
     t5a = clip(t4a - t5a);
+
     let t7 = clip(t7a + t6a);
+
     t6a = clip(t7a - t6a);
 
     let t5 = (t6a - t5a) * 181 + 128 >> 8;
@@ -172,6 +177,7 @@ fn inv_dct16_1d_internal_c(
     let mut t13a;
     let mut t14a;
     let mut t15a;
+
     if tx64 != 0 {
         t8a = in1 * 401 + 2048 >> 12;
         t9a = in7 * -2598 + 2048 >> 12;
@@ -293,6 +299,7 @@ fn inv_dct32_1d_internal_c(
     let mut t29a;
     let mut t30a;
     let mut t31a;
+
     if tx64 != 0 {
         t16a = in1 * 201 + 2048 >> 12;
         t17a = in15 * -2751 + 2048 >> 12;
@@ -1103,6 +1110,7 @@ pub fn rav1d_inv_identity4_1d_c(c: &mut [i32], stride: NonZeroUsize, _min: c_int
 
     for i in 0..4 {
         let in_0 = c[stride * i];
+
         c[stride * i] = in_0 + (in_0 * 1697 + 2048 >> 12);
     }
 }
@@ -1120,6 +1128,7 @@ pub fn rav1d_inv_identity16_1d_c(c: &mut [i32], stride: NonZeroUsize, _min: c_in
 
     for i in 0..16 {
         let in_0 = c[stride * i];
+
         c[stride * i] = 2 * in_0 + (in_0 * 1697 + 1024 >> 11);
     }
 }
@@ -1142,6 +1151,7 @@ pub fn rav1d_inv_wht4_1d_c(c: &mut [i32], stride: NonZeroUsize) {
 
     let t0 = in0 + in1;
     let t2 = in2 - in3;
+
     let t4 = t0 - t2 >> 1;
     let t3 = t4 - in3;
     let t1 = t4 - in1;

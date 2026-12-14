@@ -9,6 +9,7 @@ const FRAGMENT_COUNT: usize = 14;
 
 pub fn stamped(data: &[u8], stream: StreamKind) -> Vec<u8> {
     let mut datagram = data.to_vec();
+
     if datagram.len() < PacketHeader::SIZE {
         return datagram;
     }
@@ -19,6 +20,7 @@ pub fn stamped(data: &[u8], stream: StreamKind) -> Vec<u8> {
     let count = u16::from_be_bytes([datagram[FRAGMENT_COUNT], datagram[FRAGMENT_COUNT + 1]]).max(1);
     let index =
         u16::from_be_bytes([datagram[FRAGMENT_INDEX], datagram[FRAGMENT_INDEX + 1]]) % count;
+
     datagram[FRAGMENT_INDEX..FRAGMENT_INDEX + 2].copy_from_slice(&index.to_be_bytes());
     datagram[FRAGMENT_COUNT..FRAGMENT_COUNT + 2].copy_from_slice(&count.to_be_bytes());
 
@@ -31,6 +33,7 @@ pub fn datagram_list(data: &[u8]) -> Vec<&[u8]> {
 
     while let Some((&len, tail)) = rest.split_first() {
         let (datagram, remainder) = tail.split_at(usize::from(len).min(tail.len()));
+
         datagrams.push(datagram);
         rest = remainder;
     }
@@ -48,6 +51,7 @@ pub fn packets(data: &[u8]) -> Vec<&[u8]> {
     while let Some((prefix, tail)) = rest.split_at_checked(LENGTH_PREFIX) {
         let length = usize::from(u16::from_be_bytes([prefix[0], prefix[1]]));
         let (packet, remainder) = tail.split_at(length.min(tail.len()));
+
         packets.push(packet);
         rest = remainder;
     }

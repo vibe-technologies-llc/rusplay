@@ -1,5 +1,4 @@
-use std::marker::PhantomData;
-use std::ptr;
+use std::{marker::PhantomData, ptr};
 
 /// A type that bypasses `#[warn(improper_ctypes)]` checks of FFI safe types.
 /// This type is meant to roundtrip a reference to a type `T` with lifetime `'a`
