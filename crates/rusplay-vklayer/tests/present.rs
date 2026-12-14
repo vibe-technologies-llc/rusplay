@@ -9,6 +9,7 @@ use std::{
     fs,
     os::fd::AsFd,
     path::{Path, PathBuf},
+    process::Command,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -16,6 +17,7 @@ use std::{
 use ash::{ext, khr, vk};
 use rusplay_capture::{
     DrmFourcc, FormatModifiers, Frame, FrameBuffer, GameCapture, GameOptions, GameSocketAddress,
+    PassThroughColor,
 };
 use rusplay_core::{ColorPrimaries, HdrLevels, Resolution, TransferFunction};
 use rusplay_scale::{DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane};
@@ -143,11 +145,26 @@ unsafe fn create_swapchain(
 }
 
 fn layer_library() -> Option<PathBuf> {
-    env::current_exe()
-        .ok()?
-        .ancestors()
-        .map(|directory| directory.join(LAYER_LIBRARY))
-        .find(|library| library.exists())
+    let build = Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "--quiet",
+            "--package",
+            "rusplay-vklayer",
+            "--lib",
+            "--message-format=json",
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()
+        .filter(|build| build.status.success())?;
+
+    String::from_utf8_lossy(&build.stdout)
+        .lines()
+        .filter(|line| line.contains("\"compiler-artifact\""))
+        .flat_map(|line| line.split('"'))
+        .find(|piece| piece.ends_with(LAYER_LIBRARY))
+        .map(PathBuf::from)
 }
 
 fn write_manifest(directory: &Path, library: &Path) {
@@ -580,7 +597,7 @@ fn capture_case(case: &Case) {
         hdr: HdrLevels::default(),
         fence_timeout: Duration::from_secs(1),
         formats: vec![FormatModifiers::new(fourcc, modifiers.clone())],
-        pass_through: Default::default(),
+        pass_through: PassThroughColor::Wine,
     })
     .unwrap();
 

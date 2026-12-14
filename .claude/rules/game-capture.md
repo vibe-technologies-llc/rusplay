@@ -151,7 +151,9 @@ swapchain keeps all of its bits.
   leased frames releasing on drop, supersede, refusal, an unsignalled fence, the newest
   connection winning, a frame before `Hello`) and the colour table.
 - `rusplay-host/src/game.rs`: the switch with synthetic handoffs.
-- `rusplay-vklayer/tests/present.rs` loads the built layer explicitly (a temporary manifest,
+- `rusplay-vklayer/tests/present.rs` builds the layer with `$CARGO build -p rusplay-vklayer --lib`
+  and takes the library path from cargo's JSON artifact message (nextest does not refresh the
+  uplifted `target/debug/librusplay_vklayer.so`, so a path search loads a stale layer), then loads it explicitly (a temporary manifest,
   `VK_LAYER_PATH`, implicit layers disabled) into a Vulkan app presenting to a
   `VK_EXT_headless_surface` swapchain, receives the frame through `GameCapture`, imports it with
   `DmaBufImporter` and reads the cleared colour back. The 10-bit sRGB, HDR10 and scRGB cases skip

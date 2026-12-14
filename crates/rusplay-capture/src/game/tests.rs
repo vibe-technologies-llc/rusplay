@@ -250,7 +250,7 @@ fn a_colour_space_with_no_model_is_refused_and_released_at_once() {
     let layer = FakeLayer::connect(&path);
 
     layer.handshake();
-    layer.announce(2, XR24, SurfaceColor::PassThrough);
+    layer.announce(2, XR24, SurfaceColor::Other(1_000_104_007));
     layer.present(2, 0, 0, None);
 
     let released = layer.receive();
@@ -425,8 +425,8 @@ fn metadata_overrides_only_hdr_levels_and_bad_metadata_is_ignored() {
 #[test]
 fn wine_pass_through_reads_by_format_and_can_be_refused() {
     let hdr10 = interpret_pass_through(XR30, SurfaceColor::PassThrough, PassThroughColor::Wine);
-    let srgb = interpret_pass_through(XR24, SurfaceColor::PassThrough, PassThroughColor::Wine);
-    let scrgb = interpret_pass_through(
+    let eight_bit = interpret_pass_through(XR24, SurfaceColor::PassThrough, PassThroughColor::Wine);
+    let half_float = interpret_pass_through(
         SCRGB_FOURCC,
         SurfaceColor::PassThrough,
         PassThroughColor::Wine,
@@ -435,8 +435,8 @@ fn wine_pass_through_reads_by_format_and_can_be_refused() {
     let named = interpret_pass_through(XR30, SurfaceColor::SrgbNonlinear, PassThroughColor::Wine);
 
     assert_eq!(hdr10, SurfaceColor::Hdr10St2084);
-    assert_eq!(srgb, SurfaceColor::SrgbNonlinear);
-    assert_eq!(scrgb, SurfaceColor::ExtendedSrgbLinear);
+    assert_eq!(eight_bit, SurfaceColor::SrgbNonlinear);
+    assert_eq!(half_float, SurfaceColor::ExtendedSrgbLinear);
     assert_eq!(refused, SurfaceColor::PassThrough);
     assert_eq!(named, SurfaceColor::SrgbNonlinear);
 }
