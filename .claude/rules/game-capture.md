@@ -111,8 +111,16 @@ swapchain keeps all of its bits.
   `DISPLAY_P3_NONLINEAR` → Display P3 sRGB, `HDR10_ST2084` → BT.2020 PQ, `HDR10_HLG` → BT.2020
   HLG, all full range; `EXTENDED_SRGB_LINEAR` with `AB4H` → BT.2020 PQ, because the host's
   `ScrgbEncoder` turns scRGB into PQ (as for Windows desktop capture). HDR metadata becomes
-  `HdrLevels::mastering`/`content_light` when valid, otherwise the configured levels stay. Any
-  other pairing (linear BT.709/BT.2020/P3, pass-through, scRGB in a UNORM format, FP16 in sRGB)
+  `HdrLevels::mastering`/`content_light` when valid, otherwise the configured levels stay.
+  `PASS_THROUGH` is first read by `interpret_pass_through` under `capture.game.pass_through`
+  (`wine`, the default, or `refuse`). Wine's Wayland driver (Proton 11, HDR on unless
+  `DXVK_NO_HDR`) gives the host Vulkan driver `PASS_THROUGH` and sets the colour itself on the
+  Wayland surface through `wp_color_management_v1` (KWin's `windows_bt2100` and `windows_scrgb`
+  descriptions), so the layer never sees `HDR10_ST2084`. Under `wine` a 10-bit format reads as
+  `HDR10_ST2084`, `AB4H` as `EXTENDED_SRGB_LINEAR` and an 8-bit one as sRGB; `refuse` refuses
+  pass-through like any unmodelled space. Witcher 3 (vkd3d-proton) presents `XR30` pass-through
+  in HDR. The host prints each connection and each swapchain's format, colour space and outcome
+  to stderr. Any other pairing (linear BT.709/BT.2020/P3, pass-through under `refuse`, scRGB in a UNORM format, FP16 in sRGB)
   is refused: the frame is released at once and counted in `refused`.
 - `GameSwitch` (with the `pipewire` feature) wraps the lead display's PipeWire source in
   `feed_from_session` when `capture.game.enabled` (default on): a game frame always wins; while

@@ -45,7 +45,10 @@ pub use crate::{
 };
 #[cfg(target_os = "linux")]
 pub use crate::{
-    game::{GAME_FORMATS, GameCapture, GameOptions, GameStats, describe as describe_game_color},
+    game::{
+        GAME_FORMATS, GameCapture, GameOptions, GameStats, describe as describe_game_color,
+        interpret_pass_through,
+    },
     portal::{PortalSession, PortalStream, SharedScreencast, portal_resolution},
     token::{RestoreTokenStore, default_path as default_restore_token_path},
 };

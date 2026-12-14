@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use rusplay_config::PassThroughColor;
 use rusplay_core::{
     BufferLease, Chromaticities, Chromaticity, ColorPrimaries, ColorRange, ColorSpace,
     ContentLightLevel, DrmFourcc, Frame, FrameBuffer, HdrLevels, Luminance, MasteringDisplay,
@@ -42,6 +43,7 @@ pub struct GameOptions {
     pub hdr: HdrLevels,
     pub fence_timeout: Duration,
     pub formats: Vec<FormatModifiers>,
+    pub pass_through: PassThroughColor,
 }
 
 impl GameOptions {
@@ -258,6 +260,7 @@ impl Worker {
                 }
                 session.greeted = true;
                 GameStats::count(&self.stats.connections);
+                eprintln!("game capture: {} (pid {}) connected", hello.name, hello.pid);
                 return greet(&session.channel, &self.options.formats);
             }
             _ if !session.greeted => return Step::Close,
@@ -271,6 +274,7 @@ impl Worker {
                 {
                     return Step::Close;
                 }
+                report_swapchain(&info, &self.options);
                 session.sets.insert(
                     info.generation,
                     BufferSet {
@@ -326,7 +330,8 @@ impl Worker {
         let buffer = set.slots.get(usize::from(ready.slot))?.as_ref()?;
         let format = DrmFourcc(set.info.fourcc);
 
-        let color = describe(format, set.info.color, set.metadata, self.options.hdr)?;
+        let surface = interpret_pass_through(format, set.info.color, self.options.pass_through);
+        let color = describe(format, surface, set.metadata, self.options.hdr)?;
         let fd = buffer.fd.try_clone().ok()?;
         let channel = Arc::clone(&session.channel);
         let (generation, slot) = (ready.generation, ready.slot);
@@ -347,6 +352,22 @@ impl Worker {
                 }),
             },
         })
+    }
+}
+
+fn report_swapchain(info: &SwapchainInfo, options: &GameOptions) {
+    let format = DrmFourcc(info.fourcc);
+    let color = interpret_pass_through(format, info.color, options.pass_through);
+
+    match describe(format, color, None, options.hdr) {
+        Some(color) => eprintln!(
+            "game capture: swapchain {}x{} {format:?} {:?} streams as {:?} {:?}",
+            info.width, info.height, info.color, color.primaries, color.transfer
+        ),
+        None => eprintln!(
+            "game capture: swapchain {}x{} {format:?} {:?} is refused, the desktop stays",
+            info.width, info.height, info.color
+        ),
     }
 }
 
@@ -392,6 +413,23 @@ fn store_buffer(session: &mut Session, info: &BufferInfo, fd: Option<OwnedFd>) -
     });
 
     Step::Continue
+}
+
+pub fn interpret_pass_through(
+    format: DrmFourcc,
+    color: SurfaceColor,
+    policy: PassThroughColor,
+) -> SurfaceColor {
+    if color != SurfaceColor::PassThrough || policy == PassThroughColor::Refuse {
+        return color;
+    }
+
+    match &format.0.to_le_bytes() {
+        b"XR30" | b"XB30" => SurfaceColor::Hdr10St2084,
+        b"XR24" | b"XB24" => SurfaceColor::SrgbNonlinear,
+        _ if format == SCRGB_FOURCC => SurfaceColor::ExtendedSrgbLinear,
+        _ => color,
+    }
 }
 
 pub fn describe(

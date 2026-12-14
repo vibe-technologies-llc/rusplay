@@ -230,6 +230,7 @@ const CHROMA_SITINGS: &[&str] = &["left", "center"];
 const SOURCE_KINDS: &[&str] = &["monitor", "window", "any", "virtual"];
 const CURSOR_MODES: &[&str] = &["hidden", "embedded", "metadata"];
 const INITIAL_DISPLAYS: &[&str] = &["first", "all"];
+const PASS_THROUGH_COLORS: &[&str] = &["wine", "refuse"];
 const SCALE_FILTERS: &[&str] = &[
     "bilinear",
     "hermite",
@@ -1978,6 +1979,14 @@ pub static FIELDS: &[Field] = &[
         },
     )
     .unit("ms"),
+    field(
+        Audience::Host,
+        Section::Capture,
+        "Game capture",
+        "capture.game.pass_through",
+        "Pass-through colour",
+        Kind::Choice(PASS_THROUGH_COLORS),
+    ),
     field(
         Audience::Host,
         Section::Capture,

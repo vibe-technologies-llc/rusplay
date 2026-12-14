@@ -580,6 +580,7 @@ fn capture_case(case: &Case) {
         hdr: HdrLevels::default(),
         fence_timeout: Duration::from_secs(1),
         formats: vec![FormatModifiers::new(fourcc, modifiers.clone())],
+        pass_through: Default::default(),
     })
     .unwrap();
 

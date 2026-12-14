@@ -18,6 +18,7 @@ fn options(socket: &SocketAddress) -> GameOptions {
             FormatModifiers::new(XR30, [LINEAR]),
             FormatModifiers::new(XR24, [LINEAR, 7]),
         ],
+        pass_through: PassThroughColor::Wine,
     }
 }
 
@@ -419,4 +420,23 @@ fn metadata_overrides_only_hdr_levels_and_bad_metadata_is_ignored() {
     assert_eq!(sdr.hdr, configured);
     assert_eq!(hdr.hdr.mastering, configured.mastering);
     assert_eq!(hdr.hdr.content_light, configured.content_light);
+}
+
+#[test]
+fn wine_pass_through_reads_by_format_and_can_be_refused() {
+    let hdr10 = interpret_pass_through(XR30, SurfaceColor::PassThrough, PassThroughColor::Wine);
+    let srgb = interpret_pass_through(XR24, SurfaceColor::PassThrough, PassThroughColor::Wine);
+    let scrgb = interpret_pass_through(
+        SCRGB_FOURCC,
+        SurfaceColor::PassThrough,
+        PassThroughColor::Wine,
+    );
+    let refused = interpret_pass_through(XR30, SurfaceColor::PassThrough, PassThroughColor::Refuse);
+    let named = interpret_pass_through(XR30, SurfaceColor::SrgbNonlinear, PassThroughColor::Wine);
+
+    assert_eq!(hdr10, SurfaceColor::Hdr10St2084);
+    assert_eq!(srgb, SurfaceColor::SrgbNonlinear);
+    assert_eq!(scrgb, SurfaceColor::ExtendedSrgbLinear);
+    assert_eq!(refused, SurfaceColor::PassThrough);
+    assert_eq!(named, SurfaceColor::SrgbNonlinear);
 }

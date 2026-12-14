@@ -125,12 +125,21 @@ impl CaptureConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PassThroughColor {
+    #[default]
+    Wine,
+    Refuse,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GameCaptureConfig {
     pub enabled: bool,
     pub socket: Option<PathBuf>,
     pub idle_ms: u32,
+    pub pass_through: PassThroughColor,
 }
 
 impl Default for GameCaptureConfig {
@@ -139,6 +148,7 @@ impl Default for GameCaptureConfig {
             enabled: true,
             socket: None,
             idle_ms: 500,
+            pass_through: PassThroughColor::default(),
         }
     }
 }

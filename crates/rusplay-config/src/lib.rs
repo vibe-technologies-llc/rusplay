@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 pub use crate::{
     adapter::MediaFoundationAdapter,
     audio::{AudioConfig, FlacConfig, MicrophoneConfig, OpusConfig, OpusFrameDuration},
-    capture::{CaptureConfig, CursorMode, GameCaptureConfig, InitialDisplay, SourceKind},
+    capture::{
+        CaptureConfig, CursorMode, GameCaptureConfig, InitialDisplay, PassThroughColor, SourceKind,
+    },
     choice::{
         ChromaChoice, CodecChoice, DepthChoice, EightBitSourceDepth, FrameRateChoice,
         PixelFormatChoice, StreamColorMode, UNDETECTED_FRAME_RATE, UNNEGOTIATED_CODEC,
@@ -440,6 +442,7 @@ mod tests {
             enabled = false
             socket = "/run/user/1000/rusplay/other.sock"
             idle_ms = 1000
+            pass_through = "refuse"
             "#,
         )
         .unwrap();
@@ -458,6 +461,11 @@ mod tests {
 
         assert!(!parsed.capture.game.enabled);
         assert_eq!(parsed.capture.game.idle_ms, 1000);
+        assert_eq!(parsed.capture.game.pass_through, PassThroughColor::Refuse);
+        assert_eq!(
+            Config::default().capture.game.pass_through,
+            PassThroughColor::Wine
+        );
         assert_eq!(
             parsed.capture.game.socket.as_deref(),
             Some(Path::new("/run/user/1000/rusplay/other.sock"))

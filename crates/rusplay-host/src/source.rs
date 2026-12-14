@@ -400,6 +400,7 @@ mod portal {
             hdr: config.video.color.hdr,
             fence_timeout: Duration::from_millis(u64::from(config.capture.dmabuf_fence_timeout_ms)),
             formats: game_formats(importable),
+            pass_through: game.pass_through,
         })?))
     }
 
