@@ -1,5 +1,7 @@
 use std::{io, path::PathBuf};
 
+use crate::SocketAddress;
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
     #[error("message ends before its fields")]
@@ -28,22 +30,20 @@ pub enum GamecapError {
     Decode(#[from] DecodeError),
     #[error("encoded message of {0} bytes exceeds the limit")]
     MessageTooLong(usize),
-    #[error("XDG_RUNTIME_DIR is not set")]
-    RuntimeDirUnset,
     #[error("cannot create socket directory {path}")]
     CreateDirectory {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("socket path {path} is too long")]
-    PathTooLong {
-        path: PathBuf,
+    #[error("socket address {address} is too long")]
+    AddressTooLong {
+        address: SocketAddress,
         #[source]
         source: io::Error,
     },
-    #[error("another host already listens on {path}")]
-    SocketInUse { path: PathBuf },
+    #[error("another host already listens on {address}")]
+    SocketInUse { address: SocketAddress },
     #[error("cannot remove stale socket {path}")]
     StaleSocket {
         path: PathBuf,
@@ -52,21 +52,21 @@ pub enum GamecapError {
     },
     #[error("cannot create socket")]
     Socket(#[source] io::Error),
-    #[error("cannot bind {path}")]
+    #[error("cannot bind {address}")]
     Bind {
-        path: PathBuf,
+        address: SocketAddress,
         #[source]
         source: io::Error,
     },
-    #[error("cannot listen on {path}")]
+    #[error("cannot listen on {address}")]
     Listen {
-        path: PathBuf,
+        address: SocketAddress,
         #[source]
         source: io::Error,
     },
-    #[error("cannot connect to {path}")]
+    #[error("cannot connect to {address}")]
     Connect {
-        path: PathBuf,
+        address: SocketAddress,
         #[source]
         source: io::Error,
     },

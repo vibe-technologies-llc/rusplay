@@ -19,6 +19,8 @@ mod portal;
 mod token;
 
 pub use rusplay_core::{BufferLease, DrmFourcc, Frame, FrameBuffer, Plane, ShmBytes};
+#[cfg(target_os = "linux")]
+pub use rusplay_gamecap::SocketAddress as GameSocketAddress;
 
 #[cfg(windows)]
 pub use crate::dxgi::{DxgiCapture, DxgiOptions, DxgiOutput, check_source, desktop_outputs};

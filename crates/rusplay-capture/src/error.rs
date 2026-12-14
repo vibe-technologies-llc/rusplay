@@ -28,9 +28,6 @@ pub enum CaptureError {
     #[cfg(target_os = "linux")]
     #[error("the game capture socket could not be opened")]
     GameListen(#[source] rusplay_gamecap::GamecapError),
-    #[cfg(target_os = "linux")]
-    #[error("the game capture socket has no default location")]
-    GameSocketPath(#[source] rusplay_gamecap::GamecapError),
     #[error("the game capture thread could not be spawned")]
     GameThreadSpawn(#[source] io::Error),
     #[error("the game capture listener stopped")]

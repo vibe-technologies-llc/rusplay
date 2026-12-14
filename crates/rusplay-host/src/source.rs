@@ -276,8 +276,9 @@ mod portal {
 
     use rusplay_capture::{
         CaptureError, CaptureSource, CursorUpdate, DrmFourcc, FormatModifiers, Frame, GAME_FORMATS,
-        GameCapture, GameOptions, OutputOffer, PipeWireCapture, PortalSession, PortalStream,
-        RestoreTokenStore, ShmFallback, Signal, SourceRefresh, StreamOptions, Subscriber,
+        GameCapture, GameOptions, GameSocketAddress, OutputOffer, PipeWireCapture, PortalSession,
+        PortalStream, RestoreTokenStore, ShmFallback, Signal, SourceRefresh, StreamOptions,
+        Subscriber,
     };
     use rusplay_config::Config;
     use rusplay_priority::{ThreadRole, ThreadTuning};
@@ -387,10 +388,12 @@ mod portal {
             return Ok(None);
         }
 
-        let socket = match &game.socket {
-            Some(socket) => socket.clone(),
-            None => GameOptions::default_socket()?,
-        };
+        let socket = game
+            .socket
+            .as_deref()
+            .map_or_else(GameOptions::default_socket, |socket| {
+                GameSocketAddress::from_setting(socket.as_os_str())
+            });
 
         Ok(Some(GameCapture::listen(GameOptions {
             socket,

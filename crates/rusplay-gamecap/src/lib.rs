@@ -1,3 +1,4 @@
+mod address;
 #[cfg(target_os = "linux")]
 mod channel;
 mod color;
@@ -6,8 +7,9 @@ mod message;
 mod wire;
 
 #[cfg(target_os = "linux")]
-pub use crate::channel::{Channel, Listener, Received, default_socket_path, wait_any};
+pub use crate::channel::{Channel, Listener, Received, default_socket_address, wait_any};
 pub use crate::{
+    address::SocketAddress,
     color::{HdrMetadata, SurfaceColor},
     error::{DecodeError, GamecapError},
     message::{
@@ -22,5 +24,5 @@ pub const MAX_SLOTS: u8 = 8;
 pub const MAX_MODIFIERS: usize = 64;
 pub const MAX_NAME_LEN: usize = 64;
 pub const SOCKET_ENV: &str = "RUSPLAY_GAME_CAPTURE_SOCKET";
-pub const SOCKET_DIRECTORY: &str = "rusplay";
-pub const SOCKET_NAME: &str = "game-capture.sock";
+pub const SOCKET_NAME_PREFIX: &str = "rusplay-game-capture-";
+pub const ABSTRACT_PREFIX: &str = "@";

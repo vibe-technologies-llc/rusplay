@@ -452,6 +452,10 @@ mod tests {
 
         empty.capture.game.socket = Some(PathBuf::new());
 
+        let mut unnamed = Config::default();
+
+        unnamed.capture.game.socket = Some(PathBuf::from("@"));
+
         assert!(!parsed.capture.game.enabled);
         assert_eq!(parsed.capture.game.idle_ms, 1000);
         assert_eq!(
@@ -465,6 +469,10 @@ mod tests {
         ));
         assert!(matches!(
             empty.validate(),
+            Err(ConfigError::EmptyGameSocket)
+        ));
+        assert!(matches!(
+            unnamed.validate(),
             Err(ConfigError::EmptyGameSocket)
         ));
     }

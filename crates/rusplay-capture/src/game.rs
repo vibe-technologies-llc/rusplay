@@ -1,7 +1,6 @@
 use std::{
     collections::HashMap,
     os::fd::{AsFd, OwnedFd},
-    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -17,7 +16,8 @@ use rusplay_core::{
 };
 use rusplay_gamecap::{
     BufferInfo, Channel, FrameReady, HdrMetadata, HostMessage, LayerMessage, Listener,
-    MAX_MESSAGE_LEN, MAX_SLOTS, PROTOCOL_VERSION, SurfaceColor, SwapchainInfo, wait_any,
+    MAX_MESSAGE_LEN, MAX_SLOTS, PROTOCOL_VERSION, SocketAddress, SurfaceColor, SwapchainInfo,
+    wait_any,
 };
 
 use crate::{
@@ -38,15 +38,15 @@ const THREAD_NAME: &str = "rusplay-game-capture";
 
 #[derive(Clone, Debug)]
 pub struct GameOptions {
-    pub socket: PathBuf,
+    pub socket: SocketAddress,
     pub hdr: HdrLevels,
     pub fence_timeout: Duration,
     pub formats: Vec<FormatModifiers>,
 }
 
 impl GameOptions {
-    pub fn default_socket() -> Result<PathBuf, CaptureError> {
-        rusplay_gamecap::default_socket_path().map_err(CaptureError::GameSocketPath)
+    pub fn default_socket() -> SocketAddress {
+        rusplay_gamecap::default_socket_address()
     }
 }
 

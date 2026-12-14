@@ -1,7 +1,6 @@
 use std::{
     fs,
     os::fd::BorrowedFd,
-    path::Path,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicU8, AtomicU64, Ordering},
@@ -13,14 +12,13 @@ use std::{
 use parking_lot::Mutex;
 use rusplay_gamecap::{
     Channel, GamecapError, Hello, HostMessage, LayerMessage, MAX_MESSAGE_LEN, PROTOCOL_VERSION,
-    default_socket_path,
+    SocketAddress, default_socket_address,
 };
 
 pub(crate) const SLOT_FREE: u8 = 0;
 pub(crate) const SLOT_HELD: u8 = 1;
 
 const RECONNECT_INTERVAL: Duration = Duration::from_secs(1);
-const NO_PATH_INTERVAL: Duration = Duration::from_secs(5);
 const READ_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
@@ -121,19 +119,16 @@ impl Link {
 
     fn run(&self) {
         loop {
-            let Ok(path) = default_socket_path() else {
-                thread::sleep(NO_PATH_INTERVAL);
-                continue;
-            };
+            let address = default_socket_address();
 
-            match Channel::connect(&path) {
-                Ok(channel) => self.serve(&path, channel),
-                Err(_) => thread::sleep(RECONNECT_INTERVAL),
+            match Channel::connect(&address) {
+                Ok(channel) if channel.require_same_user().is_ok() => self.serve(&address, channel),
+                Ok(_) | Err(_) => thread::sleep(RECONNECT_INTERVAL),
             }
         }
     }
 
-    fn serve(&self, path: &Path, channel: Channel) {
+    fn serve(&self, address: &SocketAddress, channel: Channel) {
         let hello = LayerMessage::Hello(Hello {
             version: PROTOCOL_VERSION,
             pid: std::process::id(),
@@ -141,10 +136,7 @@ impl Link {
         });
 
         if let Err(error) = channel.send_layer(&hello, None) {
-            eprintln!(
-                "rusplay game capture: cannot greet {}: {error}",
-                path.display()
-            );
+            eprintln!("rusplay game capture: cannot greet {address}: {error}");
             thread::sleep(RECONNECT_INTERVAL);
             return;
         }

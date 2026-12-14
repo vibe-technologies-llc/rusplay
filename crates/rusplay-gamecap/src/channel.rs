@@ -1,12 +1,12 @@
 use std::{
-    env, fs,
+    fs,
     io::{self, IoSlice, IoSliceMut},
     mem::MaybeUninit,
     os::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt},
     },
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
@@ -22,25 +22,12 @@ use rustix::{
     process::getuid,
 };
 
-use crate::{
-    GamecapError, HostMessage, LayerMessage, MAX_MESSAGE_LEN, SOCKET_DIRECTORY, SOCKET_ENV,
-    SOCKET_NAME,
-};
+use crate::{GamecapError, HostMessage, LayerMessage, MAX_MESSAGE_LEN, SocketAddress};
 
 const LISTEN_BACKLOG: i32 = 4;
 
-pub fn default_socket_path() -> Result<PathBuf, GamecapError> {
-    if let Some(path) = env::var_os(SOCKET_ENV).filter(|path| !path.is_empty()) {
-        return Ok(PathBuf::from(path));
-    }
-
-    let runtime = env::var_os("XDG_RUNTIME_DIR")
-        .filter(|path| !path.is_empty())
-        .ok_or(GamecapError::RuntimeDirUnset)?;
-
-    Ok(PathBuf::from(runtime)
-        .join(SOCKET_DIRECTORY)
-        .join(SOCKET_NAME))
+pub fn default_socket_address() -> SocketAddress {
+    SocketAddress::from_env_or_user(getuid().as_raw())
 }
 
 fn seqpacket() -> Result<OwnedFd, GamecapError> {
@@ -53,9 +40,13 @@ fn seqpacket() -> Result<OwnedFd, GamecapError> {
     .map_err(|errno| GamecapError::Socket(errno.into()))
 }
 
-fn address(path: &Path) -> Result<SocketAddrUnix, GamecapError> {
-    SocketAddrUnix::new(path).map_err(|errno| GamecapError::PathTooLong {
-        path: path.to_path_buf(),
+fn unix_address(address: &SocketAddress) -> Result<SocketAddrUnix, GamecapError> {
+    match address {
+        SocketAddress::Abstract(name) => SocketAddrUnix::new_abstract_name(name),
+        SocketAddress::Path(path) => SocketAddrUnix::new(path.as_path()),
+    }
+    .map_err(|errno| GamecapError::AddressTooLong {
+        address: address.clone(),
         source: errno.into(),
     })
 }
@@ -93,11 +84,11 @@ pub struct Channel {
 }
 
 impl Channel {
-    pub fn connect(path: &Path) -> Result<Self, GamecapError> {
+    pub fn connect(address: &SocketAddress) -> Result<Self, GamecapError> {
         let fd = seqpacket()?;
 
-        connect(&fd, &address(path)?).map_err(|errno| GamecapError::Connect {
-            path: path.to_path_buf(),
+        connect(&fd, &unix_address(address)?).map_err(|errno| GamecapError::Connect {
+            address: address.clone(),
             source: errno.into(),
         })?;
 
@@ -225,50 +216,58 @@ impl AsFd for Channel {
 #[derive(Debug)]
 pub struct Listener {
     fd: OwnedFd,
-    path: PathBuf,
-    inode: (u64, u64),
+    address: SocketAddress,
+    inode: Option<(u64, u64)>,
 }
 
 impl Listener {
-    pub fn bind(path: &Path) -> Result<Self, GamecapError> {
-        if let Some(parent) = path.parent().filter(|parent| !parent.exists()) {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(parent)
-                .map_err(|source| GamecapError::CreateDirectory {
-                    path: parent.to_path_buf(),
-                    source,
-                })?;
+    pub fn bind(address: &SocketAddress) -> Result<Self, GamecapError> {
+        if let Some(path) = address.path() {
+            prepare_path(path)?;
         }
-
-        remove_stale(path)?;
 
         let fd = seqpacket()?;
 
-        bind(&fd, &address(path)?).map_err(|errno| GamecapError::Bind {
-            path: path.to_path_buf(),
-            source: errno.into(),
-        })?;
+        match bind(&fd, &unix_address(address)?) {
+            Ok(()) => {}
+            Err(Errno::ADDRINUSE) if address.path().is_none() => {
+                return Err(GamecapError::SocketInUse {
+                    address: address.clone(),
+                });
+            }
+            Err(errno) => {
+                return Err(GamecapError::Bind {
+                    address: address.clone(),
+                    source: errno.into(),
+                });
+            }
+        }
         listen(&fd, LISTEN_BACKLOG).map_err(|errno| GamecapError::Listen {
-            path: path.to_path_buf(),
+            address: address.clone(),
             source: errno.into(),
         })?;
 
-        let metadata = fs::symlink_metadata(path).map_err(|source| GamecapError::Bind {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let inode = match address.path() {
+            Some(path) => {
+                let metadata = fs::symlink_metadata(path).map_err(|source| GamecapError::Bind {
+                    address: address.clone(),
+                    source,
+                })?;
+
+                Some((metadata.dev(), metadata.ino()))
+            }
+            None => None,
+        };
 
         Ok(Self {
             fd,
-            path: path.to_path_buf(),
-            inode: (metadata.dev(), metadata.ino()),
+            address: address.clone(),
+            inode,
         })
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn address(&self) -> &SocketAddress {
+        &self.address
     }
 
     pub fn wait_readable(&self, timeout: Duration) -> Result<bool, GamecapError> {
@@ -291,13 +290,32 @@ impl AsFd for Listener {
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        let ours = fs::symlink_metadata(&self.path)
-            .is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == self.inode);
+        let (Some(path), Some(inode)) = (self.address.path(), self.inode) else {
+            return;
+        };
+
+        let ours = fs::symlink_metadata(path)
+            .is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == inode);
 
         if ours {
-            let _ = fs::remove_file(&self.path);
+            let _ = fs::remove_file(path);
         }
     }
+}
+
+fn prepare_path(path: &Path) -> Result<(), GamecapError> {
+    if let Some(parent) = path.parent().filter(|parent| !parent.exists()) {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)
+            .map_err(|source| GamecapError::CreateDirectory {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+    }
+
+    remove_stale(path)
 }
 
 fn remove_stale(path: &Path) -> Result<(), GamecapError> {
@@ -318,10 +336,11 @@ fn remove_stale(path: &Path) -> Result<(), GamecapError> {
             source: io::Error::from(io::ErrorKind::AlreadyExists),
         });
     }
-    if Channel::connect(path).is_ok() {
-        return Err(GamecapError::SocketInUse {
-            path: path.to_path_buf(),
-        });
+
+    let address = SocketAddress::Path(path.to_path_buf());
+
+    if Channel::connect(&address).is_ok() {
+        return Err(GamecapError::SocketInUse { address });
     }
 
     fs::remove_file(path).map_err(|source| GamecapError::StaleSocket {
@@ -341,9 +360,10 @@ mod tests {
     fn a_message_and_its_descriptor_cross_the_socket() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("nested").join("game.sock");
-        let listener = Listener::bind(&path).unwrap();
+        let address = SocketAddress::Path(path.clone());
+        let listener = Listener::bind(&address).unwrap();
 
-        let layer = Channel::connect(&path).unwrap();
+        let layer = Channel::connect(&address).unwrap();
         let host = listener.accept().unwrap();
 
         let mut file = tempfile::tempfile().unwrap();
@@ -393,17 +413,17 @@ mod tests {
     #[test]
     fn a_stale_socket_is_replaced_and_a_live_one_refused() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("game.sock");
+        let address = SocketAddress::Path(directory.path().join("game.sock"));
 
         let abandoned = seqpacket().unwrap();
 
-        bind(&abandoned, &address(&path).unwrap()).unwrap();
+        bind(&abandoned, &unix_address(&address).unwrap()).unwrap();
         drop(abandoned);
 
-        let replaced = Listener::bind(&path).unwrap();
-        let refused = Listener::bind(&path);
+        let replaced = Listener::bind(&address).unwrap();
+        let refused = Listener::bind(&address);
 
-        assert!(Channel::connect(replaced.path()).is_ok());
+        assert!(Channel::connect(replaced.address()).is_ok());
         assert!(matches!(refused, Err(GamecapError::SocketInUse { .. })));
     }
 
@@ -412,13 +432,34 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("game.sock");
 
-        let listener = Listener::bind(&path).unwrap();
+        let listener = Listener::bind(&SocketAddress::Path(path.clone())).unwrap();
         let existed = path.exists();
 
         drop(listener);
 
         assert!(existed);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_abstract_socket_needs_no_file_and_refuses_a_second_host() {
+        let name = format!("rusplay-gamecap-test-{}", std::process::id());
+        let address = SocketAddress::Abstract(name.into_bytes());
+
+        let listener = Listener::bind(&address).unwrap();
+        let refused = Listener::bind(&address);
+
+        let layer = Channel::connect(&address).unwrap();
+        let host = listener.accept().unwrap();
+
+        assert!(matches!(refused, Err(GamecapError::SocketInUse { .. })));
+
+        layer.require_same_user().unwrap();
+        host.require_same_user().unwrap();
+
+        drop(listener);
+
+        assert!(Listener::bind(&address).is_ok());
     }
 
     #[test]

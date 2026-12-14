@@ -31,8 +31,16 @@ swapchain keeps all of its bits.
   with one fd per message through `SCM_RIGHTS`, non-blocking sends, `ChannelFull` instead of a
   wait), `Listener` (creates the socket directory 0700, removes a stale socket, refuses a live
   one, removes its file on drop only if the inode is still its own) and `wait_any` (poll over
-  several fds). The socket is `$RUSPLAY_GAME_CAPTURE_SOCKET`, else
-  `$XDG_RUNTIME_DIR/rusplay/game-capture.sock`. The host accepts only a peer of its own uid.
+  several fds). The address is a `SocketAddress`: `$RUSPLAY_GAME_CAPTURE_SOCKET` (or
+  `capture.game.socket`), where a leading `@` names an abstract socket and anything else a path,
+  else the abstract socket `@rusplay-game-capture-<uid>`. The default is abstract because Steam
+  runs games in a pressure-vessel container that mounts only chosen entries of `XDG_RUNTIME_DIR`
+  (Wayland, PipeWire, D-Bus), so a file socket there is invisible to the game, while the
+  container shares the host's network namespace, where abstract names live. An abstract name has
+  no file permissions, so both ends check `SO_PEERCRED`: the host accepts only a layer of its own
+  uid and the layer talks only to a host of its own uid (another user could bind the name first).
+  A path socket keeps the 0700 directory, stale-file and drop handling; an abstract one is
+  `SocketInUse` on `EADDRINUSE` and vanishes with its listener.
 - **`rusplay-vklayer`** is the layer, a `cdylib` (`librusplay_vklayer.so`), Linux only
   (`LINUX_ONLY_PACKAGES`). It never panics on a game's thread in practice (release builds abort),
   and any failure leaves the game running uncaptured.
@@ -114,7 +122,7 @@ swapchain keeps all of its bits.
   handoffs, bounded by the idle deadline. Cursor, shared-memory fallback, output offer and refresh
   are the desktop's. A game's size or colour differs from the desktop's, so each switch reopens
   the encoder with a keyframe through the existing resize and `color_mode = "source"` paths.
-- `capture.game.socket` overrides the socket path. A second host on the same socket fails to start
+- `capture.game.socket` overrides the socket address. A second host on the same socket fails to start
   with `GameListen` (the socket is live); turn `capture.game.enabled` off on one of them.
 - `AB4H` imports as `DmaBufFormat::Abgr16161616f` (`Rgba16Float`) and goes through `ScrgbEncoder`
   before the route, the fence staged for that submit (`fenced_upstream`).

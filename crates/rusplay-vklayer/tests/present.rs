@@ -4,7 +4,9 @@
 mod hardware;
 
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     os::fd::AsFd,
     path::{Path, PathBuf},
     sync::mpsc,
@@ -12,7 +14,9 @@ use std::{
 };
 
 use ash::{ext, khr, vk};
-use rusplay_capture::{DrmFourcc, FormatModifiers, Frame, FrameBuffer, GameCapture, GameOptions};
+use rusplay_capture::{
+    DrmFourcc, FormatModifiers, Frame, FrameBuffer, GameCapture, GameOptions, GameSocketAddress,
+};
 use rusplay_core::{ColorPrimaries, HdrLevels, Resolution, TransferFunction};
 use rusplay_scale::{DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane};
 
@@ -551,7 +555,7 @@ fn capture_case(case: &Case) {
         return;
     };
     let directory = tempfile::tempdir().unwrap();
-    let socket = directory.path().join("game-capture.sock");
+    let socket = format!("@rusplay-vklayer-test-{}", std::process::id());
 
     write_manifest(directory.path(), &library);
     unsafe {
@@ -572,7 +576,7 @@ fn capture_case(case: &Case) {
     let modifiers = importer.modifiers(case.dmabuf);
 
     let mut capture = GameCapture::listen(GameOptions {
-        socket,
+        socket: GameSocketAddress::from_setting(OsStr::new(&socket)),
         hdr: HdrLevels::default(),
         fence_timeout: Duration::from_secs(1),
         formats: vec![FormatModifiers::new(fourcc, modifiers.clone())],

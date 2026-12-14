@@ -152,7 +152,9 @@ impl GameCaptureConfig {
         }
 
         match &self.socket {
-            Some(path) if path.as_os_str().is_empty() => Err(ConfigError::EmptyGameSocket),
+            Some(path) if matches!(path.as_os_str().as_encoded_bytes(), b"" | b"@") => {
+                Err(ConfigError::EmptyGameSocket)
+            }
             _ => Ok(()),
         }
     }

@@ -1,4 +1,4 @@
-use std::{io::Write, path::Path};
+use std::io::Write;
 
 use rusplay_gamecap::{BufferInfo, Hello, PlaneLayout};
 
@@ -9,9 +9,9 @@ const XR30: DrmFourcc = DrmFourcc::from_code(*b"XR30");
 const LINEAR: u64 = 0;
 const WAIT: Duration = Duration::from_secs(5);
 
-fn options(socket: &Path) -> GameOptions {
+fn options(socket: &SocketAddress) -> GameOptions {
     GameOptions {
-        socket: socket.to_path_buf(),
+        socket: socket.clone(),
         hdr: HdrLevels::default(),
         fence_timeout: Duration::from_millis(50),
         formats: vec![
@@ -26,7 +26,7 @@ struct FakeLayer {
 }
 
 impl FakeLayer {
-    fn connect(socket: &Path) -> Self {
+    fn connect(socket: &SocketAddress) -> Self {
         let channel = Channel::connect(socket).unwrap();
 
         channel
@@ -120,8 +120,8 @@ impl FakeLayer {
     }
 }
 
-fn socket(directory: &tempfile::TempDir) -> PathBuf {
-    directory.path().join("game-capture.sock")
+fn socket(directory: &tempfile::TempDir) -> SocketAddress {
+    SocketAddress::Path(directory.path().join("game-capture.sock"))
 }
 
 #[test]

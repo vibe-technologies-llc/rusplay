@@ -233,7 +233,7 @@ pub enum ConfigError {
     VirtualFirstFrameTimeoutOutOfRange(u32),
     #[error("game capture idle time {0} ms is outside 50..=10000")]
     GameIdleOutOfRange(u32),
-    #[error("capture.game.socket is set to an empty path")]
+    #[error("capture.game.socket names no socket")]
     EmptyGameSocket,
     #[error("display announcement debounce {0} ms is above 5000")]
     DisplayDebounceOutOfRange(u32),
