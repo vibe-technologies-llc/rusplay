@@ -285,8 +285,11 @@ mod portal {
     use rusplay_scale::{DmaBufFormat, DmaBufImporter};
 
     use crate::{
-        CaptureFeed, FrameSource, Gpu, HostError, displays::DisplayEntry, game::GameSwitch,
-        tuning::TuningRefusals, upload::upload_format_for,
+        CaptureFeed, FrameSource, Gpu, HostError,
+        displays::DisplayEntry,
+        game::{GameRules, GameSwitch},
+        tuning::TuningRefusals,
+        upload::upload_format_for,
     };
 
     const CAPTURE_LOOP_ROLE: ThreadRole = ThreadRole::Frame;
@@ -362,7 +365,10 @@ mod portal {
                     Some(game) => Box::new(GameSwitch::new(
                         desktop,
                         Box::new(game),
-                        Duration::from_millis(u64::from(config.capture.game.idle_ms)),
+                        GameRules {
+                            idle: Duration::from_millis(u64::from(config.capture.game.idle_ms)),
+                            fullscreen_only: config.capture.game.fullscreen_only,
+                        },
                     )),
                     None => desktop,
                 };

@@ -7,6 +7,7 @@ use rusplay_capture::{
     CaptureError, CursorUpdate, Frame, GameCapture, OutputOffer, ShmFallback, Signal,
     SourceRefresh, Subscriber,
 };
+use rusplay_core::Resolution;
 
 use crate::FrameSource;
 
@@ -23,20 +24,27 @@ impl FrameSource for GameCapture {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GameRules {
+    pub(crate) idle: Duration,
+    pub(crate) fullscreen_only: bool,
+}
+
 pub(crate) struct GameSwitch {
     desktop: Box<dyn FrameSource>,
     game: Box<dyn FrameSource>,
-    idle: Duration,
+    rules: GameRules,
     signal: Option<Signal>,
     last_game: Option<Instant>,
     held_desktop: Option<Frame>,
+    desktop_size: Option<Resolution>,
 }
 
 impl GameSwitch {
     pub(crate) fn new(
         desktop: Box<dyn FrameSource>,
         game: Box<dyn FrameSource>,
-        idle: Duration,
+        rules: GameRules,
     ) -> Self {
         let signal = Signal::default();
         let signalled = desktop.signal_frames(&signal) && game.signal_frames(&signal);
@@ -44,28 +52,47 @@ impl GameSwitch {
         Self {
             desktop,
             game,
-            idle,
+            rules,
             signal: signalled.then_some(signal),
             last_game: None,
             held_desktop: None,
+            desktop_size: None,
         }
     }
 
     fn game_ends(&self) -> Option<Instant> {
         self.last_game
-            .map(|at| at + self.idle)
+            .map(|at| at + self.rules.idle)
             .filter(|end| *end > Instant::now())
     }
 
+    fn fills_display(&self, frame: &Frame) -> bool {
+        !self.rules.fullscreen_only
+            || self
+                .desktop_size
+                .is_none_or(|size| size == frame.resolution)
+    }
+
     fn take_ready(&mut self) -> Result<Option<Frame>, CaptureError> {
-        if let Some(frame) = self.game.next_frame(Duration::ZERO)? {
+        let desktop = self.desktop.next_frame(Duration::ZERO)?;
+
+        if let Some(frame) = &desktop {
+            self.desktop_size = Some(frame.resolution);
+        }
+
+        if let Some(frame) = self.game.next_frame(Duration::ZERO)?
+            && self.fills_display(&frame)
+        {
+            if let Some(desktop) = desktop {
+                self.held_desktop = Some(desktop);
+            }
             self.last_game = Some(Instant::now());
             return Ok(Some(frame));
         }
 
         let gaming = self.game_ends().is_some();
 
-        match self.desktop.next_frame(Duration::ZERO)? {
+        match desktop {
             Some(frame) if gaming => {
                 self.held_desktop = Some(frame);
                 Ok(None)
@@ -174,6 +201,10 @@ mod tests {
     }
 
     fn switch() -> (Publisher<Frame>, Publisher<Frame>, GameSwitch) {
+        switch_with(false)
+    }
+
+    fn switch_with(fullscreen_only: bool) -> (Publisher<Frame>, Publisher<Frame>, GameSwitch) {
         let (desktop, desktop_frames) = latest();
         let (game, game_frames) = latest();
 
@@ -184,7 +215,10 @@ mod tests {
             Box::new(Handoff {
                 frames: game_frames,
             }),
-            IDLE,
+            GameRules {
+                idle: IDLE,
+                fullscreen_only,
+            },
         );
 
         (desktop, game, switch)
@@ -253,6 +287,37 @@ mod tests {
         drop(producer.join().unwrap());
 
         assert_eq!(woken, Some((GAME, 7)));
+    }
+
+    #[test]
+    fn a_windowed_game_leaves_the_desktop_and_a_fullscreen_one_takes_it() {
+        let (desktop, game, mut switch) = switch_with(true);
+
+        desktop.replace(frame(DESKTOP, 1));
+        game.replace(frame(GAME, 2));
+
+        let windowed = stamp(&mut switch, Duration::ZERO);
+
+        desktop.replace(frame(DESKTOP, 3));
+
+        let desktop_again = stamp(&mut switch, Duration::ZERO);
+
+        game.replace(frame(DESKTOP, 4));
+
+        let fullscreen = stamp(&mut switch, Duration::ZERO);
+
+        assert_eq!(windowed, Some((DESKTOP, 1)));
+        assert_eq!(desktop_again, Some((DESKTOP, 3)));
+        assert_eq!(fullscreen, Some((DESKTOP, 4)));
+    }
+
+    #[test]
+    fn a_game_before_any_desktop_frame_is_taken_as_fullscreen() {
+        let (_desktop, game, mut switch) = switch_with(true);
+
+        game.replace(frame(GAME, 5));
+
+        assert_eq!(stamp(&mut switch, Duration::ZERO), Some((GAME, 5)));
     }
 
     #[test]

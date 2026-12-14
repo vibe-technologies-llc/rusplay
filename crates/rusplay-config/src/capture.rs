@@ -140,6 +140,7 @@ pub struct GameCaptureConfig {
     pub socket: Option<PathBuf>,
     pub idle_ms: u32,
     pub pass_through: PassThroughColor,
+    pub fullscreen_only: bool,
 }
 
 impl Default for GameCaptureConfig {
@@ -149,6 +150,7 @@ impl Default for GameCaptureConfig {
             socket: None,
             idle_ms: 500,
             pass_through: PassThroughColor::default(),
+            fullscreen_only: true,
         }
     }
 }

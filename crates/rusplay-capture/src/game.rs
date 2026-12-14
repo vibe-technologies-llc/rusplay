@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    os::fd::{AsFd, OwnedFd},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -18,7 +18,7 @@ use rusplay_core::{
 use rusplay_gamecap::{
     BufferInfo, Channel, FrameReady, HdrMetadata, HostMessage, LayerMessage, Listener,
     MAX_MESSAGE_LEN, MAX_SLOTS, PROTOCOL_VERSION, SocketAddress, SurfaceColor, SwapchainInfo,
-    wait_any,
+    attach_write_fence, wait_any,
 };
 
 use crate::{
@@ -105,6 +105,7 @@ impl GameCapture {
             stop: Arc::clone(&stop),
             epoch: Instant::now(),
             session: None,
+            rate: RateReport::new(),
         };
 
         let handle = thread::Builder::new()
@@ -184,6 +185,50 @@ struct Worker {
     stop: Arc<AtomicBool>,
     epoch: Instant,
     session: Option<Session>,
+    rate: RateReport,
+}
+
+struct RateReport {
+    since: Instant,
+    frames: u64,
+    refused: u64,
+}
+
+impl RateReport {
+    const INTERVAL: Duration = Duration::from_secs(5);
+
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            frames: 0,
+            refused: 0,
+        }
+    }
+
+    fn tick(&mut self, stats: &GameStats) {
+        let elapsed = self.since.elapsed();
+
+        if elapsed < Self::INTERVAL {
+            return;
+        }
+
+        let (frames, refused) = (stats.frames(), stats.refused());
+        let delivered = u32::try_from(frames - self.frames).unwrap_or(u32::MAX);
+
+        if delivered > 0 || refused > self.refused {
+            eprintln!(
+                "game capture: {:.1} frames/s received, {} refused",
+                f64::from(delivered) / elapsed.as_secs_f64(),
+                refused - self.refused
+            );
+        }
+
+        *self = Self {
+            since: Instant::now(),
+            frames,
+            refused,
+        };
+    }
 }
 
 impl Worker {
@@ -212,6 +257,7 @@ impl Worker {
             {
                 self.session = None;
             }
+            self.rate.tick(&self.stats);
         }
     }
 
@@ -312,7 +358,9 @@ impl Worker {
             return;
         };
 
-        if let Some(fence) = fence {
+        if let Some(fence) = fence
+            && !attached(&frame, fence.as_fd())
+        {
             let signalled = wait_any(&[fence.as_fd()], self.options.fence_timeout)
                 .is_ok_and(|ready| ready.first().copied().unwrap_or(false));
 
@@ -352,6 +400,13 @@ impl Worker {
                 }),
             },
         })
+    }
+}
+
+fn attached(frame: &Frame, fence: BorrowedFd<'_>) -> bool {
+    match &frame.buffer {
+        FrameBuffer::DmaBuf { fd, .. } => attach_write_fence(fd.as_fd(), fence).is_ok(),
+        _ => false,
     }
 }
 

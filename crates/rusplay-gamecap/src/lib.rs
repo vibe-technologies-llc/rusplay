@@ -3,11 +3,11 @@ mod address;
 mod channel;
 mod color;
 mod error;
+#[cfg(target_os = "linux")]
+mod fence;
 mod message;
 mod wire;
 
-#[cfg(target_os = "linux")]
-pub use crate::channel::{Channel, Listener, Received, default_socket_address, wait_any};
 pub use crate::{
     address::SocketAddress,
     color::{HdrMetadata, SurfaceColor},
@@ -15,6 +15,11 @@ pub use crate::{
     message::{
         BufferInfo, FrameReady, Hello, HostMessage, LayerMessage, PlaneLayout, SwapchainInfo,
     },
+};
+#[cfg(target_os = "linux")]
+pub use crate::{
+    channel::{Channel, Listener, Received, default_socket_address, wait_any},
+    fence::attach_write_fence,
 };
 
 pub const PROTOCOL_VERSION: u16 = 1;

@@ -88,4 +88,6 @@ pub enum GamecapError {
     DescriptorsTruncated,
     #[error("cannot poll")]
     Poll(#[source] io::Error),
+    #[error("cannot attach the frame's fence to its dma-buf")]
+    FenceImport(#[source] io::Error),
 }

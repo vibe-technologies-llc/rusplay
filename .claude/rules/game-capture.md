@@ -58,8 +58,10 @@ swapchain keeps all of its bits.
   `Release { generation, slot }` whenever a frame's `BufferLease` drops.
 - A generation is one set of export buffers: a swapchain's, rebuilt when its size or format
   changes or the host reconnects with other formats. Slots are `FREE` or `HELD`; the layer copies
-  only into a free slot whose fence has signalled, so the host may hold up to three frames (its
-  handoff, mailbox and encode) of the four slots.
+  only into a free slot whose fence has signalled. There are eight slots (`SLOTS`, the protocol's
+  `MAX_SLOTS`): the host can hold four at once (handoff, capture cadence, mailbox, encode), and
+  with four slots the layer found none free and skipped presents, so the stream ran well below
+  the game.
 
 ## Layer
 
@@ -102,11 +104,16 @@ swapchain keeps all of its bits.
   listener and the current connection, the newest connection replacing the old one (a restarted
   game). After `Hello` with the right version it sends `Formats` and `Ready`; a message before
   `Hello`, an undecodable one, more than eight buffer sets or a bad slot closes the connection.
-  For a `Frame` it waits for the sync file up to `capture.dmabuf_fence_timeout_ms` (a timeout
-  still delivers the frame and counts `fence_timeouts`), dups the buffer fd and publishes a
+  For a `Frame` with a sync file it attaches the fence to the dma-buf as a write fence
+  (`attach_write_fence`, `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`), so the host pipeline's
+  `gate_on_writes` stages it as a GPU wait and the listener never blocks on the game's GPU work;
+  only if the kernel refuses does it wait for the sync file up to
+  `capture.dmabuf_fence_timeout_ms` (a timeout still delivers the frame and counts
+  `fence_timeouts`). It dups the buffer fd and publishes a
   `FrameBuffer::DmaBuf` whose lease sends `Release` into the `latest` handoff, so a superseded
   frame is released at once. `GameStats` counts connections, frames, refusals and fence
-  timeouts.
+  timeouts, and every five seconds with traffic the listener prints the received frame rate and
+  refusals to stderr.
 - Colour (`describe`, pure): sRGB → BT.709 sRGB, `BT709_NONLINEAR` → BT.709/BT.709,
   `DISPLAY_P3_NONLINEAR` → Display P3 sRGB, `HDR10_ST2084` → BT.2020 PQ, `HDR10_HLG` → BT.2020
   HLG, all full range; `EXTENDED_SRGB_LINEAR` with `AB4H` → BT.2020 PQ, because the host's
@@ -123,7 +130,12 @@ swapchain keeps all of its bits.
   to stderr. Any other pairing (linear BT.709/BT.2020/P3, pass-through under `refuse`, scRGB in a UNORM format, FP16 in sRGB)
   is refused: the frame is released at once and counted in `refused`.
 - `GameSwitch` (with the `pipewire` feature) wraps the lead display's PipeWire source in
-  `feed_from_session` when `capture.game.enabled` (default on): a game frame always wins; while
+  `feed_from_session` when `capture.game.enabled` (default on). With `capture.game.fullscreen_only`
+  (default on) a game frame counts only when its size equals the latest desktop frame's (the
+  output's native size), so a windowed game leaves the desktop streaming; a game frame before
+  any desktop frame counts. A fullscreen game rendering below the output's resolution (Wine
+  scales it) therefore also streams the desktop, which shows it at 8 bits. A counted game frame
+  wins; while
   the last game frame is younger than `capture.game.idle_ms` (default 500, 50 to 10000) desktop
   frames are only kept (the newest), and once the game goes idle that kept frame goes out at once
   so a static desktop shows without waiting for damage. It waits on one `Signal` attached to both

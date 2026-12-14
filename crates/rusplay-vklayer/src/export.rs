@@ -19,7 +19,7 @@ use crate::{
     link::{Link, SLOT_FREE, SLOT_HELD, SlotStates},
 };
 
-pub(crate) const SLOTS: usize = 4;
+pub(crate) const SLOTS: usize = 8;
 const IDLE_WAIT_NANOS: u64 = 1_000_000_000;
 
 static NEXT_GENERATION: AtomicU32 = AtomicU32::new(1);

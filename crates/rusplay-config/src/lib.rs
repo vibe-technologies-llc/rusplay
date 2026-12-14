@@ -443,6 +443,7 @@ mod tests {
             socket = "/run/user/1000/rusplay/other.sock"
             idle_ms = 1000
             pass_through = "refuse"
+            fullscreen_only = false
             "#,
         )
         .unwrap();
@@ -462,6 +463,8 @@ mod tests {
         assert!(!parsed.capture.game.enabled);
         assert_eq!(parsed.capture.game.idle_ms, 1000);
         assert_eq!(parsed.capture.game.pass_through, PassThroughColor::Refuse);
+        assert!(!parsed.capture.game.fullscreen_only);
+        assert!(Config::default().capture.game.fullscreen_only);
         assert_eq!(
             Config::default().capture.game.pass_through,
             PassThroughColor::Wine
