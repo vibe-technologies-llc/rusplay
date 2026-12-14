@@ -41,6 +41,9 @@ paths:
   250, 10 to 60000) and `virtual_first_frame_timeout_ms` (default 500, 0 to 10000, 0 turns the hold
   off). The client
   side is `video.display_debounce_ms` (default 200, up to 5000). See `host.md` and `client.md`.
+- `capture.game` is the game capture section (`game-capture.md`): `enabled` (default on),
+  `socket` (default unset, the runtime directory's `rusplay/game-capture.sock`; an empty path is
+  `EmptyGameSocket`) and `idle_ms` (default 500, `GameIdleOutOfRange` outside 50 to 10000).
 - Settings that depend on the machine, the display or the source default to `auto`; files carry
   `version = 4`, a version-1 file has its old shipped defaults turned into `auto` on load, a
   file older than version 3 has the old deband thresholds retuned and one older than version 4

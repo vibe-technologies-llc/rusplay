@@ -920,6 +920,7 @@ mod tests {
         base.scaling.deband.limit = 0.75;
         base.capture.restore_token = Some("token".to_owned());
         base.capture.restore_token_file = Some("/tmp/rusplay-token".into());
+        base.capture.game.socket = Some("/tmp/rusplay-game.sock".into());
         base.network.bind_address = "192.168.1.5".parse().unwrap();
         base.peers.host_file = Some("/tmp/rusplay-clients".into());
         base.peers.host_name = Some("living room".to_owned());

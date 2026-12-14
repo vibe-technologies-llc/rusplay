@@ -119,7 +119,7 @@ fn drm_rgb(format: DmaBufFormat, word: u32) -> Option<[f32; 3]> {
         DmaBufFormat::Xbgr2101010 | DmaBufFormat::Abgr2101010 => [ten(0), ten(10), ten(20)],
         DmaBufFormat::Rgbx1010102 => [ten(22), ten(12), ten(2)],
         DmaBufFormat::Bgrx1010102 => [ten(2), ten(12), ten(22)],
-        DmaBufFormat::Nv12 | DmaBufFormat::P010 => return None,
+        DmaBufFormat::Abgr16161616f | DmaBufFormat::Nv12 | DmaBufFormat::P010 => return None,
     })
 }
 
@@ -135,6 +135,11 @@ fn every_rgb_format_reads_back_in_drm_channel_order() {
         let Some(channels) = format.channels() else {
             continue;
         };
+
+        if format == DmaBufFormat::Abgr16161616f {
+            continue;
+        }
+
         let bytes = rgb_bytes(size, format.fourcc());
         let fd = udmabuf(&bytes).unwrap();
         let texture = fixture
@@ -181,6 +186,51 @@ fn every_rgb_format_reads_back_in_drm_channel_order() {
             }
         }
     }
+}
+
+#[test]
+fn half_float_buffers_import_as_rgba16_float() {
+    let Some(mut fixture) = fixture() else {
+        return;
+    };
+    let size = (19, 7);
+    let tight_row = usize::try_from(size.0).unwrap() * 8;
+
+    let texel = |x: u32, y: u32| {
+        [
+            f32::from(u16::try_from(x).unwrap()) * 0.37 - 1.5,
+            f32::from(u16::try_from(y).unwrap()) * 1.75,
+            12.5 - f32::from(u16::try_from(x + y).unwrap()) * 0.5,
+            1.0,
+        ]
+    };
+    let tight: Vec<u8> = (0..size.1)
+        .flat_map(|y| (0..size.0).map(move |x| (x, y)))
+        .flat_map(|(x, y)| texel(x, y))
+        .flat_map(|value| half::f16::from_f32(value).to_le_bytes())
+        .collect();
+    let padded: Vec<u8> = tight
+        .chunks_exact(tight_row)
+        .flat_map(|row| {
+            let mut row = row.to_vec();
+
+            row.resize(usize::try_from(RGB_STRIDE).unwrap(), 0);
+            row
+        })
+        .collect();
+    let fd = udmabuf(&padded).unwrap();
+
+    let format = DmaBufFormat::Abgr16161616f;
+    let texture = fixture
+        .importer
+        .import(&single_plane(&fd, format.fourcc(), size, RGB_STRIDE))
+        .unwrap();
+    let read = testing::download_raw(fixture.gpu, texture.texture(0).unwrap(), 8);
+
+    assert_eq!(texture.format(), format);
+    assert_eq!(texture.channels(), Some(SourceChannels::RGBA));
+    assert!(texture.linear_view().is_none());
+    assert_eq!(read, tight);
 }
 
 fn yuv_settings(size: (u32, u32), depth: BitDepth) -> RgbConvertSettings {

@@ -231,6 +231,10 @@ pub enum ConfigError {
     VirtualResizeIntervalOutOfRange(u32),
     #[error("virtual output first frame timeout {0} ms is above 10000")]
     VirtualFirstFrameTimeoutOutOfRange(u32),
+    #[error("game capture idle time {0} ms is outside 50..=10000")]
+    GameIdleOutOfRange(u32),
+    #[error("capture.game.socket is set to an empty path")]
+    EmptyGameSocket,
     #[error("display announcement debounce {0} ms is above 5000")]
     DisplayDebounceOutOfRange(u32),
     #[error("quality sample interval {0} ms is above 60000")]
@@ -292,6 +296,8 @@ impl ConfigError {
             Self::VirtualFirstFrameTimeoutOutOfRange(_) => {
                 Some("capture.virtual_first_frame_timeout_ms")
             }
+            Self::GameIdleOutOfRange(_) => Some("capture.game.idle_ms"),
+            Self::EmptyGameSocket => Some("capture.game.socket"),
             Self::DisplayDebounceOutOfRange(_) => Some("video.display_debounce_ms"),
             Self::QualityIntervalOutOfRange(_) => Some("video.quality_interval_ms"),
             Self::ZeroReassemblyTimeout => Some("network.reassembly_timeout_ms"),

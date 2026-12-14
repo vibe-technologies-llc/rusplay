@@ -1,4 +1,4 @@
-const LINUX_ONLY_PACKAGES: [&str; 1] = ["rusplay-va"];
+const LINUX_ONLY_PACKAGES: [&str; 2] = ["rusplay-va", "rusplay-vklayer"];
 
 const HOST_PACKAGES: [&str; 4] = [
     "rusplay-capture",

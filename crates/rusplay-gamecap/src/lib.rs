@@ -1,0 +1,26 @@
+#[cfg(target_os = "linux")]
+mod channel;
+mod color;
+mod error;
+mod message;
+mod wire;
+
+#[cfg(target_os = "linux")]
+pub use crate::channel::{Channel, Listener, Received, default_socket_path, wait_any};
+pub use crate::{
+    color::{HdrMetadata, SurfaceColor},
+    error::{DecodeError, GamecapError},
+    message::{
+        BufferInfo, FrameReady, Hello, HostMessage, LayerMessage, PlaneLayout, SwapchainInfo,
+    },
+};
+
+pub const PROTOCOL_VERSION: u16 = 1;
+pub const MAX_MESSAGE_LEN: usize = 1024;
+pub const MAX_PLANES: usize = 4;
+pub const MAX_SLOTS: u8 = 8;
+pub const MAX_MODIFIERS: usize = 64;
+pub const MAX_NAME_LEN: usize = 64;
+pub const SOCKET_ENV: &str = "RUSPLAY_GAME_CAPTURE_SOCKET";
+pub const SOCKET_DIRECTORY: &str = "rusplay";
+pub const SOCKET_NAME: &str = "game-capture.sock";

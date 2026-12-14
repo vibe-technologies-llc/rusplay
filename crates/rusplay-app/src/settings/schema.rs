@@ -1961,6 +1961,35 @@ pub static FIELDS: &[Field] = &[
     field(
         Audience::Host,
         Section::Capture,
+        "Game capture",
+        "capture.game.enabled",
+        "Capture games through the Vulkan layer",
+        Kind::Flag,
+    ),
+    field(
+        Audience::Host,
+        Section::Capture,
+        "Game capture",
+        "capture.game.idle_ms",
+        "Return to the desktop after",
+        Kind::Integer {
+            min: 50,
+            max: 10_000,
+        },
+    )
+    .unit("ms"),
+    field(
+        Audience::Host,
+        Section::Capture,
+        "Game capture",
+        "capture.game.socket",
+        "Layer socket",
+        Kind::Text,
+    )
+    .optional(),
+    field(
+        Audience::Host,
+        Section::Capture,
         "Session",
         "capture.persist_session",
         "Persist session",

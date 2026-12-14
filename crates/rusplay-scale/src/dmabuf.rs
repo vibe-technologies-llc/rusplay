@@ -35,6 +35,7 @@ pub enum DmaBufFormat {
     Rgbx8888,
     Rgbx1010102,
     Bgrx1010102,
+    Abgr16161616f,
     Nv12,
     P010,
 }
@@ -65,6 +66,13 @@ const RGBA8: PlaneSpec = PlaneSpec {
 const RGB10A2: PlaneSpec = PlaneSpec {
     vulkan: vk::Format::A2B10G10R10_UNORM_PACK32,
     texture: wgpu::TextureFormat::Rgb10a2Unorm,
+    linear: None,
+    view_formats: &[],
+    subsampled: false,
+};
+const RGBA16F: PlaneSpec = PlaneSpec {
+    vulkan: vk::Format::R16G16B16A16_SFLOAT,
+    texture: wgpu::TextureFormat::Rgba16Float,
     linear: None,
     view_formats: &[],
     subsampled: false,
@@ -113,7 +121,7 @@ const CHROMA16: PlaneSpec = PlaneSpec {
 };
 
 impl DmaBufFormat {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Xrgb8888,
         Self::Argb8888,
         Self::Xbgr8888,
@@ -126,6 +134,7 @@ impl DmaBufFormat {
         Self::Rgbx8888,
         Self::Rgbx1010102,
         Self::Bgrx1010102,
+        Self::Abgr16161616f,
         Self::Nv12,
         Self::P010,
     ];
@@ -144,6 +153,7 @@ impl DmaBufFormat {
             Self::Rgbx8888 => *b"RX24",
             Self::Rgbx1010102 => *b"RX30",
             Self::Bgrx1010102 => *b"BX30",
+            Self::Abgr16161616f => *b"AB4H",
             Self::Nv12 => *b"NV12",
             Self::P010 => *b"P010",
         })
@@ -170,7 +180,8 @@ impl DmaBufFormat {
             | Self::Bgrx8888
             | Self::Rgbx8888
             | Self::Rgbx1010102
-            | Self::Bgrx1010102 => return None,
+            | Self::Bgrx1010102
+            | Self::Abgr16161616f => return None,
         };
 
         Some(PixelFormat {
@@ -182,7 +193,9 @@ impl DmaBufFormat {
     pub const fn channels(self) -> Option<SourceChannels> {
         Some(match self {
             Self::Xrgb8888 | Self::Xbgr8888 | Self::Xbgr2101010 => SourceChannels::RGBX,
-            Self::Argb8888 | Self::Abgr8888 | Self::Abgr2101010 => SourceChannels::RGBA,
+            Self::Argb8888 | Self::Abgr8888 | Self::Abgr2101010 | Self::Abgr16161616f => {
+                SourceChannels::RGBA
+            }
             Self::Xrgb2101010 => SourceChannels::float(ChannelOrder::Bgra, true),
             Self::Argb2101010 => SourceChannels::float(ChannelOrder::Bgra, false),
             Self::Bgrx8888 => SourceChannels::float(ChannelOrder::Argb, true),
@@ -202,6 +215,7 @@ impl DmaBufFormat {
             }
             Self::Bgrx8888 | Self::Rgbx8888 => &[RGBA8_PLAIN],
             Self::Rgbx1010102 | Self::Bgrx1010102 => &[PACKED32],
+            Self::Abgr16161616f => &[RGBA16F],
             Self::Nv12 => &[LUMA8, CHROMA8],
             Self::P010 => &[LUMA16, CHROMA16],
         }

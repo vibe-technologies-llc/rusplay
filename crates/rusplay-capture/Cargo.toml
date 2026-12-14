@@ -14,6 +14,7 @@ thiserror.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { workspace = true, features = ["async-io", "screencast"] }
 pipewire = { workspace = true, optional = true, features = ["v0_3_33"] }
+rusplay-gamecap.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = {

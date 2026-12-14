@@ -1,0 +1,143 @@
+---
+paths:
+  - "crates/rusplay-gamecap/**"
+  - "crates/rusplay-vklayer/**"
+  - "crates/rusplay-capture/src/game.rs"
+  - "crates/rusplay-capture/src/game/**"
+  - "crates/rusplay-host/src/game.rs"
+  - "dist/vulkan/**"
+  - "xtask/src/vklayer.rs"
+---
+
+# Game capture (Vulkan layer)
+
+KWin's screencast (6.8, the portal's PipeWire node) delivers only 8-bit `BGRA`/`BGRx` with no
+colour description: it renders the screencast into an sRGB target, and its HDR output encoding is
+done by the display pipeline after composition, so neither the portal nor a KMS grab can carry a
+game's HDR. Games are therefore captured at the source: an implicit Vulkan layer in the game's
+process copies every presented swapchain image into exportable DMA-BUFs and hands them to the
+host over a Unix socket, with the swapchain's colour space and `vkSetHdrMetadataEXT` metadata.
+Proton games reach Vulkan through DXVK or vkd3d-proton, so this covers D3D9 to D3D12 too. No
+compositor is changed. The precision is the game's own: an 8-bit swapchain is captured as 8
+bits and deepened by the stream (`eight_bit_source`, `auto.md`), and a 10-bit, FP16 or HDR10
+swapchain keeps all of its bits.
+
+## Crates
+
+- **`rusplay-gamecap`** is the wire protocol and socket, shared by both ends: message types with
+  their encode/decode (`message.rs`, little-endian, tagged, `MAX_MESSAGE_LEN` 1024), `SurfaceColor`
+  (the `VkColorSpaceKHR` values, raw so the host maps them) and `HdrMetadata` in ST 2086 units
+  (chromaticity ×50000, luminance ×10000, MaxCLL/MaxFALL nits), `Channel` (a `SOCK_SEQPACKET`
+  with one fd per message through `SCM_RIGHTS`, non-blocking sends, `ChannelFull` instead of a
+  wait), `Listener` (creates the socket directory 0700, removes a stale socket, refuses a live
+  one, removes its file on drop only if the inode is still its own) and `wait_any` (poll over
+  several fds). The socket is `$RUSPLAY_GAME_CAPTURE_SOCKET`, else
+  `$XDG_RUNTIME_DIR/rusplay/game-capture.sock`. The host accepts only a peer of its own uid.
+- **`rusplay-vklayer`** is the layer, a `cdylib` (`librusplay_vklayer.so`), Linux only
+  (`LINUX_ONLY_PACKAGES`). It never panics on a game's thread in practice (release builds abort),
+  and any failure leaves the game running uncaptured.
+- **`rusplay-capture::game`** (`GameCapture`, Linux) is the host's listener; **`rusplay-host::game`**
+  (`GameSwitch`) puts it in front of the desktop.
+
+## Protocol
+
+- Layer to host: `Hello { version, pid, name }`, `Swapchain { generation, width, height, fourcc,
+  modifier, color, slots }`, `Buffer { generation, slot, planes }` with the dma-buf fd,
+  `Frame { generation, slot, sequence }` with an optional sync-file fd (absent means already
+  signalled), `HdrMetadata { generation, metadata }`, `Retire { generation }`.
+- Host to layer: `Formats { fourcc, modifiers }` once per format it can import (the GPU's
+  `DmaBufImporter::modifiers`, never the implicit modifier), then `Ready`, then
+  `Release { generation, slot }` whenever a frame's `BufferLease` drops.
+- A generation is one set of export buffers: a swapchain's, rebuilt when its size or format
+  changes or the host reconnects with other formats. Slots are `FREE` or `HELD`; the layer copies
+  only into a free slot whose fence has signalled, so the host may hold up to three frames (its
+  handoff, mailbox and encode) of the four slots.
+
+## Layer
+
+- Loader interface 2 (`vkNegotiateLoaderLayerInterfaceVersion`), dispatch by the dispatchable
+  handle's key, `vkSetDeviceLoaderData` on the command buffers it allocates. It intercepts
+  instance and device creation and destruction, `vkGetDeviceQueue(2)`, swapchain creation and
+  destruction, `vkQueuePresentKHR` and `vkSetHdrMetadataEXT`. Hooks that need an extension are
+  returned only when the next layer has the function.
+- Device creation adds `VK_EXT_image_drm_format_modifier`, `VK_EXT_external_memory_dma_buf`,
+  `VK_KHR_external_memory_fd`, `VK_KHR_external_semaphore_fd` and, when present,
+  `VK_EXT_queue_family_foreign`, on Vulkan 1.2 or later; if the driver refuses the device with
+  them it is created as the game asked, uncaptured. Swapchains get `TRANSFER_SRC` added when the
+  surface allows it, else the original request.
+- Formats (`format.rs`): `B8G8R8A8` (UNORM or SRGB) is `XR24`, `R8G8B8A8` `XB24`,
+  `A2R10G10B10` `XR30`, `A2B10G10R10` `XB30`, `R16G16B16A16_SFLOAT` `AB4H`. The export image's
+  modifier is the first of the device's `TRANSFER_DST` modifiers that the host can import and the
+  driver can export.
+- Per present: the submit waits the game's semaphores at `TRANSFER`, moves the swapchain image to
+  `TRANSFER_SRC`, copies into the slot (which then goes to the foreign queue family), moves the
+  image back to `PRESENT_SRC`, and signals two semaphores: one the present waits on instead of the
+  game's, and one exported as a sync file that travels with `Frame`. Nothing in the layer waits on
+  the GPU; a slot whose previous copy has not finished is skipped, and no frame is sent while the
+  host is away or no slot is free.
+- The connection is a background thread (`rusplay-gamecap`) that reconnects every second, so the
+  host may start before or after the game.
+- Enabled per game with `RUSPLAY_GAME_CAPTURE=1` (Steam launch options:
+  `RUSPLAY_GAME_CAPTURE=1 %command%`), disabled with `RUSPLAY_GAME_CAPTURE_DISABLE=1`. For HDR
+  under Proton the game must use the Wayland driver and HDR must be on in DXVK/vkd3d-proton:
+  `PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1` (`DXVK_HDR=1` on older Protons), then HDR in the
+  game. KWin's Wayland surfaces offer `HDR10_ST2084`, `EXTENDED_SRGB_LINEAR` and 10-bit sRGB
+  formats; an XWayland (X11 WSI) game sees only 8-bit sRGB.
+- Installed by `cargo xtask install-vk-layer` (the library under `$XDG_DATA_HOME/rusplay/`, the
+  manifest under `$XDG_DATA_HOME/vulkan/implicit_layer.d/`), or by the Arch package
+  (`/usr/lib/rusplay/`, `dist/vulkan/rusplay_game_capture.json`, which a test keeps identical to
+  what xtask writes). 32-bit games need an i686 build, which is not made.
+
+## Host
+
+- `GameCapture::listen(GameOptions)` binds the socket and runs `rusplay-game-capture`: it polls the
+  listener and the current connection, the newest connection replacing the old one (a restarted
+  game). After `Hello` with the right version it sends `Formats` and `Ready`; a message before
+  `Hello`, an undecodable one, more than eight buffer sets or a bad slot closes the connection.
+  For a `Frame` it waits for the sync file up to `capture.dmabuf_fence_timeout_ms` (a timeout
+  still delivers the frame and counts `fence_timeouts`), dups the buffer fd and publishes a
+  `FrameBuffer::DmaBuf` whose lease sends `Release` into the `latest` handoff, so a superseded
+  frame is released at once. `GameStats` counts connections, frames, refusals and fence
+  timeouts.
+- Colour (`describe`, pure): sRGB → BT.709 sRGB, `BT709_NONLINEAR` → BT.709/BT.709,
+  `DISPLAY_P3_NONLINEAR` → Display P3 sRGB, `HDR10_ST2084` → BT.2020 PQ, `HDR10_HLG` → BT.2020
+  HLG, all full range; `EXTENDED_SRGB_LINEAR` with `AB4H` → BT.2020 PQ, because the host's
+  `ScrgbEncoder` turns scRGB into PQ (as for Windows desktop capture). HDR metadata becomes
+  `HdrLevels::mastering`/`content_light` when valid, otherwise the configured levels stay. Any
+  other pairing (linear BT.709/BT.2020/P3, pass-through, scRGB in a UNORM format, FP16 in sRGB)
+  is refused: the frame is released at once and counted in `refused`.
+- `GameSwitch` (with the `pipewire` feature) wraps the lead display's PipeWire source in
+  `feed_from_session` when `capture.game.enabled` (default on): a game frame always wins; while
+  the last game frame is younger than `capture.game.idle_ms` (default 500, 50 to 10000) desktop
+  frames are only kept (the newest), and once the game goes idle that kept frame goes out at once
+  so a static desktop shows without waiting for damage. It waits on one `Signal` attached to both
+  handoffs, bounded by the idle deadline. Cursor, shared-memory fallback, output offer and refresh
+  are the desktop's. A game's size or colour differs from the desktop's, so each switch reopens
+  the encoder with a keyframe through the existing resize and `color_mode = "source"` paths.
+- `capture.game.socket` overrides the socket path. A second host on the same socket fails to start
+  with `GameListen` (the socket is live); turn `capture.game.enabled` off on one of them.
+- `AB4H` imports as `DmaBufFormat::Abgr16161616f` (`Rgba16Float`) and goes through `ScrgbEncoder`
+  before the route, the fence staged for that submit (`fenced_upstream`).
+
+## Limits
+
+- The cursor stays the desktop's: its position is in the desktop capture's space, so it is off
+  when the game's resolution differs from the output's (`game-capture-cursor`).
+- Only the lead display is switched (`game-capture-display`).
+- A DMA-BUF import rejection asks the desktop's PipeWire stream for shared memory, which does not
+  help game frames; the layer only uses modifiers the host announced, so it should not happen.
+
+## Tests
+
+- `rusplay-gamecap`: protocol round trips, limits, truncation, the socket's stale and live
+  handling and descriptor passing.
+- `rusplay-capture/src/game/tests.rs`: a fake layer over a real socket (formats then `Ready`,
+  leased frames releasing on drop, supersede, refusal, an unsignalled fence, the newest
+  connection winning, a frame before `Hello`) and the colour table.
+- `rusplay-host/src/game.rs`: the switch with synthetic handoffs.
+- `rusplay-vklayer/tests/present.rs` loads the built layer explicitly (a temporary manifest,
+  `VK_LAYER_PATH`, implicit layers disabled) into a Vulkan app presenting to a
+  `VK_EXT_headless_surface` swapchain, receives the frame through `GameCapture`, imports it with
+  `DmaBufImporter` and reads the cleared colour back. The 10-bit sRGB, HDR10 and scRGB cases skip
+  visibly where the surface does not offer them, which Mesa's headless WSI does not (it has 8-bit
+  sRGB only); a GPU-less machine skips them all.

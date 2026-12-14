@@ -63,3 +63,10 @@
 - [S] `package-windows-signing`: sign the Windows zip's executables with a code-signing certificate as part of `cargo xtask package-windows` once one exists (manual today, the `release-windows` skill), and consider an MSI or MSIX installer that also offers the ViGEmBus driver
 - [M] `package-macos`: build a signed and notarised `Rusplay.app` bundle (Info.plist with the microphone usage string cpal's input needs, the font licences) and document the release steps as a skill
 - [M] `client-windows-macos-hardware-run`: run the Windows and macOS clients against a Linux host on real machines; they are compiled, linted and unit tested in CI but have never been run. Check the stream window sits over the picture rectangle at every DPI, scale and fullscreen state, that clicks still reach the app around it, input capture (engage, release chord, hotkeys, Esc hold, pointer lock in relative mode, the shortcut hook on Windows), cpal audio playback and microphone, gilrs gamepads with rumble, the focus-based clipboard, discovery and pairing, and the config and peer store paths
+
+# Game capture
+- [S] `game-capture-live-check`: run a Proton game (The Witcher 3, DX11 and DX12) with the layer on KWin in HDR through `PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1`, and confirm the stream arrives as BT.2020 PQ with the game's metadata, switches back to the desktop when the game is minimised, survives a game restart and a host restart, and costs no measurable frame time in the game
+- [M] `game-capture-cursor`: move the desktop cursor into the game frame's space while a game is captured (the game's size and position on its output), or hide it when the game draws its own
+- [M] `game-capture-display`: with several displays, switch the display the game is on rather than the lead one, from the surface's output
+- [S] `game-capture-linear-spaces`: map the linear colour spaces KWin's Wayland surfaces also offer (`BT709_LINEAR`, `BT2020_LINEAR`, `DISPLAY_P3_LINEAR`) and `R16G16B16A16_UNORM` swapchains, which are refused today
+- [S] `game-capture-i686`: build and package a 32-bit layer for 32-bit games

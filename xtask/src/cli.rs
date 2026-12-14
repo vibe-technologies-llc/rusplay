@@ -26,6 +26,8 @@ Commands:
   package-windows        Build rusplay.exe and rusplay-hostd.exe for x86_64-pc-windows-msvc
                          (through cargo-xwin off Windows) and zip them with the licences into
                          target/package/
+  install-vk-layer       Build the game capture Vulkan layer in release and install it with its
+                         implicit layer manifest under $XDG_DATA_HOME (~/.local/share)
   help                   Print this help
 ";
 
@@ -53,6 +55,7 @@ pub enum Command {
     },
     OverlayFonts,
     PackageWindows,
+    InstallVkLayer,
     Help,
 }
 
@@ -77,6 +80,7 @@ where
         "nested" => Command::Nested,
         "overlay-fonts" => Command::OverlayFonts,
         "package-windows" => Command::PackageWindows,
+        "install-vk-layer" => Command::InstallVkLayer,
         "fmt" => parse_format(&mut parser)?,
         "comments" => Command::Comments {
             files: values(&mut parser)?
@@ -98,6 +102,7 @@ where
             | Command::Nested
             | Command::OverlayFonts
             | Command::PackageWindows
+            | Command::InstallVkLayer
     ) {
         reject_rest(&mut parser)?;
     }
@@ -196,6 +201,10 @@ mod tests {
     fn plain_commands_parse() {
         assert_eq!(parsed(&["check"]).unwrap(), Command::Check);
         assert_eq!(parsed(&["lint"]).unwrap(), Command::Lint);
+        assert_eq!(
+            parsed(&["install-vk-layer"]).unwrap(),
+            Command::InstallVkLayer
+        );
         assert_eq!(parsed(&["--help"]).unwrap(), Command::Help);
         assert_eq!(
             parsed(&["fmt", "--check"]).unwrap(),

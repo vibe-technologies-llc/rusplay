@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::{
     adapter::MediaFoundationAdapter,
     audio::{AudioConfig, FlacConfig, MicrophoneConfig, OpusConfig, OpusFrameDuration},
-    capture::{CaptureConfig, CursorMode, InitialDisplay, SourceKind},
+    capture::{CaptureConfig, CursorMode, GameCaptureConfig, InitialDisplay, SourceKind},
     choice::{
         ChromaChoice, CodecChoice, DepthChoice, EightBitSourceDepth, FrameRateChoice,
         PixelFormatChoice, StreamColorMode, UNDETECTED_FRAME_RATE, UNNEGOTIATED_CODEC,
@@ -257,6 +257,8 @@ mod tests {
             ConfigError::ZeroVideoBitrate,
             ConfigError::MtuOutOfRange(1),
             ConfigError::EmptyRestoreTokenFile,
+            ConfigError::GameIdleOutOfRange(0),
+            ConfigError::EmptyGameSocket,
             ConfigError::PresentFrameLatencyOutOfRange(0),
             ConfigError::PresentMarginOutOfRange(50_001),
             ConfigError::PresentJitterOutOfRange(100_001),
@@ -428,6 +430,43 @@ mod tests {
             Err(ConfigError::MasteringLuminanceInverted { .. })
         ));
         assert_eq!(Config::default().video.color.hdr.mastering, None);
+    }
+
+    #[test]
+    fn game_capture_reads_its_section_and_bounds_the_idle_time() {
+        let parsed: Config = toml::from_str(
+            r#"
+            [capture.game]
+            enabled = false
+            socket = "/run/user/1000/rusplay/other.sock"
+            idle_ms = 1000
+            "#,
+        )
+        .unwrap();
+
+        let mut short = Config::default();
+
+        short.capture.game.idle_ms = 10;
+
+        let mut empty = Config::default();
+
+        empty.capture.game.socket = Some(PathBuf::new());
+
+        assert!(!parsed.capture.game.enabled);
+        assert_eq!(parsed.capture.game.idle_ms, 1000);
+        assert_eq!(
+            parsed.capture.game.socket.as_deref(),
+            Some(Path::new("/run/user/1000/rusplay/other.sock"))
+        );
+        assert!(Config::default().capture.game.enabled);
+        assert!(matches!(
+            short.validate(),
+            Err(ConfigError::GameIdleOutOfRange(10))
+        ));
+        assert!(matches!(
+            empty.validate(),
+            Err(ConfigError::EmptyGameSocket)
+        ));
     }
 
     #[test]

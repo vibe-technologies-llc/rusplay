@@ -414,7 +414,9 @@ impl GpuPipeline {
                 planes,
                 ..
             } => {
-                let imported = self.import(frame, fd.as_fd(), *modifier, planes);
+                let imported = self
+                    .import(frame, fd.as_fd(), *modifier, planes)
+                    .map(|source| self.scrgb_import(slot, frame, source));
                 self.imported(imported)
             }
             #[cfg(target_os = "linux")]
@@ -563,6 +565,26 @@ impl GpuPipeline {
             linear: false,
             fenced_upstream: false,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn scrgb_import(&mut self, slot: usize, frame: &Frame, mut imported: Source) -> Source {
+        if frame.format != SCRGB_FOURCC {
+            return imported;
+        }
+
+        let mut commands =
+            self.gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("rusplay-host-scrgb-import"),
+                });
+
+        let mut source = self.encode_scrgb(slot, frame, &imported.view, &mut commands);
+
+        self.gpu.queue.submit([commands.finish()]);
+        source.fenced_upstream = imported.fence.take().is_some();
+        source
     }
 
     #[cfg(windows)]

@@ -55,6 +55,10 @@ paths:
   there. Unit tests keep the lists free of excluded crates and Linux-only backends. A crate that
   becomes portable leaves its exclusion list, and a portable feature joins its feature list, in
   the same commit (`platforms.md`).
+- **`cargo xtask install-vk-layer`** (`xtask/src/vklayer.rs`) builds `rusplay-vklayer` in release,
+  copies the library to `$XDG_DATA_HOME/rusplay/` through a staged rename (a running game keeps
+  its mapped copy) and writes the implicit layer manifest to
+  `$XDG_DATA_HOME/vulkan/implicit_layer.d/` (`game-capture.md`).
 - **`cargo xtask package-windows`** (`xtask/src/package.rs`) builds `rusplay.exe` and
   `rusplay-hostd.exe` for `x86_64-pc-windows-msvc` in release with `WINDOWS_FEATURES` (through
   `cargo xwin` off Windows) and zips them with `LICENSE` and the font licences into

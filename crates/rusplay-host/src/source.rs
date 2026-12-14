@@ -275,17 +275,17 @@ mod portal {
     use std::{sync::Arc, time::Duration};
 
     use rusplay_capture::{
-        CaptureError, CaptureSource, CursorUpdate, DrmFourcc, FormatModifiers, Frame, OutputOffer,
-        PipeWireCapture, PortalSession, PortalStream, RestoreTokenStore, ShmFallback, Signal,
-        SourceRefresh, StreamOptions, Subscriber,
+        CaptureError, CaptureSource, CursorUpdate, DrmFourcc, FormatModifiers, Frame, GAME_FORMATS,
+        GameCapture, GameOptions, OutputOffer, PipeWireCapture, PortalSession, PortalStream,
+        RestoreTokenStore, ShmFallback, Signal, SourceRefresh, StreamOptions, Subscriber,
     };
     use rusplay_config::Config;
     use rusplay_priority::{ThreadRole, ThreadTuning};
     use rusplay_scale::{DmaBufFormat, DmaBufImporter};
 
     use crate::{
-        CaptureFeed, FrameSource, Gpu, HostError, displays::DisplayEntry, tuning::TuningRefusals,
-        upload::upload_format_for,
+        CaptureFeed, FrameSource, Gpu, HostError, displays::DisplayEntry, game::GameSwitch,
+        tuning::TuningRefusals, upload::upload_format_for,
     };
 
     const CAPTURE_LOOP_ROLE: ThreadRole = ThreadRole::Frame;
@@ -350,13 +350,23 @@ mod portal {
         let captures = PipeWireCapture::from_portal_streams(session, &options, move || {
             tally.tune(tuning, CAPTURE_LOOP_ROLE);
         })?;
+        let mut game = open_game_capture(config, |fourcc| {
+            importable_modifiers(importer.as_ref(), fourcc)
+        })?;
         let displays = captures
             .into_iter()
             .map(|(stream, capture)| {
-                (
-                    display_entry(stream),
-                    Box::new(capture) as Box<dyn FrameSource>,
-                )
+                let desktop = Box::new(capture) as Box<dyn FrameSource>;
+                let source = match game.take() {
+                    Some(game) => Box::new(GameSwitch::new(
+                        desktop,
+                        Box::new(game),
+                        Duration::from_millis(u64::from(config.capture.game.idle_ms)),
+                    )),
+                    None => desktop,
+                };
+
+                (display_entry(stream), source)
             })
             .collect();
 
@@ -365,6 +375,38 @@ mod portal {
             config.capture.initial_display,
             refusals,
         ))
+    }
+
+    fn open_game_capture(
+        config: &Config,
+        importable: impl Fn(DrmFourcc) -> Vec<u64>,
+    ) -> Result<Option<GameCapture>, HostError> {
+        let game = &config.capture.game;
+
+        if !game.enabled {
+            return Ok(None);
+        }
+
+        let socket = match &game.socket {
+            Some(socket) => socket.clone(),
+            None => GameOptions::default_socket()?,
+        };
+
+        Ok(Some(GameCapture::listen(GameOptions {
+            socket,
+            hdr: config.video.color.hdr,
+            fence_timeout: Duration::from_millis(u64::from(config.capture.dmabuf_fence_timeout_ms)),
+            formats: game_formats(importable),
+        })?))
+    }
+
+    pub(crate) fn game_formats(importable: impl Fn(DrmFourcc) -> Vec<u64>) -> Vec<FormatModifiers> {
+        GAME_FORMATS
+            .into_iter()
+            .filter(|fourcc| upload_format_for(*fourcc).is_ok())
+            .map(|fourcc| FormatModifiers::new(fourcc, importable(fourcc)))
+            .filter(|entry| !entry.modifiers.is_empty())
+            .collect()
     }
 
     fn display_entry(stream: PortalStream) -> DisplayEntry {

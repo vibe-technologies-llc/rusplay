@@ -61,6 +61,8 @@ pub enum XtaskError {
         #[source]
         source: zip::result::ZipError,
     },
+    #[error("neither XDG_DATA_HOME nor HOME names an absolute directory to install the layer in")]
+    DataHomeMissing,
     #[error("could not create a scratch file")]
     ScratchFile(#[source] io::Error),
     #[error("{count} comment(s) found, and comments are banned (.claude/rules/style.md)")]

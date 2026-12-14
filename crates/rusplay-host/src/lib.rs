@@ -15,6 +15,8 @@ mod displays;
 mod encode;
 mod error;
 mod formats;
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
+mod game;
 mod gpu;
 mod handoff;
 #[cfg(test)]

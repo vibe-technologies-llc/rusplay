@@ -51,6 +51,7 @@ pub struct CaptureConfig {
     pub virtual_min_resolution: Resolution,
     pub virtual_resize_min_interval_ms: u32,
     pub virtual_first_frame_timeout_ms: u32,
+    pub game: GameCaptureConfig,
 }
 
 impl Default for CaptureConfig {
@@ -71,6 +72,7 @@ impl Default for CaptureConfig {
             virtual_min_resolution: Resolution::new(200, 200),
             virtual_resize_min_interval_ms: 250,
             virtual_first_frame_timeout_ms: 500,
+            game: GameCaptureConfig::default(),
         }
     }
 }
@@ -118,6 +120,39 @@ impl CaptureConfig {
 
         match &self.restore_token_file {
             Some(path) if path.as_os_str().is_empty() => Err(ConfigError::EmptyRestoreTokenFile),
+            _ => self.game.validate(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GameCaptureConfig {
+    pub enabled: bool,
+    pub socket: Option<PathBuf>,
+    pub idle_ms: u32,
+}
+
+impl Default for GameCaptureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            socket: None,
+            idle_ms: 500,
+        }
+    }
+}
+
+impl GameCaptureConfig {
+    pub const IDLE_RANGE_MS: RangeInclusive<u32> = 50..=10_000;
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        if !Self::IDLE_RANGE_MS.contains(&self.idle_ms) {
+            return Err(ConfigError::GameIdleOutOfRange(self.idle_ms));
+        }
+
+        match &self.socket {
+            Some(path) if path.as_os_str().is_empty() => Err(ConfigError::EmptyGameSocket),
             _ => Ok(()),
         }
     }

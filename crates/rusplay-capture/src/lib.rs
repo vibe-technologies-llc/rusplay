@@ -3,6 +3,8 @@ mod desktop;
 #[cfg(windows)]
 mod dxgi;
 mod error;
+#[cfg(target_os = "linux")]
+mod game;
 mod handoff;
 mod lease;
 mod modifier;
@@ -41,6 +43,7 @@ pub use crate::{
 };
 #[cfg(target_os = "linux")]
 pub use crate::{
+    game::{GAME_FORMATS, GameCapture, GameOptions, GameStats, describe as describe_game_color},
     portal::{PortalSession, PortalStream, SharedScreencast, portal_resolution},
     token::{RestoreTokenStore, default_path as default_restore_token_path},
 };

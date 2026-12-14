@@ -25,6 +25,16 @@ pub enum CaptureError {
     ThreadSpawn(#[source] io::Error),
     #[error("the pipewire thread exited before the stream connected")]
     ThreadExited,
+    #[cfg(target_os = "linux")]
+    #[error("the game capture socket could not be opened")]
+    GameListen(#[source] rusplay_gamecap::GamecapError),
+    #[cfg(target_os = "linux")]
+    #[error("the game capture socket has no default location")]
+    GameSocketPath(#[source] rusplay_gamecap::GamecapError),
+    #[error("the game capture thread could not be spawned")]
+    GameThreadSpawn(#[source] io::Error),
+    #[error("the game capture listener stopped")]
+    GameListenerEnded,
     #[error("failed to serialize the spa param {param}")]
     PodSerialize { param: u32 },
     #[error("neither XDG_STATE_HOME nor HOME names an absolute directory for the restore token")]

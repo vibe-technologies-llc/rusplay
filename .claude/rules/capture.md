@@ -12,6 +12,8 @@ described in `platform-windows-host.md`.
   runtime, zbus's own `default-rt`, rather than tokio, and the `screencast` feature)
   and then the PipeWire node the portal returns. No compositor-specific protocols
   (wlr-screencopy, ext-image-copy-capture) until the portal path is complete, and no X11.
+  Games are also captured from inside their own process by the Vulkan layer, which is how HDR
+  reaches the stream while KWin's screencast is 8-bit sRGB only (`game-capture.md`).
 - `capture.source = "virtual"` (`SourceKind::Virtual`) asks the portal for `SourceType::VIRTUAL`,
   a monitor the compositor creates for the stream. The default stays `monitor`. Before
   `select_sources` the session reads the portal's `AvailableSourceTypes` and a portal without the

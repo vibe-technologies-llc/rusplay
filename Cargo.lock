@@ -5078,6 +5078,7 @@ dependencies = [
  "pipewire",
  "rusplay-config",
  "rusplay-core",
+ "rusplay-gamecap",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -5202,6 +5203,15 @@ dependencies = [
  "rusplay-va",
  "thiserror 2.0.21",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "rusplay-gamecap"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5338,6 +5348,22 @@ dependencies = [
  "pkg-config",
  "rusplay-core",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rusplay-vklayer"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "parking_lot 0.13.0",
+ "pollster 1.0.3",
+ "rusplay-capture",
+ "rusplay-core",
+ "rusplay-gamecap",
+ "rusplay-scale",
+ "tempfile",
+ "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

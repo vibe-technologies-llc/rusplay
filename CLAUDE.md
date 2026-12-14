@@ -20,7 +20,9 @@ A Cargo workspace of `crates/rusplay-*` plus `xtask/` (the repository's task run
 | `rusplay-priority` | Frame-thread scheduling: nice value, timer slack, rtkit realtime fallback |
 | `rusplay-va` | libva wrappers shared by VAAPI encode and decode: bindgen bindings, display, config, context, buffers, surfaces, images (feature `libva`) |
 | `rusplay-cuda` | `libcuda.so.1` loading and the driver symbols shared by NVENC and NVDEC, loaded at run time |
-| `rusplay-capture` | xdg ScreenCast portal + PipeWire capture (Linux) and DXGI Desktop Duplication (Windows) into DMA-BUF, shared-texture or shared-memory frames |
+| `rusplay-capture` | xdg ScreenCast portal + PipeWire capture and the game capture listener (Linux), and DXGI Desktop Duplication (Windows), into DMA-BUF, shared-texture or shared-memory frames |
+| `rusplay-gamecap` | Game capture wire protocol and Unix socket shared by the Vulkan layer and the host |
+| `rusplay-vklayer` | Implicit Vulkan layer (`cdylib`, Linux) that copies a game's presented swapchain images into DMA-BUFs for the host |
 | `rusplay-scale` | GPU (wgpu compute) resampling with Hermite, Lanczos, EWA and other kernels |
 | `rusplay-encode` | Video encoder trait and backends: VAAPI, NVENC, Media Foundation (Windows), x264, x265, SVT-AV1 |
 | `rusplay-decode` | Video decoder trait and backends: VAAPI, NVDEC, Media Foundation (Windows, DXVA into shared D3D11 textures), software (rav1d AV1, libavcodec H.264/HEVC) |
@@ -34,7 +36,8 @@ A Cargo workspace of `crates/rusplay-*` plus `xtask/` (the repository's task run
 
 Dependency direction: `core` sits at the bottom. `config`, `protocol` and `scale` build on it,
 `net` builds on `protocol` and `config`, `priority` builds on `config`, `va` and `cuda` build on `core` (`cuda` on nothing else),
-and the media crates (`capture`, `encode`, `decode`, `audio`, `input`) build on `core`/`config`; `encode` and `decode` also
+`gamecap` builds on nothing of ours and `vklayer` on `gamecap` alone (it is loaded into games, never linked by a crate),
+and the media crates (`capture`, `encode`, `decode`, `audio`, `input`) build on `core`/`config` (`capture` also on `gamecap`); `encode` and `decode` also
 use `va` and `cuda`, which is how the two share driver code without depending on each other. `clipboard` builds on `config` and `protocol` (its portal backend also on `input`); `host` and `client` compose them and `priority`, and the binaries
 depend only on `host`/`client`/`config` (`hostd` on `host`, `app` on both, `host` as a Linux and Windows dependency). No crate depends upward, and no media crate depends on
 `net`. `vendor/rav1d` and `vendor/cros-codecs` are patched copies of rav1d and cros-codecs, outside the workspace and outside the style checks (`.claude/rules/dependencies.md`). `fuzz/` is a cargo-fuzz crate outside the workspace (its own `[workspace]`, so `--workspace`
@@ -84,6 +87,7 @@ the `decode` bitstream parsers (through its `fuzzing` feature).
 | Windows release zip | `cargo xtask package-windows` (through `cargo xwin` off Windows; the `release-windows` skill) |
 | Cross-lint the portable crates | `cargo clippy --target x86_64-pc-windows-msvc` or `--target aarch64-apple-darwin` with the excludes and features of `xtask/src/platform.rs` |
 | Arch package of the working tree | `makepkg -si` in `dist/arch` |
+| Install the game capture Vulkan layer for this user | `cargo xtask install-vk-layer` |
 | Regenerate the overlay fonts | `cargo xtask overlay-fonts` (needs fontTools and the Arch `inter-font` and `ttf-jetbrains-mono` packages) |
 
 `cargo xtask` runs from the repository root. CI (`.github/workflows/ci.yml`) runs the format
@@ -127,6 +131,7 @@ that implements it. The format is in `.claude/rules/roadmap.md`.
 | `.claude/rules/config.md` | Configuration tree, defaults, validation |
 | `.claude/rules/auto.md` | Automatic settings: `auto` values, config version and migration, backend and device detection, format, frame rate and colour following the source and display |
 | `.claude/rules/capture.md` | Portal and PipeWire capture |
+| `.claude/rules/game-capture.md` | Game capture: the Vulkan layer, its socket protocol, `GameCapture` and the host's game/desktop switch |
 | `.claude/rules/scaling.md` | GPU scaling kernels and pipeline |
 | `.claude/rules/color.md` | End-to-end colour management: description, signalling, tone and gamut mapping |
 | `.claude/rules/video-encode.md` | Encoder backends, chroma, latency settings, parameter passthrough |

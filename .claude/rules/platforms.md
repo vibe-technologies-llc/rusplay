@@ -6,7 +6,9 @@ macOS is outstanding work, listed under `# Windows and macOS` in `docs/FEATURES.
 
 ## What builds where
 
-- **Linux-only crate**: `rusplay-va`.
+- **Linux-only crates**: `rusplay-va` and `rusplay-vklayer` (the game capture layer). `rusplay-gamecap`
+  is portable except its socket (`Channel`, `Listener`), which is `cfg(target_os = "linux")`, as is
+  `rusplay-capture`'s `game` module.
 - **Host crates**: `rusplay-capture`, `rusplay-encode`, `rusplay-host` and `rusplay-hostd` build
   on Linux and Windows, not on macOS. Nothing portable depends on them. The app takes
   `rusplay-host` only as a `[target.'cfg(any(target_os = "linux", windows))'.dependencies]` entry.

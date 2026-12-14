@@ -53,7 +53,7 @@ prepare() {
 build() {
   cd "$_root"
   CARGO_TARGET_DIR=$(_target_dir) cargo build --frozen --release \
-    -p rusplay-app -p rusplay-hostd \
+    -p rusplay-app -p rusplay-hostd -p rusplay-vklayer \
     --features "$(_qualified rusplay-app "$_app_features"),$(_qualified rusplay-hostd "$_hostd_features")"
 }
 
@@ -64,6 +64,10 @@ package() {
 
   install -Dm755 "$target/release/rusplay" "$pkgdir/usr/bin/rusplay"
   install -Dm755 "$target/release/rusplay-hostd" "$pkgdir/usr/bin/rusplay-hostd"
+  install -Dm755 "$target/release/librusplay_vklayer.so" \
+    "$pkgdir/usr/lib/rusplay/librusplay_vklayer.so"
+  install -Dm644 dist/vulkan/rusplay_game_capture.json \
+    "$pkgdir/usr/share/vulkan/implicit_layer.d/rusplay_game_capture.json"
   install -Dm644 dist/rusplay.desktop "$pkgdir/usr/share/applications/rusplay.desktop"
   install -Dm644 dist/systemd/rusplay-hostd.service \
     "$pkgdir/usr/lib/systemd/user/rusplay-hostd.service"
