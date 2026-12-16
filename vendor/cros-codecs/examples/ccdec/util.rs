@@ -99,6 +99,7 @@ pub fn decide_output_file_name<'a>(output: &'a Path, index: i32) -> PathBuf {
 pub fn golden_md5s(path: &Option<PathBuf>) -> Vec<String> {
     let golden_md5s: Vec<String> = match path {
         None => vec![],
+
         Some(ref path) => {
             let mut golden_file_content = String::new();
 

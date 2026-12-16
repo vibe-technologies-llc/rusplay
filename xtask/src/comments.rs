@@ -83,6 +83,7 @@ fn collect(root: &Path, relative: &Path, files: &mut Vec<PathBuf>) -> Result<(),
 
         children.push((relative.join(entry.file_name()), file_type));
     }
+
     children.sort_by(|left, right| left.0.cmp(&right.0));
 
     for (child, file_type) in children {
@@ -164,6 +165,7 @@ fn rust_line_has_comment(line: &str, state: &mut RustState) -> bool {
                 rest = &rest[end + closing.len()..];
                 *state = RustState::Code;
             }
+
             RustState::Str => {
                 if let Some(escaped) = rest.strip_prefix('\\') {
                     rest = skip_char(escaped);
@@ -174,6 +176,7 @@ fn rust_line_has_comment(line: &str, state: &mut RustState) -> bool {
                     rest = skip_char(rest);
                 }
             }
+
             RustState::Code => {
                 if let Some((hashes, tail)) = raw_string_start(rest) {
                     rest = tail;
@@ -262,11 +265,13 @@ fn toml_line_has_comment(line: &str, state: &mut TomlState) -> bool {
                 b'"' => *state = TomlState::Code,
                 _ => {}
             },
+
             TomlState::Literal => {
                 if byte == b'\'' {
                     *state = TomlState::Code;
                 }
             }
+
             TomlState::MultiBasic => {
                 if byte == b'\\' {
                     index += 1;
@@ -275,12 +280,14 @@ fn toml_line_has_comment(line: &str, state: &mut TomlState) -> bool {
                     index += 2;
                 }
             }
+
             TomlState::MultiLiteral => {
                 if rest.starts_with(TRIPLE_LITERAL) {
                     *state = TomlState::Code;
                     index += 2;
                 }
             }
+
             TomlState::Code => {
                 if rest.starts_with(TRIPLE_BASIC) {
                     *state = TomlState::MultiBasic;

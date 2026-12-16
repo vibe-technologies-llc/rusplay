@@ -25,9 +25,11 @@ impl DynamicPeak {
         if !(self.percentile > 0.0 && self.percentile <= 100.0) {
             return Err(ScaleError::PeakPercentileOutOfRange(self.percentile));
         }
+
         if self.smoothing_frames == 0 {
             return Err(ScaleError::ZeroSmoothingFrames);
         }
+
         if !(self.scene_threshold_db.is_finite() && self.scene_threshold_db > 0.0) {
             return Err(ScaleError::SceneThresholdOutOfRange(
                 self.scene_threshold_db,

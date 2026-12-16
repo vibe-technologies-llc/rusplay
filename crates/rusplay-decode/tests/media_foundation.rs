@@ -25,6 +25,7 @@ fn format(depth: BitDepth) -> PixelFormat {
 fn open(codec: Codec) -> Option<MediaFoundationDecoder> {
     match MediaFoundationDecoder::new(codec, &MediaFoundationDecoderConfig::default()) {
         Ok(decoder) => Some(decoder),
+
         Err(
             error @ (DecodeError::AdapterMissing { .. }
             | DecodeError::MediaFoundation {
@@ -40,6 +41,7 @@ fn open(codec: Codec) -> Option<MediaFoundationDecoder> {
             hardware::missing(&error);
             None
         }
+
         Err(
             error @ (DecodeError::CodecUnsupported { .. }
             | DecodeError::MediaFoundationTransformMissing { .. }
@@ -48,6 +50,7 @@ fn open(codec: Codec) -> Option<MediaFoundationDecoder> {
             hardware::unsupported(&error);
             None
         }
+
         Err(error) => panic!("opening the {codec} media foundation decoder: {error}"),
     }
 }
@@ -82,6 +85,7 @@ fn decode_every_packet(codec: Codec, frames: &[EncodedFrame], depth: BitDepth) {
                 check(&output, expected);
                 held.push(output);
             }
+
             Ok(None) => {
                 waiting += 1;
 
@@ -90,6 +94,7 @@ fn decode_every_packet(codec: Codec, frames: &[EncodedFrame], depth: BitDepth) {
                     "{codec} holds too many packets"
                 );
             }
+
             Err(
                 error @ (DecodeError::ChromaUnsupported { .. }
                 | DecodeError::BitDepthUnsupported { .. }),
@@ -97,6 +102,7 @@ fn decode_every_packet(codec: Codec, frames: &[EncodedFrame], depth: BitDepth) {
                 hardware::unsupported(&error);
                 return;
             }
+
             Err(error) => panic!("decoding the packet at {:?}: {error}", frame.timestamp),
         }
     }

@@ -48,6 +48,7 @@ impl Shaping {
                     alpha,
                 ]
             }
+
             _ => texel,
         }
     }
@@ -64,6 +65,7 @@ impl Shaping {
                     alpha,
                 ]
             }
+
             _ => color,
         }
     }

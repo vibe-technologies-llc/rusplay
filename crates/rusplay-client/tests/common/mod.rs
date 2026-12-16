@@ -279,6 +279,7 @@ impl TestHost {
             if self.microphone.lock().len() >= count {
                 return true;
             }
+
             thread::sleep(POLL_INTERVAL);
         }
         false
@@ -302,6 +303,7 @@ impl TestHost {
             if self.state_records().iter().any(&wanted) {
                 return true;
             }
+
             thread::sleep(POLL_INTERVAL);
         }
         false
@@ -314,6 +316,7 @@ impl TestHost {
             if self.input_events().len() >= count {
                 return true;
             }
+
             thread::sleep(POLL_INTERVAL);
         }
         false
@@ -337,6 +340,7 @@ impl TestHost {
             if self.received.lock().iter().any(&matches) {
                 return true;
             }
+
             thread::sleep(POLL_INTERVAL);
         }
         false
@@ -346,6 +350,7 @@ impl TestHost {
 impl Drop for TestHost {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
@@ -398,10 +403,12 @@ impl Extras {
                     .audio
                     .packetize(number, false, &options.audio[self.audio_index])
                     .unwrap();
+
                 for datagram in datagrams {
                     transport.send_to(&datagram, client).unwrap();
                 }
             }
+
             self.audio_index += 1;
             self.audio_next_send += AUDIO_INTERVAL;
         }
@@ -418,6 +425,7 @@ impl Extras {
             for datagram in self.cursor.packetize(number, false, &encoded).unwrap() {
                 transport.send_to(&datagram, client).unwrap();
             }
+
             self.cursor_index += 1;
             self.cursor_next_send += FRAME_INTERVAL;
         }
@@ -436,6 +444,7 @@ fn record_input(datagram: &[u8], sequence: &mut InputSequence, input: &Mutex<Vec
     match sequence.admit(packet.sequence) {
         InputAdmission::Stale => {}
         InputAdmission::Current => input.extend(decode(packet.current_records())),
+
         InputAdmission::PreviousAndCurrent => {
             input.extend(decode(packet.previous_records()));
             input.extend(decode(packet.current_records()));
@@ -461,6 +470,7 @@ fn answer_hello(
 
     control.send(hello, Instant::now()).ok();
     control.send(ceiling, Instant::now()).ok();
+
     if describe {
         control
             .send(
@@ -469,6 +479,7 @@ fn answer_hello(
             )
             .ok();
     }
+
     control.flush(transport, client).ok();
 }
 
@@ -497,6 +508,7 @@ fn send_datagrams(
 ) {
     let mut data_index = 0;
     let mut parity_index = 0;
+
     for datagram in datagrams {
         let parity = PacketHeader::read(datagram).unwrap().stream == StreamKind::Fec;
         let index = if parity {
@@ -513,6 +525,7 @@ fn send_datagrams(
         };
 
         *index += 1;
+
         if !drop(outgoing) {
             transport.send_to(datagram, client).unwrap();
         }
@@ -532,6 +545,7 @@ fn route(
                 .handle_datagram(datagram, Instant::now(), events)
                 .ok();
         }
+
         Ok(StreamKind::Input) => record_input(datagram, input_sequence, sinks.input),
         Ok(StreamKind::Microphone) => sinks.microphone.lock().push(datagram.to_vec()),
         _ => {}
@@ -589,6 +603,7 @@ fn serve(
                 sinks,
             );
         }
+
         control.poll(Instant::now(), &mut events);
 
         for event in events.drain(..) {
@@ -602,12 +617,15 @@ fn serve(
                     answer_hello(&mut control, transport, client, options, !streaming);
                     streaming = true;
                 }
+
                 ControlMessage::RequestKeyframe { .. } | ControlMessage::RequestRecovery { .. } => {
                     fixture_index = 0;
                 }
+
                 ControlMessage::ClockPing { sent_micros } => {
                     answer_ping(&mut control, sent_micros, host_micros());
                 }
+
                 _ => {}
             }
         }
@@ -650,6 +668,7 @@ fn serve(
             control.send(ControlMessage::Goodbye, Instant::now()).ok();
             finished_at = Some(Instant::now());
         }
+
         if finished_at.is_some_and(|at| at.elapsed() >= GOODBYE_LINGER) {
             control.flush(transport, client).ok();
             return;

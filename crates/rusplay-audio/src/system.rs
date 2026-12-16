@@ -137,6 +137,7 @@ fn output_device(config: &AudioConfig, target: PlaybackTarget) -> Result<cpal::D
         PlaybackTarget::Device => host
             .default_output_device()
             .ok_or(AudioError::OutputDeviceMissing),
+
         PlaybackTarget::VirtualSource => {
             let mut devices: Vec<(String, cpal::Device)> = host
                 .output_devices()
@@ -209,10 +210,12 @@ impl StreamThread {
 
         match startup_receiver.recv_timeout(STARTUP_TIMEOUT) {
             Ok(Ok(rate)) => Ok((running, rate)),
+
             Ok(Err(error)) => {
                 running.stop();
                 Err(error)
             }
+
             Err(_) => {
                 running.stop();
                 Err(AudioError::StreamStartupTimeout {
@@ -226,6 +229,7 @@ impl StreamThread {
         if let Some(error) = self.failure.lock().clone() {
             return Err(AudioError::StreamFailed(error));
         }
+
         if self.join.as_ref().is_none_or(JoinHandle::is_finished) {
             return Err(AudioError::StreamStopped);
         }
@@ -235,6 +239,7 @@ impl StreamThread {
 
     fn stop(&mut self) {
         let _ = self.quit.send(());
+
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
@@ -261,12 +266,14 @@ fn run_stream<Build>(
                 let _ = startup.send(Ok(rate));
                 stream
             }
+
             Err(error) => {
                 let _ = startup.send(Err(AudioError::StreamOpen(error)));
 
                 return;
             }
         },
+
         Err(error) => {
             let _ = startup.send(Err(error));
 
@@ -322,6 +329,7 @@ fn open_output(
                 if scratch.len() < bytes {
                     scratch.resize(bytes, 0);
                 }
+
                 playout.render(&mut scratch[..bytes]);
 
                 let (samples, _) = scratch[..bytes].as_chunks::<BYTES_PER_SAMPLE>();
@@ -472,6 +480,7 @@ fn open_input(
                     sink.overruns
                         .fetch_add((dropped / sink.channels) as u64, Ordering::Relaxed);
                 }
+
                 wake(&sink.waiter);
             },
             failure_recorder(failure),
@@ -548,6 +557,7 @@ impl AudioCapture {
             if self.source.fill(frame)? {
                 return Ok(true);
             }
+
             self.thread.check()?;
 
             let now = Instant::now();
@@ -555,6 +565,7 @@ impl AudioCapture {
             if now >= deadline {
                 return Ok(false);
             }
+
             thread::park_timeout(deadline - now);
         }
     }
@@ -699,9 +710,11 @@ mod live_tests {
             Err(AudioError::OutputDeviceNotFound(name)) => {
                 assert_eq!(name.as_str(), "rusplay-no-such-output-device");
             }
+
             Err(AudioError::DeviceQuery(error)) => {
                 hardware::missing(format!("an audio device list ({error})"));
             }
+
             other => panic!("expected the output to be missing, got {:?}", other.err()),
         }
     }

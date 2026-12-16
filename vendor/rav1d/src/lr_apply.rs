@@ -77,6 +77,7 @@ fn lr_stripe<BD: BitDepth>(
         filter[0][5] = lr.filter_h[1] as i16;
         filter[0][4] = lr.filter_h[2] as i16;
         filter[0][3] = -(filter[0][0] + filter[0][1] + filter[0][2]) * 2;
+
         if BD::BITDEPTH != 8 {
             // For 8-bit SIMD it's beneficial to handle the +128 separately
             // in order to avoid overflows.
@@ -106,6 +107,7 @@ fn lr_stripe<BD: BitDepth>(
     }
 
     let mut left = &left[..];
+
     while y + stripe_h <= row_h {
         edges.set(
             LrEdgeFlags::BOTTOM,
@@ -127,6 +129,7 @@ fn lr_stripe<BD: BitDepth>(
         p += stripe_h as isize * p.pixel_stride::<BD>();
         edges |= LrEdgeFlags::TOP;
         stripe_h = cmp::min(64 >> ss_ver, row_h - y);
+
         if stripe_h == 0 {
             break;
         }
@@ -142,6 +145,7 @@ fn backup_4xu<BD: BitDepth>(
 ) {
     let u = u as usize;
     let dst = &mut dst[..u];
+
     for i in 0..u {
         let dst = &mut dst[i];
         let n = dst.len();
@@ -195,6 +199,7 @@ fn lr_sbrow<BD: BitDepth>(
     if aligned_unit_pos != 0 && aligned_unit_pos + half_unit_size > h {
         aligned_unit_pos -= unit_size;
     }
+
     aligned_unit_pos <<= ss_ver;
 
     let sb_idx = (aligned_unit_pos >> 7) * f.sr_sb128w;
@@ -226,6 +231,7 @@ fn lr_sbrow<BD: BitDepth>(
                 row_h - y,
             );
         }
+
         if restore {
             lr_stripe::<BD>(
                 c,
@@ -241,12 +247,14 @@ fn lr_sbrow<BD: BitDepth>(
                 edges,
             );
         }
+
         x = next_x;
         restore = restore_next;
         p += unit_size as usize;
         edges |= LrEdgeFlags::LEFT;
         bit = !bit;
     }
+
     if restore {
         edges &= !LrEdgeFlags::RIGHT;
 
@@ -298,6 +306,7 @@ pub(crate) fn rav1d_lr_sbrow<BD: BitDepth>(
             0,
         );
     }
+
     if restore_planes.intersects(LrRestorePlanes::UV) {
         let ss_ver = (f.sr_cur.p.p.layout == Rav1dPixelLayout::I420) as c_int;
         let ss_hor = (f.sr_cur.p.p.layout != Rav1dPixelLayout::I444) as c_int;
@@ -321,6 +330,7 @@ pub(crate) fn rav1d_lr_sbrow<BD: BitDepth>(
                 1,
             );
         }
+
         if restore_planes.contains(LrRestorePlanes::V) {
             lr_sbrow::<BD>(
                 c,

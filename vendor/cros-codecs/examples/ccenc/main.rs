@@ -83,6 +83,7 @@ where
             encoder.drain(DrainMode::EOSDrain);
             *timestamp += 1;
         }
+
         return false;
     }
 
@@ -96,6 +97,7 @@ where
 
     match file.read_exact(buf.as_mut_slice()) {
         Ok(_) => (),
+
         Err(e) => {
             if e.kind() == ErrorKind::UnexpectedEof {
                 // We've reached the end of the input file, start draining.
@@ -115,6 +117,7 @@ where
         DecodedFormat::NV12 => {
             &buf[input_coded_resolution.get_area()..(input_coded_resolution.get_area() * 3 / 2)]
         }
+
         DecodedFormat::I420 => {
             tmp_input_uv.resize(input_coded_resolution.get_area() / 2, 0);
 
@@ -126,6 +129,7 @@ where
             i420_to_nv12_chroma(input_u, input_v, tmp_input_uv.as_mut_slice());
             tmp_input_uv.as_slice()
         }
+
         _ => panic!("Unsupported input format!"),
     };
 

@@ -392,6 +392,7 @@ fn wait_for_frame(
         let frame = latest
             .wait(remaining)
             .expect("the wanted frame was never presented");
+
         if wanted(&frame) {
             return frame;
         }
@@ -477,6 +478,7 @@ fn an_unrecoverable_frame_requests_a_recovery_and_the_stream_resumes() {
     while seen.lock().len() < FRAMES_BEFORE_LOSS && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
+
     armed.store(true, Ordering::Release);
 
     let stats = settle(stream, &seen, frames - 1);
@@ -559,6 +561,7 @@ fn stream_with_one_lost_frame(
     while seen.lock().len() < FRAMES_BEFORE_LOSS && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
+
     armed.store(true, Ordering::Release);
 
     let stats = settle(stream, &seen, frames - 1);
@@ -794,6 +797,7 @@ fn the_hello_is_followed_by_the_display_the_client_was_given() {
     {
         std::thread::sleep(Duration::from_millis(5));
     }
+
     stream.stop().unwrap();
 
     assert!(host.messages().contains(&ControlMessage::Display(display)));
@@ -956,6 +960,7 @@ impl AudioInput for ConstantMicrophone {
             std::thread::sleep(timeout);
             return Ok(false);
         }
+
         std::thread::sleep(wait);
 
         frame.fill(MICROPHONE_LEVEL);
@@ -979,6 +984,7 @@ fn wait_until(timeout: Duration, condition: impl Fn() -> bool) -> bool {
         if condition() {
             return true;
         }
+
         std::thread::sleep(Duration::from_millis(5));
     }
     false

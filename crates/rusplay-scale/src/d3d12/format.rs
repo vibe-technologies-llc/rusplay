@@ -66,6 +66,7 @@ impl SharedTextureFormat {
             Self::Bgra8 | Self::Rgba8 | Self::Rgb10a2 => {
                 SourceChannels::float(ChannelOrder::Rgba, true)
             }
+
             Self::Rgba16Float => SourceChannels::float(ChannelOrder::Rgba, false),
         }
     }

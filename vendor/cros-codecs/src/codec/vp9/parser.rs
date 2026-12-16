@@ -758,6 +758,7 @@ impl Parser {
             }
         } else {
             hdr.color_range = ColorRange::FullSwing;
+
             if matches!(hdr.profile, Profile::Profile1 | Profile::Profile3) {
                 hdr.subsampling_x = false;
                 hdr.subsampling_y = false;
@@ -792,6 +793,7 @@ impl Parser {
 
     fn parse_render_size(r: &mut BitReader, hdr: &mut Header) -> Result<(), String> {
         hdr.render_and_frame_size_different = r.read_bit()?;
+
         if hdr.render_and_frame_size_different {
             hdr.render_width = r.read_bits::<u32>(16)? + 1;
             hdr.render_height = r.read_bits::<u32>(16)? + 1;
@@ -874,9 +876,11 @@ impl Parser {
 
         if lf.delta_enabled {
             lf.delta_update = r.read_bit()?;
+
             if lf.delta_update {
                 for i in 0..MAX_REF_LF_DELTAS {
                     lf.update_ref_delta[i] = r.read_bit()?;
+
                     if lf.update_ref_delta[i] {
                         lf.ref_deltas[i] = Self::read_signed_8(r, 6)?;
                     }
@@ -884,6 +888,7 @@ impl Parser {
 
                 for i in 0..MAX_MODE_LF_DELTAS {
                     lf.update_mode_delta[i] = r.read_bit()?;
+
                     if lf.update_mode_delta[i] {
                         lf.mode_deltas[i] = Self::read_signed_8(r, 6)?;
                     }
@@ -965,9 +970,11 @@ impl Parser {
 
         if seg.update_data {
             seg.abs_or_delta_update = r.read_bit()?;
+
             for i in 0..MAX_SEGMENTS {
                 for j in 0..SEG_LVL_MAX {
                     seg.feature_enabled[i][j] = r.read_bit()?;
+
                     if seg.feature_enabled[i][j] {
                         let bits_to_read = SEGMENTATION_FEATURE_BITS[j];
                         let mut feature_value = r.read_bits_signed::<i16>(bits_to_read as usize)?;
@@ -1149,6 +1156,7 @@ impl Parser {
 
         for i in 0..REF_FRAMES {
             let flag = 1 << i;
+
             if hdr.refresh_frame_flags & flag != 0 {
                 self.reference_frame_sz[i].width = hdr.width;
                 self.reference_frame_sz[i].height = hdr.height;

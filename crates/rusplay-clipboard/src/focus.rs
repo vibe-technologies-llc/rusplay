@@ -71,12 +71,15 @@ impl FocusClipboardHandle {
         if !self.policy.send {
             return Offer::SendDisabled;
         }
+
         if text.is_empty() {
             return Offer::Empty;
         }
+
         if text.len() > self.policy.max_bytes {
             return Offer::TooLarge;
         }
+
         if self.last_seen.as_deref() == Some(text.as_str()) {
             return Offer::Unchanged;
         }
@@ -215,6 +218,7 @@ mod tests {
         let mut host = ClipboardSync::new(policy(true, true));
 
         host.local_changed("from host".to_owned());
+
         while let Some(chunk) = host.pop_chunk() {
             link.receive(&chunk).unwrap();
         }

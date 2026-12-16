@@ -119,6 +119,7 @@ fn offered(codec: Codec, format: PixelFormat) -> Result<(), EncodeError> {
             chroma: format.chroma,
         });
     }
+
     if media_type::profile(codec, format.depth).is_none() {
         return Err(EncodeError::BitDepthUnsupported {
             backend: BACKEND,
@@ -137,6 +138,7 @@ fn candidate_refusal(error: EncodeError, settings: &Settings) -> EncodeError {
                 depth: settings.format.depth,
             }
         }
+
         other => other,
     }
 }
@@ -357,6 +359,7 @@ impl Session {
         if self.credits == 0 {
             return Ok(());
         }
+
         if let Some(sample) = self.pending.take() {
             self.transform
                 .process_input(&sample)
@@ -394,6 +397,7 @@ impl Session {
                 if deadline.is_some_and(|limit| Instant::now() >= limit) {
                     return Ok(self.outputs.pop_front());
                 }
+
                 thread::sleep(EVENT_POLL);
                 continue;
             };
@@ -407,6 +411,7 @@ impl Session {
                         deadline.get_or_insert_with(|| Instant::now() + PIPELINED_OUTPUT_WAIT);
                     }
                 }
+
                 Event::HaveOutput => self.drain(codec)?,
                 Event::Failed(status) => return Err(EncodeError::MftFailed(Error::from(status))),
                 Event::Other => {}
@@ -432,6 +437,7 @@ impl Session {
                     self.outputs.push_back(frame);
                 }
             }
+
             Output::StreamChange => self
                 .transform
                 .renegotiate_output()
@@ -452,6 +458,7 @@ impl Session {
 
         let CodedSample { time, clean_point } = com::read_sample(sample, |bytes| {
             coded_bytes = bytes.len();
+
             if !bytes.is_empty() {
                 unit.push(bytes);
             }
@@ -504,6 +511,7 @@ impl MediaFoundationEncoder {
                 primaries: settings.color.primaries,
             });
         }
+
         offered(settings.codec, settings.format)?;
 
         let _apartment = Apartment::enter()?;
@@ -523,6 +531,7 @@ impl MediaFoundationEncoder {
             Some(resolution) => {
                 encoder.session = Some(Session::open(luid, &encoder.settings, resolution)?);
             }
+
             None => {
                 if let Selection::Refused(refusal) =
                     select(luid, &encoder.settings, PROBE_RESOLUTION)?
@@ -585,6 +594,7 @@ impl VideoEncoder for MediaFoundationEncoder {
                 actual: fourcc_for(planes.format),
             });
         }
+
         if let Some(expected) = self.resolution
             && planes.resolution != expected
         {

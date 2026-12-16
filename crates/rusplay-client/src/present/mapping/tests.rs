@@ -117,6 +117,7 @@ fn run(
             view = &linear_view;
             current = &linear;
         }
+
         if route.map.is_some() {
             stage.map(&gpu.device, encoder, view, &mapped_view);
             current = &mapped;
@@ -170,6 +171,7 @@ fn pq_greys_follow_the_bt2390_curve_onto_an_sdr_display() {
     for (texel, found) in texels.iter().zip(&output) {
         let nits = pq_to_nits(f64::from(texel[0]));
         let expected = curve.map_nits(nits) / WHITE;
+
         for channel in widen(*found) {
             assert!(
                 (channel - expected).abs() <= 2e-3 + expected * 5e-3,
@@ -288,6 +290,7 @@ fn bt2020_primaries_compress_perceptually_into_srgb_without_hue_shift() {
     let expected = to_srgb.apply(widen(texels[7]));
 
     assert!(green_clip_shift > 5.0, "{green_clip_shift}");
+
     for (found, expected) in untouched.iter().zip(expected) {
         assert!((found - expected).abs() < GAMUT_TOLERANCE);
     }
@@ -324,6 +327,7 @@ fn a_source_that_matches_the_display_takes_no_mapping_pass() {
     assert_eq!(sdr_route.output.space.primaries, srgb.space.primaries);
     assert!(hdr_route.linearise.is_some());
     assert!(hdr_route.map.is_none());
+
     for (texel, found) in texels.iter().zip(&linear) {
         let expected = pq_to_nits(f64::from(texel[0])) / WHITE;
 

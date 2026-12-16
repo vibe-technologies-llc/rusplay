@@ -167,12 +167,15 @@ impl Space {
                 Display::Managed(volume) if volume.is_hdr() => {
                     vec![Self::Pq, Self::ExtendedLinear, Self::Srgb]
                 }
+
                 Display::Managed(volume) if volume.primaries == ColorPrimaries::DisplayP3 => {
                     vec![Self::DisplayP3, Self::ExtendedLinear, Self::Srgb]
                 }
+
                 Display::Managed(volume) if volume.primaries != ColorPrimaries::Bt709 => {
                     vec![Self::ExtendedLinear, Self::Srgb]
                 }
+
                 Display::Managed(_) | Display::Unmanaged(_) => vec![Self::Srgb],
             },
         }
@@ -191,6 +194,7 @@ impl Space {
             (Self::Srgb, Display::Unmanaged(volume)) => {
                 DisplayEncoding::passthrough(*volume, dither)
             }
+
             (Self::Srgb, Display::Managed(_)) => DisplayEncoding {
                 target: sdr_volume(ColorPrimaries::Bt709, white),
                 primaries: ColorPrimaries::Bt709,

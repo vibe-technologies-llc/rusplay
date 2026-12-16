@@ -365,6 +365,7 @@ where
     fn is_ready(&self) -> bool {
         match self.handle.surface().query_status() {
             Ok(status) => status == VASurfaceStatus::VASurfaceReady,
+
             Err(_) => {
                 // An error occurred while processing or checking the status of the underlying
                 // processing, in both cases consider it is done. In either cases it will be

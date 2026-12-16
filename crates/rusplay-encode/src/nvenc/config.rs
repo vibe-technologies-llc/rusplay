@@ -56,29 +56,37 @@ pub(super) const fn profile(codec: Codec, format: PixelFormat) -> Option<Guid> {
         (Codec::H264, ChromaSubsampling::Yuv420, BitDepth::Eight) => {
             Some(ffi::H264_PROFILE_HIGH_GUID)
         }
+
         (Codec::H264, ChromaSubsampling::Yuv420, BitDepth::Ten) => {
             Some(ffi::H264_PROFILE_HIGH_10_GUID)
         }
+
         (Codec::H264, ChromaSubsampling::Yuv422, BitDepth::Eight | BitDepth::Ten) => {
             Some(ffi::H264_PROFILE_HIGH_422_GUID)
         }
+
         (Codec::H264, ChromaSubsampling::Yuv444, BitDepth::Eight | BitDepth::Ten) => {
             Some(ffi::H264_PROFILE_HIGH_444_GUID)
         }
+
         (Codec::Hevc, ChromaSubsampling::Yuv420, BitDepth::Eight) => {
             Some(ffi::HEVC_PROFILE_MAIN_GUID)
         }
+
         (Codec::Hevc, ChromaSubsampling::Yuv420, BitDepth::Ten) => {
             Some(ffi::HEVC_PROFILE_MAIN10_GUID)
         }
+
         (
             Codec::Hevc,
             ChromaSubsampling::Yuv422 | ChromaSubsampling::Yuv444,
             BitDepth::Eight | BitDepth::Ten,
         ) => Some(ffi::HEVC_PROFILE_FREXT_GUID),
+
         (Codec::Av1, ChromaSubsampling::Yuv420, BitDepth::Eight | BitDepth::Ten) => {
             Some(ffi::AV1_PROFILE_MAIN_GUID)
         }
+
         _ => None,
     }
 }
@@ -200,6 +208,7 @@ pub(super) fn apply_rate(rc: &mut ffi::RcParams, values: RateValues) {
     rc.max_bit_rate = values.max_bits;
     rc.vbv_buffer_size = values.vbv_bits;
     rc.vbv_initial_delay = values.vbv_bits;
+
     if let Some(qp) = values.qp {
         rc.const_qp = ffi::Qp {
             inter_p: qp,
@@ -227,9 +236,11 @@ pub(super) fn vui(color: &ColorSpace, siting: ChromaSiting) -> ffi::VuiParameter
 
 pub(super) fn configure(config: &mut ffi::Config, settings: &Settings, features: Features) {
     config.version = ffi::CONFIG_VER;
+
     if let Some(profile) = profile(settings.codec, settings.format) {
         config.profile_guid = profile;
     }
+
     config.gop_length = ffi::INFINITE_GOP_LENGTH;
     config.frame_interval_p = 1;
 
@@ -245,12 +256,15 @@ pub(super) fn configure(config: &mut ffi::Config, settings: &Settings, features:
     if let Some(spatial) = params.spatial_aq {
         rc_bits::ENABLE_AQ.set(&mut rc.flags, u32::from(spatial));
     }
+
     if let Some(strength) = params.aq_strength {
         rc_bits::AQ_STRENGTH.set(&mut rc.flags, strength);
     }
+
     if let Some(temporal) = params.temporal_aq {
         rc_bits::ENABLE_TEMPORAL_AQ.set(&mut rc.flags, u32::from(temporal && features.temporal_aq));
     }
+
     if let Some(multipass) = params.multipass {
         rc.multi_pass = multipass.nvenc();
     }
@@ -283,6 +297,7 @@ pub(super) fn configure(config: &mut ffi::Config, settings: &Settings, features:
             h264.input_bit_depth = depth;
             h264.vui = vui(color, settings.siting);
         }
+
         Codec::Hevc => {
             let hevc = unsafe { &mut config.codec.hevc };
 
@@ -300,6 +315,7 @@ pub(super) fn configure(config: &mut ffi::Config, settings: &Settings, features:
             hevc.input_bit_depth = depth;
             hevc.vui = vui(color, settings.siting);
         }
+
         Codec::Av1 => {
             let av1 = unsafe { &mut config.codec.av1 };
 
@@ -353,6 +369,7 @@ pub(super) fn initialize_params(
     params.max_encode_height = resolution.height;
     params.tuning_info = tuning_info(settings.tuning);
     params.buffer_format = buffer_format(settings.format).unwrap_or(0);
+
     if let Some(split) = settings.params.split_encode {
         initialize_bits::SPLIT_ENCODE_MODE.set(&mut params.flags, split.nvenc());
     }
@@ -543,6 +560,7 @@ mod tests {
         );
         assert_eq!(profile(Codec::Av1, yuv444_8), None);
         assert_eq!(profile(Codec::Av1, yuv422_8), None);
+
         for codec in [Codec::H264, Codec::Hevc, Codec::Av1] {
             assert_eq!(
                 profile(codec, pixel(ChromaSubsampling::Yuv420, BitDepth::Twelve)),

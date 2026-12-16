@@ -245,9 +245,11 @@ pub(super) fn input_report(
     for (index, value) in state.gyro().iter().enumerate() {
         put_i16(&mut report, OFFSET_GYRO + index * 2, *value);
     }
+
     for (index, value) in state.accel().iter().enumerate() {
         put_i16(&mut report, OFFSET_ACCEL + index * 2, *value);
     }
+
     report[OFFSET_TIMESTAMP..OFFSET_TIMESTAMP + 4].copy_from_slice(&timestamp.to_le_bytes());
 
     for (index, contact) in state.contacts().into_iter().enumerate() {

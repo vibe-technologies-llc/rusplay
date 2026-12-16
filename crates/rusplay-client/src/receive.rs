@@ -98,6 +98,7 @@ impl Resync {
         {
             self.last_good = Some(frame);
         }
+
         if (self.awaiting_keyframe || self.recovery_tried || self.keyframe_only)
             && frame.wrapping_sub(self.missing_frame).cast_signed() >= 0
         {
@@ -373,6 +374,7 @@ impl ReceiveStage {
                     if proves_peer_liveness(datagram) {
                         self.last_heard = now;
                     }
+
                     self.route(datagram, now, &mut pending);
                 }
             }
@@ -389,6 +391,7 @@ impl ReceiveStage {
             if control == Flow::Ended {
                 return Ok(());
             }
+
             if reassembly == Flow::Ended {
                 self.say_goodbye();
                 return Ok(());
@@ -396,9 +399,11 @@ impl ReceiveStage {
 
             self.drain_feedback(now)?;
             self.send_clock_ping(now)?;
+
             if self.resync.retry_due(now, self.timing.keyframe_interval) {
                 self.send_refresh_request(now)?;
             }
+
             self.send_frame_ack(now)?;
             self.adapt_bitrate(now)?;
             self.announce_display(now)?;
@@ -422,9 +427,11 @@ impl ReceiveStage {
     fn poll_timeouts(&mut self, now: Instant, pending: &mut Pending) {
         self.video.poll_timeouts(now, &mut pending.video);
         self.cursor.poll_timeouts(now, &mut pending.cursor);
+
         if let Some(audio) = &mut self.audio {
             audio.reassembler.poll_timeouts(now, &mut pending.audio);
         }
+
         self.control.poll(now, &mut pending.control);
     }
 
@@ -457,12 +464,14 @@ impl ReceiveStage {
                 .control
                 .handle_datagram(datagram, now, &mut pending.control)
                 .is_ok(),
+
             Ok((header, payload)) if header.stream == StreamKind::Fec => {
                 match FecHeader::parse(payload) {
                     Ok((fec, _)) => self.push_media(fec.protects, datagram, now, pending),
                     Err(_) => false,
                 }
             }
+
             Ok((header, _)) => self.push_media(header.stream, datagram, now, pending),
             Err(_) => false,
         };
@@ -504,6 +513,7 @@ impl ReceiveStage {
                 number: frame.frame,
                 data: frame.data.into_vec(),
             };
+
             if let Err(TrySendError::Full(_)) = audio.queue.try_send(packet) {
                 self.links.counters.audio_packets_dropped.increment();
             }
@@ -521,6 +531,7 @@ impl ReceiveStage {
                     self.links.counters.cursor_updates.increment();
                     self.links.cursor.update(message);
                 }
+
                 Err(_) => self.links.counters.malformed_datagrams.increment(),
             }
         }
@@ -537,22 +548,27 @@ impl ReceiveStage {
             match event {
                 ReassemblyEvent::Frame(frame) => {
                     counters.frames_received.increment();
+
                     if frame.recovered_fragments > 0 {
                         counters.frames_recovered.increment();
                     }
+
                     if self.forward(frame, now)? == Flow::Ended {
                         return Ok(Flow::Ended);
                     }
                 }
+
                 ReassemblyEvent::FrameLost { frame } => {
                     let unseen = self.resync.advance_to(frame);
 
                     counters.frames_lost.add(1 + u64::from(unseen));
                     self.congested(now);
+
                     if !self.resync.predates_last_keyframe(frame) {
                         self.request_refresh(frame, now)?;
                     }
                 }
+
                 ReassemblyEvent::PacketsMissing {
                     first_sequence,
                     count,
@@ -573,6 +589,7 @@ impl ReceiveStage {
         if skipped > 0 {
             self.links.counters.frames_lost.add(u64::from(skipped));
             self.congested(now);
+
             if !frame.keyframe {
                 self.request_refresh(frame.frame.wrapping_sub(skipped), now)?;
             }
@@ -604,6 +621,7 @@ impl ReceiveStage {
                     self.resync.awaiting_keyframe = false;
                     self.links.counters.reference_recoveries.increment();
                 }
+
                 _ => {
                     self.links.counters.frames_skipped.increment();
                     return Ok(Flow::Continue);
@@ -639,12 +657,14 @@ impl ReceiveStage {
 
         match self.links.decode_queue.try_send(DecodeInput::Video(video)) {
             Ok(()) => Ok(Flow::Continue),
+
             Err(TrySendError::Full(_)) => {
                 self.links.counters.frames_dropped.increment();
                 self.congested(now);
                 self.request_refresh(number, now)?;
                 Ok(Flow::Continue)
             }
+
             Err(TrySendError::Disconnected(_)) => Ok(Flow::Ended),
         }
     }
@@ -665,35 +685,42 @@ impl ReceiveStage {
                             theirs: version.0,
                         });
                     }
+
                     if self.decodable.intersection(formats).is_empty() {
                         return Err(ClientError::NoCommonFormat {
                             decodable: self.decodable,
                             encodable: formats,
                         });
                     }
+
                     if !self.handshake_done {
                         self.handshake_done = true;
                         self.links.handshake.send(()).ok();
                     }
                 }
+
                 ControlEvent::Received(ControlMessage::StreamFormat(description)) => {
                     self.describe(description);
                 }
+
                 ControlEvent::Received(ControlMessage::ClockPong {
                     sent_micros,
                     host_micros,
                 }) => self.record_clock(sent_micros, host_micros, now),
                 ControlEvent::Received(ControlMessage::Goodbye) => flow = Flow::Ended,
+
                 ControlEvent::Received(ControlMessage::BitrateCeiling { kbps }) => {
                     self.steering.host_ceiling(kbps, now);
                     self.links.counters.set_host_limit(kbps);
                 }
+
                 ControlEvent::Received(ControlMessage::ResolutionRejected { requested }) => {
                     let kept = self.resolution.rejected(requested);
 
                     self.links.live.rejected(requested, kept);
                     self.links.counters.resolution_rejections.increment();
                 }
+
                 ControlEvent::Received(
                     message @ (ControlMessage::Rumble { .. }
                     | ControlMessage::Lightbar { .. }
@@ -706,10 +733,12 @@ impl ReceiveStage {
                         pad.send(feedback).ok();
                     }
                 }
+
                 ControlEvent::Undeliverable {
                     message: ControlMessage::Hello { .. },
                     ..
                 } if !self.handshake_done => return Err(ClientError::HelloUndeliverable),
+
                 ControlEvent::Undeliverable { id, .. } => {
                     self.links.counters.control_undeliverable.increment();
                     self.steering.undeliverable(id);
@@ -718,6 +747,7 @@ impl ReceiveStage {
                     self.quality.undeliverable(id);
                     self.selector.undeliverable(id, &self.links.displays);
                 }
+
                 ControlEvent::Acked { id } => {
                     self.announcer.acked(id);
                     self.resolution.acked(id);
@@ -725,18 +755,23 @@ impl ReceiveStage {
                     self.steering.acked(id);
                     self.selector.acked(id);
                 }
+
                 ControlEvent::Received(ControlMessage::Clipboard(chunk)) => {
                     self.receive_clipboard(&chunk);
                 }
+
                 ControlEvent::Received(ControlMessage::QualityReport(report)) => {
                     self.links.counters.quality.report(report, now);
                 }
+
                 ControlEvent::Received(ControlMessage::QualityUnavailable { reason }) => {
                     self.links.counters.quality.unavailable(reason);
                 }
+
                 ControlEvent::Received(ControlMessage::DisplayList(list)) => {
                     self.links.displays.listed(list);
                 }
+
                 ControlEvent::Received(
                     ControlMessage::Keepalive
                     | ControlMessage::RequestKeyframe { .. }
@@ -786,6 +821,7 @@ impl ReceiveStage {
         let control = &mut self.control;
         let serviced =
             link.service(|chunk| control.send(ControlMessage::Clipboard(chunk), now).is_ok());
+
         if serviced.is_err() {
             self.links.clipboard = None;
         }
@@ -832,6 +868,7 @@ impl ReceiveStage {
             .is_none_or(|current| current.codec != description.codec);
 
         self.stream = Some(description);
+
         if reopens {
             self.resync.last_good = None;
             self.links
@@ -839,6 +876,7 @@ impl ReceiveStage {
                 .try_send(DecodeInput::Open(description.codec))
                 .ok();
         }
+
         *self.links.format.lock() = Some(description);
         self.links.counters.stream_formats_received.increment();
     }
@@ -847,6 +885,7 @@ impl ReceiveStage {
         while let Ok(feedback) = self.links.feedback.try_recv() {
             match feedback {
                 Feedback::Decoded { frame } => self.resync.decoded(frame),
+
                 Feedback::DecodeFailed { frame } => {
                     self.congested(now);
                     self.force_keyframe(frame, now)?;
@@ -869,6 +908,7 @@ impl ReceiveStage {
         if let Some(kbps) = self.links.live.take_bitrate_change() {
             self.steering.prefer(kbps, now);
         }
+
         self.steering.poll(now, rtt);
         self.links
             .counters
@@ -883,6 +923,7 @@ impl ReceiveStage {
                 self.links.counters.bitrate_hints_sent.increment();
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -901,6 +942,7 @@ impl ReceiveStage {
                 self.quality.sent(enabled, id);
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -923,6 +965,7 @@ impl ReceiveStage {
                 self.links.counters.resolution_requests_sent.increment();
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -944,10 +987,12 @@ impl ReceiveStage {
                 self.selector.sent(selection, id);
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => {
                 DisplaySelector::unsent(&self.links.displays, selection);
                 Ok(())
             }
+
             Err(error) => Err(error.into()),
         }
     }
@@ -966,6 +1011,7 @@ impl ReceiveStage {
                 self.links.counters.display_updates_sent.increment();
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -1005,6 +1051,7 @@ impl ReceiveStage {
         match self.control.send(request, now) {
             Ok(_) => {
                 self.resync.last_request = Some(now);
+
                 if recovery.is_some() {
                     self.resync.recovery_tried = true;
                     self.links.counters.recovery_requests_sent.increment();
@@ -1013,6 +1060,7 @@ impl ReceiveStage {
                 }
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -1041,6 +1089,7 @@ impl ReceiveStage {
                 self.links.counters.frame_acks_sent.increment();
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -1062,10 +1111,12 @@ impl ReceiveStage {
                 self.links.counters.loss_reports_sent.increment();
                 Ok(())
             }
+
             Err(NetError::ControlWindowFull { .. }) => {
                 self.links.counters.loss_reports_dropped.increment();
                 Ok(())
             }
+
             Err(error) => Err(error.into()),
         }
     }
@@ -1082,6 +1133,7 @@ impl ReceiveStage {
             if goodbye.is_none() {
                 goodbye = self.control.send(ControlMessage::Goodbye, now).ok();
             }
+
             if self.control.flush(&self.transport, self.host).is_err() {
                 return;
             }
@@ -1103,6 +1155,7 @@ impl ReceiveStage {
             if self.transport.recv_batch_timeout(&mut batch, wait).is_err() {
                 return;
             }
+
             for (datagram, from) in batch.iter() {
                 if from == self.host
                     && PacketHeader::read(datagram)
@@ -1113,6 +1166,7 @@ impl ReceiveStage {
                         .ok();
                 }
             }
+
             self.control.poll(Instant::now(), &mut events);
         }
     }
@@ -1196,6 +1250,7 @@ mod tests {
                     let (sender, receiver) = mpsc::sync_channel(capacity);
                     (Some(sender), Some(receiver))
                 }
+
                 None => (None, None),
             };
             let cursor = LatestCursor::new();
@@ -1305,6 +1360,7 @@ mod tests {
                     {
                         Some((id, kbps))
                     }
+
                     _ => None,
                 },
             )
@@ -1336,6 +1392,7 @@ mod tests {
                 else {
                     continue;
                 };
+
                 if let Ok(ControlPacket::Message { message, .. }) = ControlPacket::read(&buf[..len])
                 {
                     messages.push(message);
@@ -1382,6 +1439,7 @@ mod tests {
                 else {
                     continue;
                 };
+
                 if let Ok(ControlPacket::Message { id, message }) = ControlPacket::read(&buf[..len])
                 {
                     return Some((id, message));
@@ -1397,6 +1455,7 @@ mod tests {
                 if condition(self) {
                     return true;
                 }
+
                 thread::sleep(Duration::from_millis(1));
             }
             false
@@ -1415,6 +1474,7 @@ mod tests {
     impl Drop for Rig {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::Relaxed);
+
             if let Some(stage) = self.stage.take() {
                 stage.join().ok();
             }
@@ -1521,6 +1581,7 @@ mod tests {
             else {
                 continue;
             };
+
             if let Ok(ControlPacket::Message {
                 message: ControlMessage::Goodbye,
                 ..

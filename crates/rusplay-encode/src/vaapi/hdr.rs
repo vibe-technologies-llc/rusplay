@@ -46,9 +46,11 @@ pub(super) fn sei(nal: SeiNal, hdr: &HdrLevels) -> Option<PackedHeader> {
             &St2086::of(display).sei_payload(),
         );
     }
+
     if let Some(light) = &hdr.content_light {
         sei_message(&mut rbsp, SEI_CONTENT_LIGHT, &content_light_payload(*light));
     }
+
     rbsp.trailing_bits();
 
     Some(nal_unit_prefix(nal.header(), rbsp))
@@ -57,6 +59,7 @@ pub(super) fn sei(nal: SeiNal, hdr: &HdrLevels) -> Option<PackedHeader> {
 fn sei_message(rbsp: &mut BitWriter, kind: u64, payload: &[u8]) {
     rbsp.bits(kind, 8);
     rbsp.bits(payload.len() as u64, 8);
+
     for &byte in payload {
         rbsp.bits(u64::from(byte), 8);
     }
@@ -70,6 +73,7 @@ pub(super) fn metadata_obus(hdr: &HdrLevels) -> Option<PackedHeader> {
 
         push_metadata_obu(&mut obus, AV1_METADATA_MASTERING_DISPLAY, &body);
     }
+
     if let Some(light) = &hdr.content_light {
         let body = content_light_payload(*light);
 

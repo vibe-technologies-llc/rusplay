@@ -73,6 +73,7 @@ impl Bus {
         let event = new_event().map_err(InputError::ViGEmBusOpen);
         let bus = match event {
             Ok(event) => Self { handle, event },
+
             Err(error) => {
                 unsafe { CloseHandle(handle) };
                 return Err(error);
@@ -310,6 +311,7 @@ fn interface_paths() -> Result<Vec<Vec<u16>>, InputError> {
             if error.raw_os_error() == Some(os_code(ERROR_NO_MORE_ITEMS)) {
                 break;
             }
+
             return Err(InputError::ViGEmBusEnumerate(error));
         }
 

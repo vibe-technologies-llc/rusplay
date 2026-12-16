@@ -92,6 +92,7 @@ impl<T: ?Sized> AsRef<T> for CArc<T> {
 
             let offset = stable_address - real_address;
             let len = mem::size_of_val(real_ref);
+
             if offset < 0 || offset > len as isize {
                 panic!(
                     "CArc::stable_ref is out of bounds:

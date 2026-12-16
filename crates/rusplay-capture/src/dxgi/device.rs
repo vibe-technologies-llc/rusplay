@@ -172,6 +172,7 @@ impl Device {
 
         out.clear();
         out.reserve(row_bytes * rows);
+
         for row in 0..rows {
             let line = unsafe {
                 std::slice::from_raw_parts(mapped.pData.cast::<u8>().add(row * pitch), row_bytes)
@@ -179,6 +180,7 @@ impl Device {
 
             out.extend_from_slice(line);
         }
+
         unsafe { self.context.Unmap(staging, 0) };
         Ok(())
     }
@@ -261,6 +263,7 @@ impl Completion {
                     Err(CaptureError::CaptureCopyTimeout)
                 }
             }
+
             Self::Query(query) => {
                 unsafe { context.End(query) };
 
@@ -281,9 +284,11 @@ impl Completion {
                     if done.as_bool() {
                         return Ok(());
                     }
+
                     if started.elapsed().as_millis() > u128::from(FENCE_WAIT_MS) {
                         return Err(CaptureError::CaptureCopyTimeout);
                     }
+
                     std::thread::yield_now();
                 }
             }

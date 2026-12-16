@@ -284,6 +284,7 @@ impl InputStage {
                     coalescer.push(event);
                     false
                 }
+
                 Err(RecvTimeoutError::Timeout) => false,
                 Err(RecvTimeoutError::Disconnected) => true,
             };
@@ -295,9 +296,11 @@ impl InputStage {
             if !coalescer.is_empty() {
                 events.clear();
                 coalescer.drain_into(&mut events);
+
                 for event in &events {
                     held.observe(event);
                 }
+
                 packeter.pack(&events, &mut datagrams)?;
                 self.links
                     .counters
@@ -309,6 +312,7 @@ impl InputStage {
                 repeat_at = changed_at
                     .filter(|_| !self.timing.resend_delay.is_zero())
                     .map(|at| at + self.timing.resend_delay);
+
                 if let Some(at) = changed_at {
                     snapshots.state_changed(at);
                 }
@@ -325,6 +329,7 @@ impl InputStage {
                 packeter.pack_state(&records, &mut datagrams)?;
                 self.links.counters.input_snapshots_sent.increment();
                 snapshots.sent(now);
+
                 if !packeter.needs_repeat() {
                     repeat_at = None;
                 }
@@ -373,6 +378,7 @@ fn count_feedback(
 ) {
     if matches!(feedback, PadFeedback::Rumble(_)) {
         counters.rumble_commands.increment();
+
         if result.is_err() {
             counters.rumble_failures.increment();
         }
@@ -506,6 +512,7 @@ mod tests {
             match sequence.admit(number) {
                 InputAdmission::Stale => {}
                 InputAdmission::Current => applied.extend(current),
+
                 InputAdmission::PreviousAndCurrent => {
                     applied.extend(previous);
                     applied.extend(current);
@@ -699,6 +706,7 @@ mod tests {
                     InputRecord::Event(event) => events.push(event),
                     InputRecord::State(state) => host.reconcile(&state, &mut events),
                 }
+
                 for event in &events {
                     host.observe(event);
                 }
@@ -754,8 +762,10 @@ mod tests {
             for event in &events {
                 client.observe(event);
             }
+
             packeter.pack(&events, &mut out).unwrap();
         }
+
         snapshot_of(&client, &mut packeter, &mut out);
 
         let without_snapshot = host_view(&out[..3], &[1, 2]);

@@ -96,6 +96,7 @@ impl TxfmSize {
             (32, 8) => R32x8,
             (16, 64) => R16x64,
             (64, 16) => R64x16,
+
             _ => {
                 debug_assert!(false);
                 DefaultValue::DEFAULT

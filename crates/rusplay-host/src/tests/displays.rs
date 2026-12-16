@@ -53,6 +53,7 @@ impl PublishedSource {
 
             while !stopping.load(Ordering::Acquire) {
                 thread::sleep(SOURCE_INTERVAL);
+
                 if !started.load(Ordering::Acquire) {
                     continue;
                 }

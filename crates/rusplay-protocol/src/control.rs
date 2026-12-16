@@ -178,7 +178,9 @@ impl ControlMessage {
                 out[1..3].copy_from_slice(&version.0.to_be_bytes());
                 out[3..7].copy_from_slice(&formats.bits().to_be_bytes());
             }
+
             Self::RequestKeyframe { frame } => write_word(out, TAG_REQUEST_KEYFRAME, *frame),
+
             Self::ReportLoss {
                 first_sequence,
                 count,
@@ -187,9 +189,11 @@ impl ControlMessage {
                 out[1..5].copy_from_slice(&first_sequence.to_be_bytes());
                 out[5..7].copy_from_slice(&count.to_be_bytes());
             }
+
             Self::BitrateHint { kbps } => write_word(out, TAG_BITRATE_HINT, *kbps),
             Self::Goodbye => out[0] = TAG_GOODBYE,
             Self::Keepalive => out[0] = TAG_KEEPALIVE,
+
             Self::Rumble {
                 slot,
                 strong,
@@ -204,10 +208,12 @@ impl ControlMessage {
                 out[6..8].copy_from_slice(&delay_ms.to_be_bytes());
                 out[8..10].copy_from_slice(&duration_ms.to_be_bytes());
             }
+
             Self::ClockPing { sent_micros } => {
                 out[0] = TAG_CLOCK_PING;
                 out[1..9].copy_from_slice(&sent_micros.to_be_bytes());
             }
+
             Self::ClockPong {
                 sent_micros,
                 host_micros,
@@ -216,21 +222,26 @@ impl ControlMessage {
                 out[1..9].copy_from_slice(&sent_micros.to_be_bytes());
                 out[9..17].copy_from_slice(&host_micros.to_be_bytes());
             }
+
             Self::AcknowledgeFrame { frame } => write_word(out, TAG_ACKNOWLEDGE_FRAME, *frame),
+
             Self::RequestRecovery { frame, last_good } => {
                 out[0] = TAG_REQUEST_RECOVERY;
                 out[1..5].copy_from_slice(&frame.to_be_bytes());
                 out[5..9].copy_from_slice(&last_good.to_be_bytes());
             }
+
             Self::Lightbar {
                 slot,
                 red,
                 green,
                 blue,
             } => out.copy_from_slice(&[TAG_LIGHTBAR, *slot, *red, *green, *blue]),
+
             Self::PlayerLeds { slot, mask } => {
                 out.copy_from_slice(&[TAG_PLAYER_LEDS, *slot, *mask]);
             }
+
             Self::TriggerEffect {
                 slot,
                 right,
@@ -241,15 +252,19 @@ impl ControlMessage {
                 out[2] = u8::from(*right);
                 out[3..].copy_from_slice(effect);
             }
+
             Self::StreamFormat(description) => {
                 write_tagged(out, TAG_STREAM_FORMAT, |body| description.write(body));
             }
+
             Self::Display(display) => write_tagged(out, TAG_DISPLAY, |body| display.write(body)),
             Self::BitrateCeiling { kbps } => write_word(out, TAG_BITRATE_CEILING, *kbps),
+
             Self::Clipboard(chunk) => {
                 out[0] = TAG_CLIPBOARD;
                 chunk.write(&mut out[1..]);
             }
+
             Self::QualityRequest { .. }
             | Self::QualityReport(_)
             | Self::QualityUnavailable { .. } => self.write_quality(out),
@@ -331,6 +346,7 @@ impl ControlMessage {
                         .ok_or(ProtocolError::UnknownFormatBits(bits))?,
                 }
             }
+
             TAG_REQUEST_KEYFRAME => Self::RequestKeyframe { frame: word(0) },
             TAG_REPORT_LOSS => Self::ReportLoss {
                 first_sequence: word(0),
@@ -351,6 +367,7 @@ impl ControlMessage {
                 sent_micros: long(0),
                 host_micros: long(8),
             },
+
             TAG_RUMBLE => {
                 let half = |at: usize| u16::from_be_bytes([body[at], body[at + 1]]);
                 Self::Rumble {
@@ -361,6 +378,7 @@ impl ControlMessage {
                     duration_ms: half(7),
                 }
             }
+
             _ => Self::Goodbye,
         })
     }
@@ -405,6 +423,7 @@ impl ControlMessage {
             TAG_STREAM_FORMAT => {
                 Some(read_whole(body, StreamDescription::read).map(Self::StreamFormat))
             }
+
             TAG_DISPLAY => Some(read_whole(body, ClientDisplay::read).map(Self::Display)),
             TAG_CLIPBOARD => Some(ClipboardChunk::read(body).map(Self::Clipboard)),
             _ => None,
@@ -420,17 +439,21 @@ impl ControlMessage {
                 list.write(&mut body)?;
                 out.copy_from_slice(&body);
             }
+
             Self::SelectDisplay(selection) => {
                 out.copy_from_slice(&[TAG_SELECT_DISPLAY, selection.code()?]);
             }
+
             Self::RequestResolution(resolution) => {
                 let size = resolution.unwrap_or(Resolution::new(0, 0));
 
                 write_size(out, TAG_REQUEST_RESOLUTION, size);
             }
+
             Self::ResolutionRejected { requested } => {
                 write_size(out, TAG_RESOLUTION_REJECTED, *requested);
             }
+
             Self::LinkTestStep {
                 step,
                 kbps,
@@ -441,11 +464,13 @@ impl ControlMessage {
                 out[3..7].copy_from_slice(&kbps.to_be_bytes());
                 out[7..9].copy_from_slice(&duration_ms.to_be_bytes());
             }
+
             Self::LinkTestSent { step, datagrams } => {
                 out[0] = TAG_LINK_TEST_SENT;
                 out[1..3].copy_from_slice(&step.to_be_bytes());
                 out[3..7].copy_from_slice(&datagrams.to_be_bytes());
             }
+
             _ => {}
         }
 
@@ -488,16 +513,20 @@ impl ControlMessage {
                     width: 0,
                     height: 0,
                 } => Ok(Self::RequestResolution(None)),
+
                 Resolution { width, height } if width == 0 || height == 0 => {
                     Err(ProtocolError::HalfResolution { width, height })
                 }
+
                 size => check_resolution(size).map(|()| Self::RequestResolution(Some(size))),
             },
+
             TAG_RESOLUTION_REJECTED => {
                 let requested = Resolution::new(word(0), word(4));
 
                 check_resolution(requested).map(|()| Self::ResolutionRejected { requested })
             }
+
             TAG_LINK_TEST_STEP => Ok(Self::LinkTestStep {
                 step: half(0),
                 kbps: word(2),
@@ -515,13 +544,16 @@ impl ControlMessage {
             Self::QualityRequest { enabled } => {
                 out.copy_from_slice(&[TAG_QUALITY_REQUEST, u8::from(*enabled)]);
             }
+
             Self::QualityReport(report) => {
                 out[0] = TAG_QUALITY_REPORT;
                 report.write(&mut out[1..]);
             }
+
             Self::QualityUnavailable { reason } => {
                 out.copy_from_slice(&[TAG_QUALITY_UNAVAILABLE, reason.code()]);
             }
+
             _ => {}
         }
     }
@@ -648,6 +680,7 @@ impl ControlPacket {
             Self::Message { message, .. } => {
                 Ok(PacketHeader::SIZE + message.encode(&mut buf[PacketHeader::SIZE..])?)
             }
+
             Self::Ack { .. } => Ok(PacketHeader::SIZE),
         }
     }
@@ -676,6 +709,7 @@ impl ControlPacket {
                     extra: payload.len(),
                 });
             }
+
             return Ok(Self::Ack {
                 id: header.sequence,
             });

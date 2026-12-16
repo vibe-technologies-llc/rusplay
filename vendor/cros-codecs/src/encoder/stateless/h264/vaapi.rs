@@ -245,6 +245,7 @@ where
 
         if header.pred_weight_table.luma_weight_l0 != [0i16; 32] {
             luma_weight_l0_flag = true;
+
             for (i, val) in header.pred_weight_table.luma_offset_l0.iter().enumerate() {
                 luma_offset_l0[i] = (*val).into();
             }
@@ -255,6 +256,7 @@ where
 
         if header.pred_weight_table.chroma_weight_l0 != [[0i16; 2]; 32] {
             chroma_weight_l0_flag = true;
+
             for (i, val) in header.pred_weight_table.chroma_offset_l0.iter().enumerate() {
                 chroma_offset_l0[i] = [val[0].into(), val[1].into()];
             }
@@ -265,6 +267,7 @@ where
 
         if header.pred_weight_table.luma_weight_l1 != [0i16; 32] {
             luma_weight_l1_flag = true;
+
             for (i, val) in header.pred_weight_table.luma_offset_l1.iter().enumerate() {
                 luma_offset_l1[i] = *val;
             }
@@ -275,6 +278,7 @@ where
 
         if header.pred_weight_table.chroma_weight_l1 != [[0i16; 2]; 32] {
             chroma_weight_l1_flag = true;
+
             for (i, val) in header.pred_weight_table.chroma_offset_l1.iter().enumerate() {
                 chroma_offset_l1[i] = [val[0].into(), val[1].into()];
             }
@@ -581,6 +585,7 @@ pub(super) mod tests {
         let output = output.sync().unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 
@@ -662,6 +667,7 @@ pub(super) mod tests {
         .unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 

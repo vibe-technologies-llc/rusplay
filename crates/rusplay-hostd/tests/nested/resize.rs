@@ -164,6 +164,7 @@ fn what_kwin_does_with_an_offer_below_its_minimum() {
         "REPORT below-minimum frames received {} decoded {}",
         client.frames_received, client.frames_decoded
     );
+
     for line in live.daemon.lines() {
         eprintln!("REPORT below-minimum host {}", &line[..line.len().min(200)]);
     }

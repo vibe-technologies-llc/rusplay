@@ -225,6 +225,7 @@ fn the_fused_chain_follows_the_reference_where_an_intermediate_would_not() {
     });
 
     let found = found.unwrap();
+
     for channel in 0..3 {
         assert!(
             (f64::from(found[channel]) - expected[channel]).abs() <= REFERENCE_TOLERANCE,

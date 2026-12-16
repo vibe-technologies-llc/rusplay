@@ -145,6 +145,7 @@ fn serve(options: SendOptions, links: &SendLinks) -> Result<(), HostError> {
             Ok(outgoing) if links.shared.mailbox.suspensions() != outgoing.suspensions => {
                 links.shared.counters.frames_dropped.increment();
             }
+
             Ok(outgoing) => {
                 cadence.observe(outgoing.captured_micros);
 
@@ -166,6 +167,7 @@ fn serve(options: SendOptions, links: &SendLinks) -> Result<(), HostError> {
                     links,
                 )?;
             }
+
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -204,11 +206,14 @@ fn send_frame(
     let counters = &links.shared.counters;
 
     counters.datagrams_sent.add(sent as u64);
+
     if sent != arena.len() {
         counters.frames_dropped.increment();
         return Ok(());
     }
+
     counters.frames_sent.increment();
+
     if outgoing.frame.keyframe {
         counters.keyframes_sent.increment();
     }
@@ -232,6 +237,7 @@ fn send_paced(
         if index > 0 {
             let due = started + plan.pacer.interval_for(sent_bytes);
             let wait = due.saturating_duration_since(Instant::now());
+
             if !wait.is_zero() {
                 thread::sleep(wait);
             }
@@ -241,9 +247,11 @@ fn send_paced(
         let progress = send_all(arena, burst.clone(), suspensions, links)?;
 
         sent += progress;
+
         if progress != burst.len() {
             return Ok(sent);
         }
+
         sent_bytes += arena.plain_bytes(burst);
     }
 
@@ -270,6 +278,7 @@ fn send_all(
         if progress == 0 {
             thread::sleep(SEND_RETRY_WAIT);
         }
+
         sent += progress;
     }
 

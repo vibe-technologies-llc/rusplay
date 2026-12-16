@@ -148,9 +148,11 @@ fn placeholder(field: &Field, defaults: Option<&DisplayColorDefaults>) -> String
         (Kind::Bitrate { .. }, None) => "a rate such as 80 Mbit/s or 500 kbit/s".to_owned(),
         (Kind::Bytes { .. }, Some(word)) => format!("a size such as 8 MiB, or {word}"),
         (Kind::Bytes { .. }, None) => "a size such as 64 KiB or 1 MiB".to_owned(),
+
         (Kind::Resolution, _) if field.audience == Audience::Client => {
             "1920x1080, empty for the host's choice".to_owned()
         }
+
         (Kind::Resolution, _) => "1920x1080, empty for the capture size".to_owned(),
         (Kind::FrameRate, _) => "auto, 60 or 60000/1001".to_owned(),
         (Kind::Primaries, _) => "custom RX,RY GX,GY BX,BY WX,WY".to_owned(),
@@ -251,6 +253,7 @@ impl SettingsView {
             Ok(()) => {
                 self.errors.remove(&index);
             }
+
             Err(error) => {
                 self.errors.insert(index, error.to_string());
             }
@@ -424,6 +427,7 @@ impl SettingsView {
     fn reset(&mut self, cx: &mut Context<Self>) {
         match FormModel::from_config(&self.saved, self.role) {
             Ok(form) => self.form = form,
+
             Err(error) => {
                 cx.emit(NoticeRaised(Notice::Failure(error_chain(&error))));
                 return;
@@ -509,6 +513,7 @@ impl SettingsView {
             Some(state) => state,
             None => match self.load_role(role) {
                 Ok(state) => state,
+
                 Err(message) => {
                     cx.emit(NoticeRaised(Notice::Failure(message)));
                     return;
@@ -558,6 +563,7 @@ impl SettingsView {
 
         let config = match self.form.build() {
             Ok(config) => config,
+
             Err(issues) => {
                 let mut unplaced = Vec::new();
 
@@ -566,6 +572,7 @@ impl SettingsView {
                         Some(field) => {
                             self.errors.insert(field, issue.message());
                         }
+
                         None => unplaced.push(issue.to_string()),
                     }
                 }
@@ -620,6 +627,7 @@ impl SettingsView {
                     });
                 }
             }
+
             Err(error) => cx.emit(NoticeRaised(Notice::Failure(format!(
                 "Could not save: {}",
                 error_chain(&error)
@@ -731,9 +739,11 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _, _, cx| this.flip(index, cx)))
                     .into_any_element()
             }
+
             Kind::Choice(options) if segmented_choice(field.optional, options) => {
                 self.render_segmented(index, options, cx)
             }
+
             Kind::Choice(options) => self.render_dropdown(index, options, field.optional, cx),
             Kind::Primaries => self.render_primaries(index, cx),
             Kind::MultiChoice(options) => self.render_chips(index, options, cx),
@@ -877,6 +887,7 @@ impl SettingsView {
         if optional {
             entries.push("");
         }
+
         entries.extend(options.iter().copied());
 
         let list = div()
@@ -1201,6 +1212,7 @@ impl SettingsView {
         };
         let apply = |saved: &mut Config, form: &mut FormModel| {
             saved.video.bitrate_kbps = kbps;
+
             if let Ok(fresh) = FormModel::from_config(saved, ConfigRole::Client) {
                 form.set_text(index, fresh.text(index).to_owned());
             }
@@ -1210,11 +1222,13 @@ impl SettingsView {
             apply(&mut self.saved, &mut self.form);
             self.dirty = self.form.build().is_ok_and(|config| config != self.saved);
             self.errors.remove(&index);
+
             if let Some(Some(input)) = self.inputs.get(index) {
                 let text = self.form.text(index).to_owned();
 
                 input.update(cx, |input, cx| input.set_text(&text, cx));
             }
+
             cx.notify();
         } else if let Some(state) = &mut self.parked {
             apply(&mut state.saved, &mut state.form);
@@ -1282,6 +1296,7 @@ impl SettingsView {
         let pending = cx.background_spawn(async move {
             match key {
                 DeviceKey::Encoder(encoder) => probe_encoder(&encoder),
+
                 DeviceKey::Decoder(decoder) => {
                     let automatic = matches!(decoder, VideoDecoderConfig::Auto(_));
                     let resolved = rusplay_client::resolve_decoder(&decoder);
@@ -1360,6 +1375,7 @@ impl SettingsView {
                     ),
                     detected.formats,
                 )),
+
                 ConfigRole::Client => {
                     lines.extend(outlook::decoder_outlook(
                         &detected.backend,
@@ -1499,6 +1515,7 @@ impl Render for SettingsView {
                     rows.push(row);
                     *group_anchored |= anchored;
                 }
+
                 _ => groups.push((heading, vec![row], anchored)),
             }
         }
@@ -1557,11 +1574,13 @@ impl SettingsView {
     fn apply_scroll(&self, anchor: Option<&ScrollTo>, child: Option<usize>) {
         match anchor {
             Some(ScrollTo::Top) => self.scroll.set_offset(point(px(0.0), px(0.0))),
+
             Some(ScrollTo::Field(_)) => {
                 if let Some(child) = child {
                     self.scroll.scroll_to_top_of_item(child);
                 }
             }
+
             None => {}
         }
     }

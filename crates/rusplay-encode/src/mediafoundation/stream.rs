@@ -26,6 +26,7 @@ fn leb128(data: &[u8]) -> Option<(usize, usize)> {
 
     for (index, &byte) in data.iter().take(LEB128_MAX_BYTES).enumerate() {
         value |= usize::from(byte & 0x7f).checked_shl(7 * u32::try_from(index).ok()?)?;
+
         if byte & 0x80 == 0 {
             return Some((value, index + 1));
         }

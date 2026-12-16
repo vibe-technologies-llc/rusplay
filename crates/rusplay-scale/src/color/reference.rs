@@ -104,6 +104,7 @@ impl Ray<'_> {
             WorkingSpace::Ictcp => {
                 signed(code, |code| pq_to_nits(code.min(1.0)) / MAX_NITS) / plan.pq_scale
             }
+
             WorkingSpace::Oklab => code * code * code,
         });
         let slope = [0, 1, 2].map(|axis| {
@@ -243,6 +244,7 @@ fn soft_exit(ray: &Ray, bounds: &Bounds, grey: RaySample, breakpoints: &Breakpoi
             previous = bounds.excess(far.value);
         } else {
             let substep = width / f64::from(BOUNDARY_SUBSTEPS);
+
             for index in 1..=BOUNDARY_SUBSTEPS {
                 let rgb = if index == BOUNDARY_SUBSTEPS {
                     far.value
@@ -259,11 +261,13 @@ fn soft_exit(ray: &Ray, bounds: &Bounds, grey: RaySample, breakpoints: &Breakpoi
                 total += substep * share(previous, excess, level);
                 level = level.max(excess);
                 previous = excess;
+
                 if level >= 1.0 {
                     return total;
                 }
             }
         }
+
         near = far;
         start = end;
     }
@@ -386,6 +390,7 @@ impl BoundaryNodes {
             if (0..2).all(|limit| cone * limits[limit] >= node[limit]) {
                 break;
             }
+
             for neighbour in [
                 (column + offset) % BOUNDARY_TABLE_HUES,
                 (column + BOUNDARY_TABLE_HUES - offset) % BOUNDARY_TABLE_HUES,
@@ -395,6 +400,7 @@ impl BoundaryNodes {
                 node = [0, 1].map(|limit| node[limit].min(exact[limit] + cone * limits[limit]));
             }
         }
+
         self.eroded.insert((column, row), node);
         node
     }

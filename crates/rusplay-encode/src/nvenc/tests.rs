@@ -257,6 +257,7 @@ fn streams_start_on_a_keyframe_and_answer_requests() {
             [true, false, false, false, true, false, false],
             "{codec}"
         );
+
         for frame in &frames {
             if let Some(key) = is_keyframe(codec, &frame.data) {
                 assert_eq!(key, frame.keyframe, "{codec} bitstream");
@@ -301,13 +302,16 @@ fn colour_description_and_hdr_metadata_reach_the_decoder() {
                     assert_eq!(output.color, expected, "{codec} through vaapi");
                 }
             }
+
             Err(error) => crate::hardware::unsupported(&error),
         }
+
         if codec == Codec::Av1 {
             let mut decoder = Rav1dDecoder::new(&SoftwareDecoderConfig {
                 threads: NonZeroU32::new(1),
             })
             .unwrap();
+
             for packet in &packets {
                 let output = decoder.decode(packet).unwrap().unwrap();
 

@@ -234,9 +234,11 @@ impl<Picture, Reference> LowDelayDelegate<Picture, Reference, BackendRequest<Pic
 
         // Output Temporal Delimiter, Sequence Header and Frame Header OBUs to bitstream
         Synthesizer::<'_, TemporalDelimiterObu, _>::synthesize(&temporal_delim, &mut coded_output)?;
+
         if idr {
             Synthesizer::<'_, SequenceHeaderObu, _>::synthesize(&sequence, &mut coded_output)?;
         }
+
         Synthesizer::<'_, FrameHeaderObu, _>::synthesize(&frame, &sequence, &mut coded_output)?;
 
         let request = BackendRequest {

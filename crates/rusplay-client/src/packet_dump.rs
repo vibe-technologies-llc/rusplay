@@ -24,6 +24,7 @@ impl PacketDump {
         let root = std::env::var_os("RUSPLAY_HEVC_DUMP_DIR")?;
         match Self::open(Path::new(&root)) {
             Ok(dump) => Some(dump),
+
             Err(error) => {
                 eprintln!("HEVC capture could not start: {error}");
                 None
@@ -55,6 +56,7 @@ impl PacketDump {
                         .and_then(|()| writeln!(index, "{record}"))
                         .and_then(|()| video.flush())
                         .and_then(|()| index.flush());
+
                     if let Err(error) = result {
                         eprintln!("HEVC capture stopped: {error}");
                         return;
@@ -73,9 +75,11 @@ impl PacketDump {
         if self.remaining == 0 || video.stream.codec != Codec::Hevc {
             return;
         }
+
         if !self.started && !video.frame.keyframe {
             return;
         }
+
         self.started = true;
 
         let length = video.frame.data.len();

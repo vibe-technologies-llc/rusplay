@@ -93,6 +93,7 @@ fn try_open(config: &VideoConfig) -> Option<Box<dyn VideoEncoder>> {
 
     match open(config) {
         Ok(encoder) => Some(encoder),
+
         Err(
             error @ (EncodeError::CodecUnsupported { .. }
             | EncodeError::ChromaUnsupported { .. }
@@ -102,6 +103,7 @@ fn try_open(config: &VideoConfig) -> Option<Box<dyn VideoEncoder>> {
             hardware::unsupported(&error);
             None
         }
+
         Err(error) => panic!(
             "opening the {} vaapi encoder: {error}",
             config.stream_codec()
@@ -291,10 +293,12 @@ pub(crate) fn decode_vaapi(codec: Codec, frames: &[EncodedFrame]) -> Option<Vec<
 
     let mut decoder = match VaapiDecoder::new(codec, &VaapiDecoderConfig::default()) {
         Ok(decoder) => decoder,
+
         Err(error @ rusplay_decode::DecodeError::CodecUnsupported { .. }) => {
             hardware::unsupported(&error);
             return None;
         }
+
         Err(error) => panic!("opening the {codec} vaapi decoder: {error}"),
     };
     let display = Display::open(&VaapiConfig::default().device).unwrap();
@@ -429,10 +433,12 @@ fn av1_obus(data: &[u8]) -> Vec<(u8, &[u8])> {
         for (index, byte) in tail.iter().enumerate() {
             size |= usize::from(byte & 0x7f) << (7 * index);
             used = index + 1;
+
             if byte & 0x80 == 0 {
                 break;
             }
         }
+
         obus.push((kind, &tail[used..used + size]));
         rest = &tail[used + size..];
     }
@@ -483,6 +489,7 @@ fn streams_start_on_a_keyframe_and_stay_inter() {
                 assert!(types.contains(&H264NaluType::Sps));
                 assert!(types.contains(&H264NaluType::Pps));
             }
+
             Codec::Hevc => {
                 let types = hevc_nal_types(&packets[0].data);
 
@@ -490,6 +497,7 @@ fn streams_start_on_a_keyframe_and_stay_inter() {
                 assert!(types.contains(&H265NaluType::SpsNut));
                 assert!(types.contains(&H265NaluType::PpsNut));
             }
+
             Codec::Av1 => {
                 assert!(
                     av1_obus(&packets[0].data)
@@ -531,6 +539,7 @@ fn decoded_frames_match_the_source() {
         if let Some(pictures) = decode_vaapi(codec, &packets) {
             check_pictures(codec, &pictures, format, RESOLUTION);
         }
+
         if codec == Codec::Av1 {
             check_pictures(codec, &decode_rav1d(&packets), format, RESOLUTION);
         }
@@ -567,13 +576,17 @@ fn colour_description_and_hdr_metadata_reach_the_decoder() {
                     assert_eq!(output.color, expected, "{codec} through vaapi");
                 }
             }
+
             Err(error @ rusplay_decode::DecodeError::CodecUnsupported { .. }) => {
                 hardware::unsupported(&error);
             }
+
             Err(error) => panic!("opening the {codec} vaapi decoder: {error}"),
         }
+
         if codec == Codec::Av1 {
             let mut decoder = Rav1dDecoder::new(&SoftwareDecoderConfig::default()).unwrap();
+
             for packet in &packets {
                 let output = decoder.decode(packet).unwrap().unwrap();
 
@@ -596,6 +609,7 @@ fn sizes_off_the_block_grid_are_cropped() {
         if let Some(pictures) = decode_vaapi(codec, &packets) {
             check_pictures(codec, &pictures, format, ODD_RESOLUTION);
         }
+
         if codec == Codec::Av1 {
             check_pictures(codec, &decode_rav1d(&packets), format, ODD_RESOLUTION);
         }
@@ -616,6 +630,7 @@ fn keyframe_is_produced_on_request() {
                 .encode(&pattern_frame(format, RESOLUTION, index))
                 .unwrap();
         }
+
         encoder.request_keyframe();
 
         let forced = encoder
@@ -673,6 +688,7 @@ fn decode_ffmpeg(
         .spawn();
     let mut child = match child {
         Ok(child) => child,
+
         Err(error) => {
             hardware::unsupported(format_args!("the ffmpeg binary: {error}"));
             return None;
@@ -724,6 +740,7 @@ fn check_received(
     through: &str,
 ) {
     assert_eq!(pictures.len(), received.len(), "{codec} through {through}");
+
     for (index, luma) in received.iter().zip(pictures) {
         let source = &pattern_planes(format, RESOLUTION, *index)[0];
         let quality = psnr(source, luma, format.depth);
@@ -749,9 +766,11 @@ fn check_every_decoder(
         check_received(codec, received, &decoded, format, "rav1d");
         return;
     }
+
     if let Some(pictures) = decode_vaapi(codec, &survivors) {
         check_received(codec, received, &lumas(pictures), format, "vaapi");
     }
+
     if let Some(ffmpeg) = decode_ffmpeg(codec, format, RESOLUTION, &survivors) {
         assert_eq!(ffmpeg.errors, "", "{codec} through ffmpeg");
 
@@ -1095,6 +1114,7 @@ fn survive_losses(codec: Codec, format: PixelFormat, config: &VideoConfig, run: 
         if let Some(frame) = acknowledged {
             encoder.acknowledge(OutputIndex(frame));
         }
+
         if let Some(event) = run.events.iter().find(|event| event.resumed == index) {
             let last_good = event.first_lost - 1;
             let recovery = encoder.recover(OutputIndex(last_good));
@@ -1103,6 +1123,7 @@ fn survive_losses(codec: Codec, format: PixelFormat, config: &VideoConfig, run: 
                 matches!(recovery, Recovery::Reference(_)),
                 "{codec} at frame {index}: {recovery:?}"
             );
+
             if let Recovery::Reference(OutputIndex(reference)) = recovery {
                 assert!(reference <= last_good, "{codec} at frame {index}");
             }
@@ -1114,7 +1135,9 @@ fn survive_losses(codec: Codec, format: PixelFormat, config: &VideoConfig, run: 
         if run.events.iter().any(|event| event.resumed == index) {
             assert!(!packet.keyframe, "{codec} at frame {index}");
         }
+
         packets.push(packet);
+
         if !lost {
             received.push(index);
         }
@@ -1282,6 +1305,7 @@ fn intra_refresh_and_quality_params_encode() {
             );
 
             assert!(packets.iter().skip(1).all(|frame| !frame.keyframe));
+
             if let Some(pictures) = decode_vaapi(codec, &packets) {
                 check_pictures(codec, &pictures, format, RESOLUTION);
             }
@@ -1426,6 +1450,7 @@ fn assert_healed_from(likeness: &[f64], lost: u64, healed: u64) {
         "the frame after the loss is {:.1} dB from the unbroken stream",
         likeness[0]
     );
+
     for (offset, quality) in likeness.iter().enumerate().skip(after_loss) {
         assert!(
             *quality >= HEALED_FLOOR_DB,
@@ -1702,6 +1727,7 @@ fn unsupported_formats_are_reported_not_downgraded() {
 
                 assert!(packet.is_some_and(|frame| frame.keyframe));
             }
+
             Err(error) => assert!(matches!(
                 error,
                 EncodeError::ChromaUnsupported { chroma: reported, .. } if reported == chroma
@@ -1781,6 +1807,7 @@ fn resolutions_outside_the_driver_limits_are_rejected() {
             Err(EncodeError::ResolutionUnsupported { resolution, .. }) => {
                 assert_eq!(resolution, Resolution::new(16_384, 16_384));
             }
+
             Err(EncodeError::CodecUnsupported { .. }) => {}
             other => panic!(
                 "{codec}: expected ResolutionUnsupported, got {:?}",

@@ -37,12 +37,14 @@ impl EventCoalescer {
                 *dx += more_x;
                 *dy += more_y;
             }
+
             (
                 Some(last @ InputEvent::PointerAbsolute { .. }),
                 InputEvent::PointerAbsolute { .. },
             ) => {
                 *last = event;
             }
+
             (
                 Some(last),
                 InputEvent::Touch {
@@ -57,6 +59,7 @@ impl EventCoalescer {
             {
                 *last = event;
             }
+
             (
                 _,
                 InputEvent::Gamepad {

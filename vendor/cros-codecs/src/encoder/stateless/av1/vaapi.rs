@@ -765,6 +765,7 @@ mod tests {
         let output = output.sync().unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 
@@ -889,6 +890,7 @@ mod tests {
         .unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 
@@ -982,6 +984,7 @@ mod tests {
         .unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 

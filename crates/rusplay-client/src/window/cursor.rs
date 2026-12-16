@@ -64,6 +64,7 @@ impl CursorLayer {
             .oversized
             .as_ref()
             .is_some_and(|known| Arc::ptr_eq(&known.image, image) && known.size == size);
+
         if !known {
             self.skipped.increment();
             self.oversized = Some(Oversized {
@@ -176,6 +177,7 @@ impl CursorLayer {
                 scaler.configure(device, settings)?;
                 scaler
             }
+
             None => Scaler::new(&self.pipelines, device, settings)?,
         };
         let scaler = self.scaler.insert(scaler);
@@ -255,6 +257,7 @@ pub(crate) fn linear_premultiplied(rgba: &[u8]) -> Vec<u8> {
             srgb_to_linear(pixel[2]) * alpha,
             alpha,
         ];
+
         for channel in channels {
             out.extend_from_slice(&f16::from_f32(channel).to_le_bytes());
         }
@@ -392,6 +395,7 @@ mod tests {
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+
         for cursor in [state(false), shapeless] {
             let placed = layer
                 .prepare(
@@ -416,6 +420,7 @@ mod tests {
         let bytes = linear_premultiplied(&[255, 255, 255, 255, 255, 0, 0, 0]);
 
         assert_eq!(bytes.len(), 16);
+
         for channel in 0..4 {
             assert!((f16_at(&bytes, channel) - 1.0).abs() < 1e-3);
             assert!(f16_at(&bytes, 4 + channel).abs() < 1e-6);

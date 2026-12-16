@@ -117,12 +117,15 @@ impl fmt::Display for MmcoError {
             MmcoError::NoShortTermPic => {
                 write!(f, "could not find ShortTerm picture to mark in the DPB")
             }
+
             MmcoError::ExpectedMarked => {
                 write!(f, "a ShortTerm picture was expected to be marked for MMCO=3")
             }
+
             MmcoError::ExpectedExisting => {
                 write!(f, "picture cannot be marked as nonexisting for MMCO=3")
             }
+
             MmcoError::UnknownMmco(x) => write!(f, "unknown MMCO: {}", x),
         }
     }
@@ -394,6 +397,7 @@ impl<T: Clone> Dpb<T> {
             let second_field = second_field.upgrade();
 
             drop(pic);
+
             if let Some(second_field) =
                 second_field.and_then(|f| self.entries.iter_mut().find(|e| Rc::ptr_eq(&f, &e.pic)))
             {
@@ -492,6 +496,7 @@ impl<T: Clone> Dpb<T> {
                 Some(pic) => pics.push(pic),
                 None => return pics,
             }
+
             self.remove_unused();
         }
 
@@ -630,6 +635,7 @@ impl<T: Clone> Dpb<T> {
                 // marked as "unused for reference".
                 let reference_field_is_not_part_of_pic_x = match picture.other_field() {
                     None => true,
+
                     Some(other_field) => {
                         // Check that the fields do not reference one another.
                         !std::ptr::eq(other_field.as_ptr(), to_mark_as_long_ptr)
@@ -654,6 +660,7 @@ impl<T: Clone> Dpb<T> {
 
         if let Some(other_field) = to_mark_as_long.borrow().other_field() {
             let mut other_field = other_field.borrow_mut();
+
             if matches!(other_field.reference(), Reference::LongTerm) {
                 other_field.long_term_frame_idx = long_term_frame_idx;
 
@@ -714,10 +721,12 @@ impl<T: Clone> Dpb<T> {
                 pic.top_field_order_cnt = 0;
                 pic.pic_order_cnt = 0;
             }
+
             Field::Bottom => {
                 pic.bottom_field_order_cnt = 0;
                 pic.pic_order_cnt = 0;
             }
+
             Field::Frame => {
                 pic.top_field_order_cnt -= pic.pic_order_cnt;
                 pic.bottom_field_order_cnt -= pic.pic_order_cnt;
@@ -773,6 +782,7 @@ impl<T: Clone> Dpb<T> {
                 first_field.borrow_mut().long_term_frame_idx = long_term_frame_idx;
                 true
             }
+
             _ => false,
         };
 

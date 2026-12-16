@@ -30,6 +30,7 @@ impl VideoDecoderConfig {
             }) if threads.get() > MAX_SOFTWARE_DECODER_THREADS => {
                 Err(ConfigError::DecoderThreadsOutOfRange(threads.get()))
             }
+
             Self::Auto(_)
             | Self::Vaapi(_)
             | Self::Nvdec(_)

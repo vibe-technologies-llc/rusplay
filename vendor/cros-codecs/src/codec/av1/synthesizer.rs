@@ -41,9 +41,11 @@ impl fmt::Display for SynthesizerError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             SynthesizerError::Unsupported => write!(f, "tried to synthesize unsupported settings"),
+
             SynthesizerError::InvalidSyntaxElementValue(x) => {
                 write!(f, "invalid syntax element for value {}", x)
             }
+
             SynthesizerError::ConversionError(x) => write!(f, "{}", x.to_string()),
             SynthesizerError::ObuWriter(x) => write!(f, "{}", x.to_string()),
             SynthesizerError::Io(x) => write!(f, "{}", x.to_string()),
@@ -152,6 +154,7 @@ where
     /// Writes AV1 5.3.4. Trailing bits syntax
     fn trailing_bits(&mut self) -> SynthesizerResult<()> {
         self.f(1, /* trailing_one_bit */ 1u32)?;
+
         while !self.writer.aligned() {
             self.f(1, /* trailing_zero_bit */ 0u32)?;
         }
@@ -226,15 +229,19 @@ where
             if self.obu.timing_info_present_flag {
                 self.invalid_element_value("reduced_still_picture_header")?
             }
+
             if self.obu.timing_info_present_flag {
                 self.invalid_element_value("timing_info_present_flag")?
             }
+
             if self.obu.initial_display_delay_present_flag {
                 self.invalid_element_value("initial_display_delay_present_flag")?
             }
+
             if self.obu.operating_points_cnt_minus_1 != 0 {
                 self.invalid_element_value("operating_points_cnt_minus_1")?
             }
+
             if self.obu.operating_points[0].idc != 0 {
                 self.invalid_element_value("operating_point_idc")?
             }
@@ -244,14 +251,17 @@ where
             if self.obu.operating_points[0].decoder_model_present_for_this_op {
                 self.invalid_element_value("decoder_model_present_for_this_op")?
             }
+
             if self.obu.operating_points[0].initial_display_delay_present_for_this_op {
                 self.invalid_element_value("initial_display_delay_present_for_this_op")?
             }
         } else {
             self.f(1, self.obu.timing_info_present_flag)?;
+
             if self.obu.timing_info_present_flag {
                 self.timing_info()?;
                 self.f(1, self.obu.decoder_model_info_present_flag)?;
+
                 if self.obu.decoder_model_info_present_flag {
                     self.decoder_model_info()?;
                 }
@@ -264,12 +274,15 @@ where
             if self.obu.operating_points_cnt_minus_1 > MAX_NUM_OPERATING_POINTS as u32 {
                 self.invalid_element_value("operating_points_cnt_minus_1")?;
             }
+
             self.f(5, self.obu.operating_points_cnt_minus_1)?;
+
             for i in 0..=self.obu.operating_points_cnt_minus_1 {
                 let op = &self.obu.operating_points[i as usize];
 
                 self.f(12, op.idc)?;
                 self.f(5, op.seq_level_idx)?;
+
                 if op.seq_level_idx > 7 {
                     self.f(1, op.seq_tier)?;
                 } else if op.seq_tier != 0 {
@@ -278,6 +291,7 @@ where
 
                 if self.obu.decoder_model_info_present_flag {
                     self.f(1, op.decoder_model_present_for_this_op)?;
+
                     if op.decoder_model_present_for_this_op {
                         self.operating_parameters_info(i as usize)?;
                     }
@@ -287,6 +301,7 @@ where
 
                 if self.obu.initial_display_delay_present_flag {
                     self.f(1, op.initial_display_delay_present_for_this_op)?;
+
                     if op.initial_display_delay_present_for_this_op {
                         self.f(4, op.initial_display_delay_minus_1)?;
                     }
@@ -314,6 +329,7 @@ where
         if (n as u32) < u16::BITS - self.obu.max_frame_width_minus_1.leading_zeros() {
             self.invalid_element_value("max_frame_width_minus_1")?;
         }
+
         self.f(n, self.obu.max_frame_width_minus_1)?;
 
         let n = self.obu.frame_height_bits_minus_1 as usize + 1;
@@ -321,6 +337,7 @@ where
         if (n as u32) < u16::BITS - self.obu.max_frame_height_minus_1.leading_zeros() {
             self.invalid_element_value("max_frame_height_minus_1")?;
         }
+
         self.f(n, self.obu.max_frame_height_minus_1)?;
 
         if self.obu.reduced_still_picture_header {
@@ -344,30 +361,39 @@ where
             if self.obu.enable_interintra_compound {
                 self.invalid_element_value("enable_interintra_compound")?;
             }
+
             if self.obu.enable_masked_compound {
                 self.invalid_element_value("enable_masked_compound")?;
             }
+
             if self.obu.enable_warped_motion {
                 self.invalid_element_value("enable_warped_motion")?;
             }
+
             if self.obu.enable_dual_filter {
                 self.invalid_element_value("enable_dual_filter")?;
             }
+
             if self.obu.enable_order_hint {
                 self.invalid_element_value("enable_order_hint")?;
             }
+
             if self.obu.enable_jnt_comp {
                 self.invalid_element_value("enable_jnt_comp")?;
             }
+
             if self.obu.enable_ref_frame_mvs {
                 self.invalid_element_value("enable_ref_frame_mvs")?;
             }
+
             if self.obu.seq_force_screen_content_tools != SELECT_SCREEN_CONTENT_TOOLS as u32 {
                 self.invalid_element_value("seq_force_screen_content_tools")?;
             }
+
             if self.obu.seq_force_integer_mv != SELECT_INTEGER_MV as u32 {
                 self.invalid_element_value("seq_force_integer_mv")?;
             }
+
             if self.obu.order_hint_bits != 0 {
                 self.invalid_element_value("OrderHintBits")?;
             }
@@ -385,12 +411,14 @@ where
                 if self.obu.enable_jnt_comp {
                     self.invalid_element_value("enable_jnt_comp")?;
                 }
+
                 if self.obu.enable_ref_frame_mvs {
                     self.invalid_element_value("enable_ref_frame_mvs")?;
                 }
             }
 
             self.f(1, self.obu.seq_choose_screen_content_tools)?;
+
             if self.obu.seq_choose_screen_content_tools {
                 if self.obu.seq_force_screen_content_tools != SELECT_SCREEN_CONTENT_TOOLS as u32 {
                     self.invalid_element_value("seq_force_screen_content_tools")?;
@@ -414,6 +442,7 @@ where
 
             if self.obu.enable_order_hint {
                 self.f(3, self.obu.order_hint_bits_minus_1 as u32)?;
+
                 if self.obu.order_hint_bits != self.obu.order_hint_bits_minus_1 + 1 {
                     self.invalid_element_value("OrderHintBits")?;
                 }
@@ -436,6 +465,7 @@ where
         let cc = &self.obu.color_config;
 
         self.f(1, cc.high_bitdepth)?;
+
         if matches!(self.obu.seq_profile, Profile::Profile2) && cc.high_bitdepth {
             self.f(1, cc.twelve_bit)?;
 
@@ -466,6 +496,7 @@ where
         }
 
         self.f(1, cc.color_description_present_flag)?;
+
         if cc.color_description_present_flag {
             self.f(8, cc.color_primaries as u32)?;
             self.f(8, cc.transfer_characteristics as u32)?;
@@ -474,9 +505,11 @@ where
             if !matches!(cc.color_primaries, ColorPrimaries::Unspecified) {
                 self.invalid_element_value("color_primaries")?;
             }
+
             if !matches!(cc.transfer_characteristics, TransferCharacteristics::Unspecified) {
                 self.invalid_element_value("transfer_characteristics")?;
             }
+
             if !matches!(cc.matrix_coefficients, MatrixCoefficients::Unspecified) {
                 self.invalid_element_value("matrix_coefficients")?;
             }
@@ -488,15 +521,19 @@ where
             if !cc.subsampling_x {
                 self.invalid_element_value("subsampling_x")?;
             }
+
             if !cc.subsampling_y {
                 self.invalid_element_value("subsampling_y")?;
             }
+
             if !matches!(cc.chroma_sample_position, ChromaSamplePosition::Unknown) {
                 self.invalid_element_value("chroma_sample_position")?;
             }
+
             if !matches!(cc.chroma_sample_position, ChromaSamplePosition::Unknown) {
                 self.invalid_element_value("chroma_sample_position")?;
             }
+
             if cc.separate_uv_delta_q {
                 self.invalid_element_value("separate_uv_delta_q")?;
             }
@@ -509,9 +546,11 @@ where
             if !cc.color_range {
                 self.invalid_element_value("color_range")?;
             }
+
             if cc.subsampling_x {
                 self.invalid_element_value("subsampling_x")?;
             }
+
             if cc.subsampling_y {
                 self.invalid_element_value("subsampling_y")?;
             }
@@ -523,18 +562,22 @@ where
                     if !cc.subsampling_x {
                         self.invalid_element_value("subsampling_x")?;
                     }
+
                     if !cc.subsampling_y {
                         self.invalid_element_value("subsampling_y")?;
                     }
                 }
+
                 Profile::Profile1 => {
                     if cc.subsampling_x {
                         self.invalid_element_value("subsampling_x")?;
                     }
+
                     if cc.subsampling_y {
                         self.invalid_element_value("subsampling_y")?;
                     }
                 }
+
                 _ => {
                     if matches!(self.obu.bit_depth, BitDepth::Depth12) {
                         self.f(1, cc.subsampling_x)?;
@@ -547,6 +590,7 @@ where
                         if !cc.subsampling_x {
                             self.invalid_element_value("subsampling_x")?;
                         }
+
                         if cc.subsampling_y {
                             self.invalid_element_value("subsampling_y")?;
                         }
@@ -572,6 +616,7 @@ where
         self.f(32, ti.num_units_in_display_tick)?;
         self.f(32, ti.time_scale)?;
         self.f(1, ti.equal_picture_interval)?;
+
         if ti.equal_picture_interval {
             self.uvlc(ti.num_ticks_per_picture_minus_1)?;
         }
@@ -664,20 +709,25 @@ where
             if !self.obu.show_existing_frame {
                 self.invalid_element_value("show_existing_frame")?;
             }
+
             if !matches!(self.obu.frame_type, FrameType::KeyFrame) {
                 self.invalid_element_value("frame_type")?;
             }
+
             if !self.obu.show_frame {
                 self.invalid_element_value("show_frame")?;
             }
+
             if !self.obu.showable_frame {
                 self.invalid_element_value("showable_frame")?;
             }
+
             if !self.obu.frame_is_intra {
                 self.invalid_element_value("FrameIsIntra")?;
             }
         } else {
             self.f(1, self.obu.show_existing_frame)?;
+
             if self.obu.show_existing_frame {
                 self.f(3, self.obu.frame_to_show_map_idx)?;
 
@@ -690,10 +740,12 @@ where
                 if sequence.frame_id_numbers_present_flag {
                     self.f(id_len, self.obu.display_frame_id)?;
                 }
+
                 return Ok(());
             }
 
             self.f(2, self.obu.frame_type as u32)?;
+
             if self.obu.frame_is_intra
                 ^ matches!(self.obu.frame_type, FrameType::IntraOnlyFrame | FrameType::KeyFrame)
             {
@@ -701,6 +753,7 @@ where
             }
 
             self.f(1, self.obu.show_frame)?;
+
             if self.obu.show_frame
                 && sequence.decoder_model_info_present_flag
                 && !sequence.timing_info.equal_picture_interval
@@ -728,6 +781,7 @@ where
         }
 
         self.f(1, self.obu.disable_cdf_update)?;
+
         if sequence.seq_force_screen_content_tools == SELECT_SCREEN_CONTENT_TOOLS as u32 {
             self.f(1, self.obu.allow_screen_content_tools)?;
         } else if self.obu.allow_screen_content_tools != sequence.seq_force_screen_content_tools {
@@ -785,6 +839,7 @@ where
 
             for op_num in 0..=sequence.operating_points_cnt_minus_1 {
                 let op = &sequence.operating_points[op_num as usize];
+
                 if op.decoder_model_present_for_this_op {
                     let in_temporal_layer = (op.idc >> self.obu.obu_header.temporal_id) & 1 != 0;
                     let in_spatial_layer =
@@ -836,6 +891,7 @@ where
                 }
             } else {
                 self.f(1, self.obu.frame_refs_short_signaling)?;
+
                 if self.obu.frame_refs_short_signaling {
                     self.f(3, self.obu.last_frame_idx)?;
                     self.f(3, self.obu.gold_frame_idx)?;
@@ -964,6 +1020,7 @@ where
             if self.obu.frame_width != sequence.max_frame_width_minus_1 as u32 + 1 {
                 self.invalid_element_value("FrameWidth")?;
             }
+
             if self.obu.frame_height != sequence.max_frame_height_minus_1 as u32 + 1 {
                 self.invalid_element_value("FrameHeight")?;
             }
@@ -985,6 +1042,7 @@ where
             if self.obu.render_width != self.obu.upscaled_width {
                 self.invalid_element_value("RenderWidth")?;
             }
+
             if self.obu.render_height != self.obu.frame_height {
                 self.invalid_element_value("RenderHeight")?;
             }
@@ -1021,6 +1079,7 @@ where
     /// Writes AV1 5.9.10. Interpolation filter syntax
     fn read_interpolation_filter(&mut self) -> SynthesizerResult<()> {
         self.f(1, self.obu.is_filter_switchable)?;
+
         if self.obu.is_filter_switchable {
             if !matches!(self.obu.interpolation_filter, InterpolationFilter::Switchable) {
                 self.invalid_element_value("interpolation_filter")?;
@@ -1038,17 +1097,21 @@ where
             if !matches!(self.obu.loop_filter_params.loop_filter_level, [0, 0, _, _]) {
                 self.invalid_element_value("loop_filter_level")?;
             }
+
             if self.obu.loop_filter_params.loop_filter_ref_deltas != [1, 0, 0, 0, 0, -1, -1, -1] {
                 self.invalid_element_value("loop_filter_ref_deltas")?;
             }
+
             if self.obu.loop_filter_params.loop_filter_mode_deltas != [0, 0] {
                 self.invalid_element_value("loop_filter_mode_deltas")?;
             }
+
             return Ok(());
         }
 
         self.f(6, self.obu.loop_filter_params.loop_filter_level[0])?;
         self.f(6, self.obu.loop_filter_params.loop_filter_level[1])?;
+
         if sequence.num_planes > 1
             && self.obu.loop_filter_params.loop_filter_level[0] != 0
             && self.obu.loop_filter_params.loop_filter_level[1] != 0
@@ -1059,14 +1122,17 @@ where
 
         self.f(3, self.obu.loop_filter_params.loop_filter_sharpness)?;
         self.f(1, self.obu.loop_filter_params.loop_filter_delta_enabled)?;
+
         if self.obu.loop_filter_params.loop_filter_delta_enabled {
             self.f(1, self.obu.loop_filter_params.loop_filter_delta_update)?;
+
             if self.obu.loop_filter_params.loop_filter_delta_update {
                 for i in 0..TOTAL_REFS_PER_FRAME {
                     // NOTE: Currently we have no way of checking if the value changed between
                     // frames, always update the value to make sure the decoder will recreate
                     // the same state.
                     const UPDATE_REF_DELTA: bool = true;
+
                     if UPDATE_REF_DELTA {
                         self.su(1 + 6, self.obu.loop_filter_params.loop_filter_ref_deltas[i])?;
                     }
@@ -1075,6 +1141,7 @@ where
                 for i in 0..2 {
                     // NOTE: Same as above
                     const UPDATE_MODE_DELTA: bool = true;
+
                     if UPDATE_MODE_DELTA {
                         self.su(1 + 6, self.obu.loop_filter_params.loop_filter_mode_deltas[i])?;
                     }
@@ -1089,6 +1156,7 @@ where
     fn quantization_params(&mut self, sequence: &'o SequenceHeaderObu) -> SynthesizerResult<()> {
         self.f(8, self.obu.quantization_params.base_q_idx)?;
         self.read_delta_q(self.obu.quantization_params.delta_q_y_dc)?;
+
         if sequence.num_planes > 1 {
             if sequence.color_config.separate_uv_delta_q {
                 self.f(1, self.obu.quantization_params.diff_uv_delta)?;
@@ -1106,6 +1174,7 @@ where
                 if self.obu.quantization_params.delta_q_v_dc != 0 {
                     self.invalid_element_value("delta_q_v_dc")?;
                 }
+
                 if self.obu.quantization_params.delta_q_v_ac != 0 {
                     self.invalid_element_value("delta_q_v_ac")?;
                 }
@@ -1114,18 +1183,22 @@ where
             if self.obu.quantization_params.delta_q_u_dc != 0 {
                 self.invalid_element_value("delta_q_u_dc")?;
             }
+
             if self.obu.quantization_params.delta_q_u_ac != 0 {
                 self.invalid_element_value("delta_q_u_ac")?;
             }
+
             if self.obu.quantization_params.delta_q_v_dc != 0 {
                 self.invalid_element_value("delta_q_v_dc")?;
             }
+
             if self.obu.quantization_params.delta_q_v_ac != 0 {
                 self.invalid_element_value("delta_q_v_ac")?;
             }
         }
 
         self.f(1, self.obu.quantization_params.using_qmatrix)?;
+
         if self.obu.quantization_params.using_qmatrix {
             self.f(4, self.obu.quantization_params.qm_y)?;
             self.f(4, self.obu.quantization_params.qm_u)?;
@@ -1145,6 +1218,7 @@ where
     /// Writes AV1 5.9.13. Delta quantizer syntax
     fn read_delta_q(&mut self, delta_q: i32) -> SynthesizerResult<()> {
         self.f(1, delta_q != 0)?;
+
         if delta_q != 0 {
             self.su(1 + 6, delta_q)?;
         }
@@ -1154,6 +1228,7 @@ where
     /// Writes AV1 5.9.14. Segmentation params syntax
     fn segmentation_params(&mut self) -> SynthesizerResult<()> {
         self.f(1, self.obu.segmentation_params.segmentation_enabled)?;
+
         if self.obu.segmentation_params.segmentation_enabled {
             if self.obu.primary_ref_frame == PRIMARY_REF_NONE {
                 if !self.obu.segmentation_params.segmentation_update_map {
@@ -1169,9 +1244,11 @@ where
                 }
             } else {
                 self.f(1, self.obu.segmentation_params.segmentation_update_map)?;
+
                 if self.obu.segmentation_params.segmentation_update_map {
                     self.f(1, self.obu.segmentation_params.segmentation_temporal_update)?;
                 }
+
                 self.f(1, self.obu.segmentation_params.segmentation_temporal_update)?;
             }
 
@@ -1206,6 +1283,7 @@ where
                 {
                     self.invalid_element_value("feature_enabled")?;
                 }
+
                 if self.obu.segmentation_params.feature_data != [[0; SEG_LVL_MAX]; MAX_SEGMENTS] {
                     self.invalid_element_value("feature_data")?;
                 }
@@ -1219,6 +1297,7 @@ where
     fn tile_info(&mut self) -> SynthesizerResult<()> {
         // From AV1 5.9.9. Compute image size function
         self.f(1, self.obu.tile_info.uniform_tile_spacing_flag)?;
+
         if self.obu.tile_info.uniform_tile_spacing_flag {
             if self.obu.tile_info.tile_cols != 1
                 && self.obu.tile_info.tile_cols_log2 != 0
@@ -1373,6 +1452,7 @@ where
         if uses_lr ^ self.obu.loop_restoration_params.uses_lr {
             self.invalid_element_value("uses_lr")?;
         }
+
         if uses_chroma_lr ^ self.obu.loop_restoration_params.uses_chroma_lr {
             self.invalid_element_value("uses_chroma_lr")?;
         }
@@ -1386,6 +1466,7 @@ where
                 self.f(1, self.obu.loop_restoration_params.lr_unit_shift - 1)?;
             } else {
                 self.f(1, self.obu.loop_restoration_params.lr_unit_shift)?;
+
                 if self.obu.loop_restoration_params.lr_unit_shift != 0 {
                     self.f(1, self.obu.loop_restoration_params.lr_unit_shift > 1)?;
                 }
@@ -1466,6 +1547,7 @@ where
             }
 
             self.f(1, is_global)?;
+
             if is_global {
                 self.f(1, is_rot_zoom)?;
                 if is_rot_zoom {
@@ -1477,6 +1559,7 @@ where
             if gm_type >= WarpModelType::RotZoom {
                 self.read_global_param(gm_type, ref_, 2)?;
                 self.read_global_param(gm_type, ref_, 3)?;
+
                 if gm_type == WarpModelType::Affine {
                     self.read_global_param(gm_type, ref_, 4)?;
                     self.read_global_param(gm_type, ref_, 5)?;
@@ -1514,6 +1597,7 @@ where
         }
 
         self.f(1, self.obu.film_grain_params.apply_grain)?;
+
         if !self.obu.film_grain_params.apply_grain {
             return Ok(());
         }
@@ -1789,6 +1873,7 @@ mod tests {
         // TODO actual test
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             let mut out = std::fs::File::create("frame_header_obu.av1").unwrap();
 

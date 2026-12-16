@@ -185,6 +185,7 @@ pub(super) fn get_report_reply(id: u32, report: Option<&[u8]>) -> Vec<u8> {
             put(&mut event, REPLY_SIZE, &size.to_ne_bytes(), 2);
             put(&mut event, REPLY_DATA, report, DATA_MAX);
         }
+
         None => put(&mut event, REPLY_ERROR, &REPLY_IO_ERROR.to_ne_bytes(), 2),
     }
 
@@ -219,6 +220,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<KernelEvent, usize> {
         EVENT_STOP => KernelEvent::Stop,
         EVENT_OPEN => KernelEvent::Open,
         EVENT_CLOSE => KernelEvent::Close,
+
         EVENT_OUTPUT => {
             let size = usize::from(u16::from_ne_bytes(field(bytes, OUTPUT_SIZE)?)).min(DATA_MAX);
             let report_type = field::<1>(bytes, OUTPUT_TYPE)?[0];
@@ -226,6 +228,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<KernelEvent, usize> {
 
             KernelEvent::Output { report_type, data }
         }
+
         EVENT_GET_REPORT => KernelEvent::GetReport {
             id: u32::from_ne_bytes(field(bytes, REPORT_ID)?),
             number: field::<1>(bytes, REPORT_NUMBER)?[0],
@@ -299,6 +302,7 @@ impl UhidDevice {
                 Ok(0) | Err(Errno::AGAIN) => return Ok(events),
                 Ok(length) => length,
                 Err(Errno::INTR) => continue,
+
                 Err(errno) => {
                     return Err(InputError::UhidRead {
                         slot: self.slot,
@@ -325,6 +329,7 @@ impl UhidDevice {
 
                 self.send(&get_report_reply(*id, report.as_deref()))
             }
+
             KernelEvent::SetReport { id, .. } => self.send(&set_report_reply(*id)),
             _ => Ok(()),
         }
@@ -795,6 +800,7 @@ mod tests {
         for (id, number) in [(1, 0x12), (2, 0x02), (3, 0xa3), (4, 0x05)] {
             kernel.send(&get_report(id, number)).unwrap();
         }
+
         gamepad.service().unwrap();
 
         let sizes: Vec<_> = (0..4)
@@ -945,6 +951,7 @@ mod tests {
     fn probe_live_feature_requests(model: PadModel, expected: [u8; 3]) {
         let device = match UhidDevice::open(0) {
             Ok(device) => device,
+
             Err(error) => {
                 hardware::missing(error);
                 return;
@@ -965,8 +972,10 @@ mod tests {
                     requested.push(number);
                 }
             }
+
             thread::sleep(Duration::from_millis(2));
         }
+
         requested.sort_unstable();
 
         assert_eq!(requested, expected.to_vec());

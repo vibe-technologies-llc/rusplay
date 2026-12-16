@@ -105,6 +105,7 @@ impl Live {
 
         if self.announced != Some((wanted, refresh)) {
             self.announced = Some((wanted, refresh));
+
             if let Ok(display) = announced_display(wanted, refresh, &window.color_target()) {
                 stream.announce_display(display);
             }
@@ -115,6 +116,7 @@ impl Live {
             .and_then(|format| WindowLayout::letterbox(area, scale, format.resolution));
 
         stream.set_target(layout.map(|layout| layout.pixels));
+
         if let Err(error) = window.set_layout(layout) {
             self.failure.get_or_insert(error);
         }
@@ -131,6 +133,7 @@ impl Live {
         let Ok(display) = announced_display(wanted, refresh, &volume) else {
             return;
         };
+
         if self.connect.offer(display) {
             self.announced = Some((wanted, refresh));
         }
@@ -319,9 +322,11 @@ impl StreamView {
         if let Some(kbps) = changes.preferred_kbps {
             self.set_preferred_bitrate(kbps, cx);
         }
+
         if let Some(resolution) = changes.resolution {
             self.choose_resolution(resolution.0, cx);
         }
+
         if let Some(text) = changes.notice() {
             cx.emit(StreamEvent::Notice(Notice::Info(text)));
         }
@@ -339,6 +344,7 @@ impl StreamView {
 
     fn open_settings(&mut self, cx: &mut Context<Self>) {
         self.release(cx);
+
         {
             let mut live = self.live.borrow_mut();
 
@@ -348,14 +354,17 @@ impl StreamView {
                 live.failure.get_or_insert(error);
             }
         }
+
         cx.emit(StreamEvent::OpenSettings);
     }
 
     fn set_preferred_bitrate(&mut self, kbps: u32, cx: &mut Context<Self>) {
         self.preferred_bitrate_kbps = kbps;
+
         if let Some(stream) = &self.live.borrow().stream {
             stream.set_preferred_bitrate(kbps);
         }
+
         self.bitrate_field.update(cx, |field, cx| {
             field.set_invalid(false, cx);
             field.set_text(&bitrate_input_text(kbps), cx);
@@ -365,9 +374,11 @@ impl StreamView {
 
     fn choose_resolution(&mut self, resolution: Option<Resolution>, cx: &mut Context<Self>) {
         self.requested_resolution = resolution;
+
         if let Some(stream) = &self.live.borrow().stream {
             stream.request_resolution(resolution);
         }
+
         self.show_requested_resolution(cx);
     }
 
@@ -386,6 +397,7 @@ impl StreamView {
 
         match parse_bitrate_kbps(&text) {
             Ok(kbps) => self.set_preferred_bitrate(kbps, cx),
+
             Err(error) => {
                 self.bitrate_field
                     .update(cx, |field, cx| field.set_invalid(true, cx));
@@ -405,6 +417,7 @@ impl StreamView {
         }
         match parse_resolution(&text) {
             Ok(resolution) => self.choose_resolution(Some(resolution), cx),
+
             Err(error) => {
                 self.resolution_field
                     .update(cx, |field, cx| field.set_invalid(true, cx));
@@ -463,6 +476,7 @@ impl StreamView {
         if let Some(window) = &self.live.borrow().window {
             window.release();
         }
+
         if self.engaged {
             self.engaged = false;
             cx.notify();
@@ -491,14 +505,17 @@ impl StreamView {
         if let Some(stream) = &self.live.borrow().stream {
             stream.set_quality_metrics(!stream.quality_metrics());
         }
+
         cx.notify();
     }
 
     fn toggle_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.controls = self.controls.toggled();
+
         if self.controls == Disclosure::Collapsed {
             window.focus(&self.focus_handle, cx);
         }
+
         cx.notify();
     }
 
@@ -578,6 +595,7 @@ impl StreamView {
                 self.report_pairing(&stream, cx);
                 stream.stop().ok();
             }
+
             self.phase = Phase::Ended;
             cx.emit(StreamEvent::Ended(Notice::Info(format!(
                 "Connection to {} cancelled",
@@ -585,12 +603,14 @@ impl StreamView {
             ))));
             return;
         }
+
         if self.phase != Phase::Connecting {
             return;
         }
 
         let stream = match result {
             Ok(stream) => stream,
+
             Err(error) => {
                 self.live.borrow_mut().stop().ok();
                 self.phase = Phase::Ended;
@@ -605,6 +625,7 @@ impl StreamView {
 
         self.report_pairing(&stream, cx);
         Self::report_clipboard(&stream, cx);
+
         if matches!(
             stream.clipboard(),
             ClipboardState::Active(BackendKind::Focus)
@@ -620,15 +641,18 @@ impl StreamView {
                     window.follow_cursor(&stream.cursor());
                     window.capture_input(&stream, &self.input)
                 }
+
                 None => Ok(()),
             };
 
             if stream.preferred_bitrate() != self.preferred_bitrate_kbps {
                 stream.set_preferred_bitrate(self.preferred_bitrate_kbps);
             }
+
             if stream.requested_resolution() != self.requested_resolution {
                 stream.request_resolution(self.requested_resolution);
             }
+
             live.stream = Some(stream);
             captured
         };
@@ -639,12 +663,14 @@ impl StreamView {
                 error_chain(&error)
             ))));
         }
+
         self.phase = Phase::Streaming;
         self.tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
 
                 let running = this.update_in(cx, Self::poll).unwrap_or(false);
+
                 if !running {
                     break;
                 }
@@ -706,6 +732,7 @@ impl StreamView {
         if self.phase != Phase::Streaming {
             return false;
         }
+
         if self.live.borrow().has_ended() {
             self.finish(cx);
             return false;
@@ -724,6 +751,7 @@ impl StreamView {
         for action in actions {
             self.run_action(action, window, cx);
         }
+
         if self.phase != Phase::Streaming {
             return false;
         }
@@ -753,9 +781,11 @@ impl StreamView {
 
         if engaged != self.engaged {
             self.engaged = engaged;
+
             if engaged {
                 window.focus(&self.focus_handle, cx);
             }
+
             cx.notify();
         }
 
@@ -789,6 +819,7 @@ impl StreamView {
         if let (Some(reporter), Some(stats)) = (&mut self.json_reporter, &stats) {
             reporter.report_if_due(Instant::now(), stats);
         }
+
         if let Some(rates) = stats
             .as_ref()
             .and_then(|stats| self.sampler.sample(Instant::now(), stats))
@@ -888,11 +919,13 @@ const MILLIHERTZ_PER_HERTZ: f64 = 1_000.0;
 fn announced_refresh(choice: FrameRateChoice, display: Option<Duration>) -> FrameRate {
     match (choice, display) {
         (FrameRateChoice::Fixed(rate), _) => rate,
+
         (FrameRateChoice::Auto, Some(interval)) if !interval.is_zero() => {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let millihertz = (MILLIHERTZ_PER_HERTZ / interval.as_secs_f64()).round() as u32;
             FrameRate::new(millihertz, 1_000)
         }
+
         (FrameRateChoice::Auto, _) => UNDETECTED_FRAME_RATE,
     }
 }
@@ -1107,6 +1140,7 @@ fn fullscreen_hint(input: &InputConfig, displays: usize) -> Vec<String> {
     if input.escape_hold_ms != 0 {
         lines.push("Hold Esc to exit fullscreen".to_owned());
     }
+
     if input.hotkeys {
         lines.push(format!(
             "{}+{:?} toggles fullscreen",
@@ -1114,6 +1148,7 @@ fn fullscreen_hint(input: &InputConfig, displays: usize) -> Vec<String> {
             input.hotkey_fullscreen
         ));
     }
+
     if input.hotkeys && displays > 1 {
         lines.push(format!(
             "{}+{:?} next display",
@@ -1121,6 +1156,7 @@ fn fullscreen_hint(input: &InputConfig, displays: usize) -> Vec<String> {
             input.hotkey_next_display
         ));
     }
+
     lines.push(format!(
         "{} releases input",
         chord_label(input.release_chord)

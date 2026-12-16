@@ -151,6 +151,7 @@ impl HostDisplays {
     pub(crate) fn write(&self, out: &mut Vec<u8>) -> Result<(), ProtocolError> {
         out.push(self.len);
         out.push(self.active.code()?);
+
         for display in self.displays() {
             display.write(out);
         }

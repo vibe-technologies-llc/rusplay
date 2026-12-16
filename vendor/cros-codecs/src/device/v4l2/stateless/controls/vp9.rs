@@ -43,6 +43,7 @@ impl V4l2CtrlVp9FrameParams {
         if hdr.lf.delta_enabled {
             self.handle.lf.flags |= V4L2_VP9_LOOP_FILTER_FLAG_DELTA_ENABLED as u8;
         }
+
         if hdr.lf.delta_update {
             self.handle.lf.flags |= V4L2_VP9_LOOP_FILTER_FLAG_DELTA_UPDATE as u8;
         }
@@ -65,15 +66,19 @@ impl V4l2CtrlVp9FrameParams {
         if hdr.seg.enabled {
             self.handle.seg.flags |= V4L2_VP9_SEGMENTATION_FLAG_ENABLED as u8;
         }
+
         if hdr.seg.update_map {
             self.handle.seg.flags |= V4L2_VP9_SEGMENTATION_FLAG_UPDATE_MAP as u8;
         }
+
         if hdr.seg.temporal_update {
             self.handle.seg.flags |= V4L2_VP9_SEGMENTATION_FLAG_TEMPORAL_UPDATE as u8;
         }
+
         if hdr.seg.update_data {
             self.handle.seg.flags |= V4L2_VP9_SEGMENTATION_FLAG_UPDATE_DATA as u8;
         }
+
         if hdr.seg.abs_or_delta_update {
             self.handle.seg.flags |= V4L2_VP9_SEGMENTATION_FLAG_ABS_OR_DELTA_UPDATE as u8;
         }
@@ -86,6 +91,7 @@ impl V4l2CtrlVp9FrameParams {
             for j in 0..SEG_LVL_MAX {
                 feature_enabled |= (hdr.seg.feature_enabled[i][j] as u8) << j;
             }
+
             self.handle.seg.feature_enabled[i] = feature_enabled;
         }
 
@@ -128,30 +134,39 @@ impl V4l2CtrlVp9FrameParams {
         if hdr.frame_type == FrameType::KeyFrame {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_KEY_FRAME;
         }
+
         if hdr.show_frame {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_SHOW_FRAME;
         }
+
         if hdr.error_resilient_mode {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_ERROR_RESILIENT;
         }
+
         if hdr.intra_only {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_INTRA_ONLY;
         }
+
         if hdr.allow_high_precision_mv {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_ALLOW_HIGH_PREC_MV;
         }
+
         if hdr.refresh_frame_context {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_REFRESH_FRAME_CTX;
         }
+
         if hdr.frame_parallel_decoding_mode {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_PARALLEL_DEC_MODE;
         }
+
         if hdr.subsampling_x {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_X_SUBSAMPLING;
         }
+
         if hdr.subsampling_y {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_Y_SUBSAMPLING;
         }
+
         if hdr.color_range == ColorRange::FullSwing {
             self.handle.flags |= V4L2_VP9_FRAME_FLAG_COLOR_RANGE_FULL_SWING;
         }

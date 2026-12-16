@@ -340,6 +340,7 @@ mod tests {
             let mut output = Vec::new();
 
             resampler.set_speed(speed).unwrap();
+
             for chunk in input.chunks(240 * 2) {
                 resampler.push(chunk, &mut output).unwrap();
             }

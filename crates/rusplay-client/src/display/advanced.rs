@@ -56,6 +56,7 @@ pub(crate) fn display_image(color: &AdvancedColor) -> DisplayImage {
             transfer: Some(TransferFunction::Srgb),
             ..DisplayImage::default()
         },
+
         OutputMode::Hdr => {
             let range = panel_range(color);
 

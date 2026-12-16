@@ -35,6 +35,7 @@ fn decode_all(codec: Codec, name: &str, threads: Option<u32>) -> Vec<DecodedFram
     for frame in &frames {
         outputs.extend(decoder.decode(frame).unwrap());
     }
+
     outputs.extend(decoder.flush().unwrap());
 
     assert!(decoder.flush().unwrap().is_empty());
@@ -196,6 +197,7 @@ fn decodes_hevc_main10_into_low_ten_bit_samples() {
     };
 
     assert_eq!(outputs.len(), 8);
+
     for output in &outputs {
         assert_planes(output, format);
 
@@ -204,6 +206,7 @@ fn decodes_hevc_main10_into_low_ten_bit_samples() {
 
         for row in 0..plane.height {
             let start = usize::try_from(row).unwrap() * plane.stride;
+
             for column in 0..plane.width {
                 let offset = start + usize::try_from(column).unwrap() * 2;
                 let sample = u16::from_le_bytes(plane.data[offset..offset + 2].try_into().unwrap());
@@ -242,6 +245,7 @@ fn mbaff_frames_decode_at_the_fixture_size() {
     let outputs = decode_all(Codec::H264, "h264-420-8bit-mbaff.h264", None);
 
     assert_eq!(outputs.len(), 12);
+
     for output in &outputs {
         assert_planes(output, eight_bit(ChromaSubsampling::Yuv420));
     }
@@ -298,6 +302,7 @@ fn one_thread_and_two_threads_decode_the_same_pictures() {
     let sliced = decode_all(Codec::H264, "h264-420-8bit.h264", Some(2));
 
     assert_eq!(single.len(), sliced.len());
+
     for (left, right) in single.iter().zip(&sliced) {
         assert_eq!(tight(left), tight(right));
     }

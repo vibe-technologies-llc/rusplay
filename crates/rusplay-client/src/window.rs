@@ -167,6 +167,7 @@ impl CursorWatcher for PointerFollower {
         };
 
         let mut last = self.last_visible.lock();
+
         if last.replace(visible) != Some(visible) {
             self.observer.observe(visible);
         }
@@ -455,9 +456,11 @@ impl StreamWindow {
         if let Some(layout) = layout {
             self.surface.set_position(layout.x, layout.y)?;
         }
+
         if let Some(capture) = &self.capture {
             capture.set_region(layout.map(WindowLayout::region));
         }
+
         self.layout = layout;
         self.shared.update(|pending| pending.layout = layout);
 
@@ -648,6 +651,7 @@ impl Presenter {
             };
 
             self.collect_feedback(shared)?;
+
             if let Some(frame) = wake.arrived
                 && self.choice.accepts(frame.color)
             {
@@ -671,6 +675,7 @@ impl Presenter {
             if let Some(image) = wake.display {
                 self.follow(&image, shared);
             }
+
             if wake.changed || drawn {
                 let gpu = self.gpu.clone();
 
@@ -693,6 +698,7 @@ impl Presenter {
             if pending.stop {
                 return None;
             }
+
             if pending.dirty || pending.frame.is_some() {
                 break;
             }
@@ -701,9 +707,11 @@ impl Presenter {
             let due = self.paced.next_due().into_iter().chain(animation).min();
             match due {
                 Some(due) if due <= Instant::now() => break,
+
                 Some(due) => {
                     shared.wake.wait_until(&mut pending, due);
                 }
+
                 None => shared.wake.wait(&mut pending),
             }
         }
@@ -711,6 +719,7 @@ impl Presenter {
         if let Some(cursor) = pending.cursor.take() {
             self.cursor = Some(cursor);
         }
+
         self.overlay.clone_from(&pending.overlay);
         self.indicator = pending.indicator;
 
@@ -735,8 +744,10 @@ impl Presenter {
                 self.pacer.observe(presented);
                 self.refresh = presented.refresh.or(self.refresh);
             }
+
             shared.presentation.record(&feedback);
         }
+
         shared.presentation.set_margin(self.pacer.margin());
 
         Ok(())
@@ -763,6 +774,7 @@ impl Presenter {
                 self.mapped = false;
                 self.configured = None;
             }
+
             return Ok(());
         };
         let Some(frame) = self.frame.as_ref() else {
@@ -776,6 +788,7 @@ impl Presenter {
         match self.choice.admit(frame.color) {
             Admission::Reject => return Ok(()),
             Admission::Draw => {}
+
             Admission::Switch(output) => {
                 self.options.output = output;
                 self.composer.set_encoding(&output.encoding);
@@ -793,17 +806,21 @@ impl Presenter {
 
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
+
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
                 self.configured = None;
                 texture
             }
+
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                 return Ok(());
             }
+
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.configured = None;
                 return Ok(());
             }
+
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err(ClientError::SurfaceValidation);
             }

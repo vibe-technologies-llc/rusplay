@@ -155,19 +155,24 @@ impl Transform {
 
                     return Ok(sample.map(|sample| Output { sample, format }));
                 }
+
                 Err(source) if source.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => {
                     return Ok(None);
                 }
+
                 Err(source) if source.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
                     changes += 1;
+
                     if changes > MAX_STREAM_CHANGES {
                         return Err(DecodeError::MediaFoundationStreamChangeLoop {
                             codec: self.codec,
                             changes,
                         });
                     }
+
                     self.negotiate()?;
                 }
+
                 Err(source) => {
                     return Err(DecodeError::MediaFoundation {
                         call: MediaFoundationCall::ProcessOutput,
@@ -188,6 +193,7 @@ impl Transform {
             let offered = match unsafe { self.mft.GetOutputAvailableType(STREAM, index) } {
                 Ok(offered) => offered,
                 Err(source) if source.code() == MF_E_NO_MORE_TYPES => break,
+
                 Err(source) => {
                     return Err(DecodeError::MediaFoundation {
                         call: MediaFoundationCall::OutputAvailableType,
@@ -285,6 +291,7 @@ fn find(codec: Codec) -> Result<IMFTransform, DecodeError> {
         if aware {
             return Ok(transform);
         }
+
         drop(unsafe { activate.ShutdownObject() });
     }
     Err(DecodeError::MediaFoundationNotD3d11Aware { codec })

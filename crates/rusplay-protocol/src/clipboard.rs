@@ -35,6 +35,7 @@ impl ClipboardChunk {
         if count == 0 {
             return Err(ProtocolError::ClipboardChunkCount(count));
         }
+
         if index >= count {
             return Err(ProtocolError::ClipboardChunkIndex { index, count });
         }
@@ -73,6 +74,7 @@ impl ClipboardChunk {
         if bytes.is_empty() {
             return Err(ProtocolError::ClipboardTextEmpty);
         }
+
         if bytes.len() > Self::MAX_TEXT_BYTES {
             return Err(ProtocolError::ClipboardTextTooLong {
                 len: bytes.len(),
@@ -138,11 +140,13 @@ impl ClipboardChunk {
                     available: body.len(),
                 });
             }
+
             std::cmp::Ordering::Greater => {
                 return Err(ProtocolError::TrailingBytes {
                     extra: data.len() - len,
                 });
             }
+
             std::cmp::Ordering::Equal => {}
         }
 
@@ -196,6 +200,7 @@ impl ClipboardReassembler {
         let supersedes = match &self.pending {
             None => true,
             Some(pending) if pending.transfer == chunk.transfer => false,
+
             Some(pending) => {
                 if !is_newer(chunk.transfer, pending.transfer) {
                     return Ok(None);
@@ -227,9 +232,11 @@ impl ClipboardReassembler {
         pending.bytes[start..start + chunk.data().len()].copy_from_slice(chunk.data());
         pending.received[slot] = true;
         pending.remaining -= 1;
+
         if chunk.index + 1 == chunk.count {
             pending.last_len = chunk.data().len();
         }
+
         if pending.remaining > 0 {
             return Ok(None);
         }
@@ -248,6 +255,7 @@ impl ClipboardReassembler {
                 max: self.max_bytes,
             });
         }
+
         done.bytes.truncate(total);
 
         String::from_utf8(done.bytes)
@@ -296,6 +304,7 @@ mod tests {
 
         for chunk in chunks {
             result = reassembler.push(chunk);
+
             if !matches!(result, Ok(None)) {
                 break;
             }

@@ -120,6 +120,7 @@ pub(crate) fn dma_buf_layout(
         }
 
         let expected = base + index as u64 * plane_bytes;
+
         if u64::from(plane.offset) != expected {
             return Err(EncodeError::DmaBufPlaneOffset {
                 backend: BACKEND,
@@ -158,6 +159,7 @@ fn copy_plane(plane: &YuvPlane<'_>, data: &mut [u8], start: usize, pitch: usize,
 
     for y in 0..plane.rows {
         let row = start + y * pitch;
+
         for x in 0..plane.width {
             put(
                 data,
@@ -182,11 +184,14 @@ pub(super) fn pack(view: &YuvFrame<'_>, data: &mut [u8], pitch: usize) {
             copy_plane(&cb, data, pitch * height, pitch, wide);
             copy_plane(&cr, data, 2 * pitch * height, pitch, wide);
         }
+
         Layout::SemiPlanar420 | Layout::SemiPlanar422 => {
             let shift = if wide { 16 - 10 } else { 0 };
             let sample_bytes = if wide { 2 } else { 1 };
+
             for y in 0..cb.rows {
                 let row = pitch * height + y * pitch;
+
                 for x in 0..cb.width {
                     let at = row + 2 * sample_bytes * x;
 

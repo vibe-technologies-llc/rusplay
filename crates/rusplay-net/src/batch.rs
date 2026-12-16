@@ -120,6 +120,7 @@ impl Transport {
             let progress = self.send_wire(&wire[..count], peer)?;
 
             sent += progress;
+
             if progress < count {
                 break;
             }
@@ -387,6 +388,7 @@ mod tests {
 
         while seen < expected {
             receiver.recv_batch(&mut batch).unwrap();
+
             for (datagram, _) in batch.iter() {
                 reassembler
                     .push(datagram, Instant::now(), &mut events)
@@ -491,6 +493,7 @@ mod tests {
             if count > 0 || Instant::now() >= deadline {
                 return count;
             }
+
             std::thread::yield_now();
         }
     }

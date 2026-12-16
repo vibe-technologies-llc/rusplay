@@ -117,6 +117,7 @@ impl LayerMessage {
                 writer.bytes(name.as_bytes());
                 writer
             }
+
             Self::Swapchain(info) => {
                 let mut writer = Writer::tagged(SWAPCHAIN);
 
@@ -129,18 +130,21 @@ impl LayerMessage {
                 writer.u8(info.slots);
                 writer
             }
+
             Self::Buffer(buffer) => {
                 let mut writer = Writer::tagged(BUFFER);
 
                 writer.u32(buffer.generation);
                 writer.u8(buffer.slot);
                 writer.u8(u8::try_from(buffer.planes.len()).unwrap_or(u8::MAX));
+
                 for plane in &buffer.planes {
                     writer.u32(plane.offset);
                     writer.u32(plane.stride);
                 }
                 writer
             }
+
             Self::Frame(frame) => {
                 let mut writer = Writer::tagged(FRAME);
 
@@ -149,6 +153,7 @@ impl LayerMessage {
                 writer.u64(frame.sequence);
                 writer
             }
+
             Self::HdrMetadata {
                 generation,
                 metadata,
@@ -156,16 +161,19 @@ impl LayerMessage {
                 let mut writer = Writer::tagged(HDR_METADATA);
 
                 writer.u32(*generation);
+
                 for point in [metadata.red, metadata.green, metadata.blue, metadata.white] {
                     writer.u16(point[0]);
                     writer.u16(point[1]);
                 }
+
                 writer.u32(metadata.max_luminance);
                 writer.u32(metadata.min_luminance);
                 writer.u16(metadata.max_cll);
                 writer.u16(metadata.max_fall);
                 writer
             }
+
             Self::Retire { generation } => {
                 let mut writer = Writer::tagged(RETIRE);
 
@@ -196,6 +204,7 @@ impl LayerMessage {
 
                 Self::Hello(Hello { version, pid, name })
             }
+
             SWAPCHAIN => {
                 let generation = reader.u32()?;
                 let width = reader.u32()?;
@@ -219,6 +228,7 @@ impl LayerMessage {
                     slots,
                 })
             }
+
             BUFFER => {
                 let generation = reader.u32()?;
                 let slot = slot(&mut reader)?;
@@ -243,11 +253,13 @@ impl LayerMessage {
                     planes,
                 })
             }
+
             FRAME => Self::Frame(FrameReady {
                 generation: reader.u32()?,
                 slot: slot(&mut reader)?,
                 sequence: reader.u64()?,
             }),
+
             HDR_METADATA => {
                 let generation = reader.u32()?;
                 let mut points = [[0; 2]; 4];
@@ -272,6 +284,7 @@ impl LayerMessage {
                     },
                 }
             }
+
             RETIRE => Self::Retire {
                 generation: reader.u32()?,
             },
@@ -292,12 +305,15 @@ impl HostMessage {
 
                 writer.u32(*fourcc);
                 writer.u16(u16::try_from(count).unwrap_or(u16::MAX));
+
                 for modifier in &modifiers[..count] {
                     writer.u64(*modifier);
                 }
                 writer
             }
+
             Self::Ready => Writer::tagged(READY),
+
             Self::Release { generation, slot } => {
                 let mut writer = Writer::tagged(RELEASE);
 
@@ -326,6 +342,7 @@ impl HostMessage {
 
                 Self::Formats { fourcc, modifiers }
             }
+
             READY => Self::Ready,
             RELEASE => Self::Release {
                 generation: reader.u32()?,

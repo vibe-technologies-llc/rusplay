@@ -57,6 +57,7 @@ where
         match arg {
             Arg::Short('h') | Arg::Long("help") => return Ok(Command::Help),
             Arg::Short('V') | Arg::Long("version") => return Ok(Command::Version),
+
             Arg::Long("connect") => {
                 if launch.connect.is_some() {
                     return Err(CliError::ConnectRepeated);
@@ -67,8 +68,10 @@ where
                 if target.trim().is_empty() {
                     return Err(CliError::ConnectTargetEmpty);
                 }
+
                 launch.connect = Some(target);
             }
+
             Arg::Long("exit-on-disconnect") => launch.exit_on_disconnect = true,
             Arg::Value(word) => return Err(CliError::UnexpectedArgument(word.string()?)),
             other => return Err(other.unexpected().into()),

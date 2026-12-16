@@ -216,6 +216,7 @@ impl Observation {
             self.client.frames_decoded
         );
         eprintln!("REPORT colors {}", self.colors.len());
+
         for line in self
             .host
             .iter()
@@ -271,6 +272,7 @@ fn observe_with(
 
     for entry in &seen {
         let bucket = usize::try_from(entry.at.duration_since(started).as_secs()).unwrap();
+
         if let Some(count) = per_second.get_mut(bucket) {
             *count += 1;
         }

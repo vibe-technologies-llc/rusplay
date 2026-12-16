@@ -79,12 +79,15 @@ pub(crate) fn obu(kind: u8, payload: &[u8]) -> Vec<u8> {
         let byte = u8::try_from(size & 0x7f).unwrap();
 
         size >>= 7;
+
         if size == 0 {
             bytes.push(byte);
             break;
         }
+
         bytes.push(byte | 0x80);
     }
+
     bytes.extend_from_slice(payload);
     bytes
 }
@@ -131,9 +134,11 @@ fn key_frame_bits(shape: Shape, tile_info: impl FnOnce(&mut BitWriter)) -> BitWr
     w.flag(true);
     w.flag(false);
     w.flag(false);
+
     if shape.superres {
         w.flag(false);
     }
+
     w.flag(false);
     w.flag(false);
 
@@ -184,6 +189,7 @@ pub(crate) fn tile_group(header: impl FnOnce(&mut BitWriter), tiles: &[&[u8]]) -
         if index + 1 < tiles.len() {
             bytes.push(u8::try_from(tile.len() - 1).unwrap());
         }
+
         bytes.extend_from_slice(tile);
     }
     bytes
@@ -353,9 +359,11 @@ fn sixty_four_explicit_tile_columns_pass() {
 
     let tile_info = |w: &mut BitWriter| {
         w.flag(false);
+
         for remaining in (1..=64u32).rev() {
             w.zeros(remaining.ilog2());
         }
+
         w.put(0, 6);
         w.put(0, 2);
     };
@@ -573,9 +581,11 @@ fn an_inter_frame_sized_from_an_empty_slot_is_rejected() {
     w.flag(true);
     w.put(7, 3);
     w.put(1, 8);
+
     for slot in 0..7 {
         w.put(slot, 3);
     }
+
     w.flag(true);
 
     let data = packet(&[(FRAME_HEADER, w.trailing())]);

@@ -147,6 +147,7 @@ fn loop_filter<BD: BitDepth>(
                 fm &= (p3 - p2).abs() <= i && (q3 - q2).abs() <= i;
             }
         }
+
         if !fm {
             continue;
         }
@@ -316,6 +317,7 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
         YUV::UV => vmask[0] | vmask[1],
     };
     let mut xy = 1u32;
+
     while vm & !xy.wrapping_sub(1) != 0 {
         'block: {
             if vm & xy == 0 {
@@ -346,6 +348,7 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
                     };
                     4 << idx
                 }
+
                 YUV::UV => {
                     let idx = (vmask[1] & xy != 0) as c_int;
                     4 + 2 * idx
@@ -354,6 +357,7 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
 
             loop_filter(dst, e, i, h, stridea, strideb, idx, bd);
         }
+
         xy <<= 1;
         dst += 4 * stridea;
         lvl += 4 * b4_stridea;

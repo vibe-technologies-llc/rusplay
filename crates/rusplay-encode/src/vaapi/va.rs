@@ -57,6 +57,7 @@ impl EncoderContext for Context {
                 .cast::<T>()
                 .write_unaligned(*value);
         }
+
         buffer.unmap()?;
 
         Ok(buffer)
@@ -117,11 +118,13 @@ impl CodedBuffer {
             let current = unsafe { segment.read() };
 
             overflow |= current.status & ffi::VA_CODED_BUF_STATUS_SLICE_OVERFLOW_MASK != 0;
+
             if !current.buf.is_null() {
                 unit.push(unsafe {
                     slice::from_raw_parts(current.buf.cast::<u8>(), usize_of(current.size))
                 });
             }
+
             segment = current.next.cast();
         }
 

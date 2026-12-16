@@ -166,8 +166,10 @@ impl LongTermReferences {
             .max()?;
 
         self.previous = None;
+
         for slot in 0..LONG_TERM_SLOTS {
             let keep = self.long_term[slot].is_some_and(|held| held.output == reference);
+
             if !keep {
                 self.long_term[slot] = None;
                 self.first_written[slot] = None;
@@ -194,6 +196,7 @@ impl LongTermReferences {
 
         match self.long_term[candidate] {
             None => Some(candidate),
+
             Some(held) => {
                 let replaceable = self.acknowledged.is_none() || self.confirmed(held);
                 (due && (replaceable || self.age(held) >= LONG_TERM_STALE)).then_some(candidate)
@@ -257,6 +260,7 @@ impl LongTermReferences {
         } else {
             self.previous = Some(committed);
         }
+
         self.next_output = self.next_output.next();
     }
 }
@@ -319,9 +323,11 @@ mod tests {
 
         for index in 0..20_u64 {
             references.begin(index == 0);
+
             if references.plan().mark_long_term.is_some() {
                 marked.push(index);
             }
+
             references.commit(1, i32::try_from(index).unwrap());
         }
 
@@ -339,9 +345,11 @@ mod tests {
 
         for index in 10..80_u64 {
             references.begin(false);
+
             if references.plan().mark_long_term.is_some() {
                 marked.push(index);
             }
+
             references.commit(1, i32::try_from(index).unwrap());
         }
 
@@ -499,10 +507,12 @@ mod tests {
 
         run(&mut references, 9);
         references.acknowledge(OutputIndex(4));
+
         for index in 9..60_u64 {
             references.begin(false);
             references.commit(1, i32::try_from(index).unwrap());
         }
+
         references.long_term = [
             Some(Held {
                 surface: 2,
@@ -534,9 +544,11 @@ mod tests {
 
         for index in 10..300_u64 {
             references.begin(false);
+
             if let Some(slot) = references.plan().mark_long_term {
                 marked.push((index, slot));
             }
+
             references.commit(1, i32::try_from(index).unwrap());
         }
 
@@ -572,6 +584,7 @@ mod tests {
             if acknowledging && roll < 100 {
                 references.acknowledge(OutputIndex(index.saturating_sub(1 + next() % 8)));
             }
+
             if roll >= 995 && index > 0 {
                 references.recover(OutputIndex(index.saturating_sub(1 + next() % 16)));
             }
@@ -587,6 +600,7 @@ mod tests {
             for held in held {
                 oldest = oldest.max(references.age(*held));
             }
+
             references.commit(
                 u32::try_from(index % 4).unwrap(),
                 i32::try_from(index).unwrap(),
@@ -630,6 +644,7 @@ mod tests {
                     Reference::Previous(_)
                 ));
             }
+
             references.commit(1, i32::try_from(index).unwrap());
         }
 

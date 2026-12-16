@@ -45,9 +45,11 @@ impl GamepadFactory for PersonalityFactory {
     fn create(&mut self, slot: u8) -> Result<VirtualGamepad, InputError> {
         match self.personality {
             GamepadPersonality::Xbox360 => UinputGamepad::create(slot).map(VirtualGamepad::Xbox360),
+
             GamepadPersonality::DualSense => {
                 UhidGamepad::dualsense(slot).map(VirtualGamepad::DualSense)
             }
+
             GamepadPersonality::DualShock4 => {
                 UhidGamepad::dualshock4(slot).map(VirtualGamepad::DualShock4)
             }

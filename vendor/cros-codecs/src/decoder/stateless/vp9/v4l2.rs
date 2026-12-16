@@ -129,6 +129,7 @@ impl<V: VideoFrame> StatelessVp9DecoderBackend for V4l2StatelessDecoderBackend<V
                 reference_pictures.push(frame.as_ref().unwrap().picture.clone());
             }
         }
+
         picture.borrow_mut().set_ref_pictures(reference_pictures);
 
         request.write(bitstream);

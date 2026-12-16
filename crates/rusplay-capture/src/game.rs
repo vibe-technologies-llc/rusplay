@@ -141,6 +141,7 @@ impl GameCapture {
 impl Drop for GameCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -252,11 +253,13 @@ impl Worker {
             if ready.first().copied().unwrap_or(false) {
                 self.accept();
             }
+
             if ready.get(1).copied().unwrap_or(false)
                 && matches!(self.read(&mut buffer), Step::Close)
             {
                 self.session = None;
             }
+
             self.rate.tick(&self.stats);
         }
     }
@@ -304,22 +307,27 @@ impl Worker {
                 if hello.version != PROTOCOL_VERSION || session.greeted {
                     return Step::Close;
                 }
+
                 session.greeted = true;
                 GameStats::count(&self.stats.connections);
                 eprintln!("game capture: {} (pid {}) connected", hello.name, hello.pid);
                 return greet(&session.channel, &self.options.formats);
             }
+
             _ if !session.greeted => return Step::Close,
+
             LayerMessage::Swapchain(info) => {
                 if info.slots == 0 || info.slots > MAX_SLOTS || info.width == 0 || info.height == 0
                 {
                     return Step::Close;
                 }
+
                 if !session.sets.contains_key(&info.generation)
                     && session.sets.len() >= MAX_BUFFER_SETS
                 {
                     return Step::Close;
                 }
+
                 report_swapchain(&info, &self.options);
                 session.sets.insert(
                     info.generation,
@@ -330,7 +338,9 @@ impl Worker {
                     },
                 );
             }
+
             LayerMessage::Buffer(info) => return store_buffer(session, &info, fd),
+
             LayerMessage::HdrMetadata {
                 generation,
                 metadata,
@@ -339,9 +349,11 @@ impl Worker {
                     set.metadata = Some(metadata);
                 }
             }
+
             LayerMessage::Retire { generation } => {
                 session.sets.remove(&generation);
             }
+
             LayerMessage::Frame(ready) => self.frame(ready, fd),
         }
 
@@ -497,12 +509,15 @@ pub fn describe(
     let (primaries, transfer) = match (color, float) {
         (SurfaceColor::SrgbNonlinear, false) => (ColorPrimaries::Bt709, TransferFunction::Srgb),
         (SurfaceColor::Bt709Nonlinear, false) => (ColorPrimaries::Bt709, TransferFunction::Bt709),
+
         (SurfaceColor::DisplayP3Nonlinear, false) => {
             (ColorPrimaries::DisplayP3, TransferFunction::Srgb)
         }
+
         (SurfaceColor::Hdr10St2084, false) | (SurfaceColor::ExtendedSrgbLinear, true) => {
             (ColorPrimaries::Bt2020, TransferFunction::Pq)
         }
+
         (SurfaceColor::Hdr10Hlg, false) => (ColorPrimaries::Bt2020, TransferFunction::Hlg),
         _ => return None,
     };

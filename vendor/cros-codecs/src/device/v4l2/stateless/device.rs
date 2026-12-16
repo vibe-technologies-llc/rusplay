@@ -93,11 +93,13 @@ impl<V: VideoFrame> DeviceHandle<V> {
                 Ok(_) => {
                     break;
                 }
+
                 Err(QueueError::BufferDequeue) => {
                     sleep(back_off_duration);
                     back_off_duration = back_off_duration + back_off_duration;
                     continue;
                 }
+
                 Err(_) => panic!("handle this better"),
             }
         }
@@ -118,10 +120,13 @@ impl<V: VideoFrame> DeviceHandle<V> {
                         Ok(mut request) => {
                             request.associate_dequeued_buffer(buffer);
                         }
+
                         _ => (),
                     }
+
                     continue;
                 }
+
                 _ => break,
             }
         }
@@ -141,16 +146,21 @@ impl<V: VideoFrame> DeviceHandle<V> {
                             Ok(mut request) => {
                                 request.associate_dequeued_buffer(buffer);
                             }
+
                             _ => (),
                         }
                     }
                 }
+
                 _ => (),
             }
+
             back_off_duration = back_off_duration + back_off_duration;
+
             if back_off_duration > time_out {
                 panic!("there should not be a scenario where a queued frame is not returned.");
             }
+
             sleep(back_off_duration);
         }
     }
@@ -192,6 +202,7 @@ impl<V: VideoFrame> V4l2Device<V> {
 
         let output_buffer = match output_buffer {
             Ok(buffer) => buffer,
+
             Err(DecodeError::NotEnoughOutputBuffers(_)) => {
                 self.handle.borrow_mut().dequeue_output_buffer();
                 match self.handle.borrow().output_queue.alloc_buffer() {
@@ -199,6 +210,7 @@ impl<V: VideoFrame> V4l2Device<V> {
                     Err(e) => return Err(e),
                 }
             }
+
             Err(error) => return Err(error),
         };
 

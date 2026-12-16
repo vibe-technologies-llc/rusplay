@@ -37,14 +37,18 @@ pub fn capabilities(config: &VideoDecoderConfig) -> Result<Capabilities, DecodeE
                 resolved => capabilities(&resolved),
             };
         }
+
         VideoDecoderConfig::Vaapi(vaapi) => vaapi_formats(vaapi)?,
         VideoDecoderConfig::Nvdec(nvdec) => nvdec_formats(nvdec)?,
+
         VideoDecoderConfig::MediaFoundation(media_foundation) => {
             media_foundation_formats(media_foundation)?
         }
+
         VideoDecoderConfig::Software(_) if cfg!(any(feature = "software", feature = "ffmpeg")) => {
             software_formats()
         }
+
         VideoDecoderConfig::Software(_) => {
             return Err(DecodeError::BackendNotCompiled {
                 backend: Backend::Software,

@@ -101,6 +101,7 @@ impl QualityWorker {
 impl Drop for QualityWorker {
     fn drop(&mut self) {
         drop(self.jobs.take());
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
@@ -161,6 +162,7 @@ impl QualitySampler {
             self.refused = Refusal::None;
             self.due = None;
         }
+
         if !requested {
             return None;
         }
@@ -173,9 +175,11 @@ impl QualitySampler {
         if self.refused != Refusal::None {
             return None;
         }
+
         if !self.collecting && self.due.is_some_and(|due| now < due) {
             return None;
         }
+
         if self.worker.is_none() {
             let Ok(worker) = QualityWorker::spawn(Arc::clone(&self.sink)) else {
                 self.sink.deliver(QualityEvent::Unavailable(
@@ -203,6 +207,7 @@ impl QualitySampler {
 
         match (sample, frame) {
             (Some(Sample::Luma(luma)), Some(_)) => self.remember(luma),
+
             (Some(Sample::Picture(picture)), Some(frame)) => {
                 let PictureSample {
                     source,
@@ -213,13 +218,16 @@ impl QualitySampler {
                     None => self.restart(),
                 }
             }
+
             (Some(Sample::Unsupported), _) => self.refuse(Refusal::EncoderUnsupported),
+
             (Some(Sample::Failed), _) => {
                 self.sink.deliver(QualityEvent::Unavailable(
                     QualityUnavailableReason::MeasurementFailed,
                 ));
                 self.finish(now);
             }
+
             _ => self.restart(),
         }
     }
@@ -236,7 +244,9 @@ impl QualitySampler {
         if !self.history.iter().all(same_size) {
             self.history.clear();
         }
+
         self.history.push_back(luma);
+
         while self.history.len() > self.settings.order.history_frames() {
             self.history.pop_front();
         }
@@ -290,6 +300,7 @@ impl QualitySampler {
 
     fn refuse(&mut self, refusal: Refusal) {
         self.restart();
+
         if self.refused == refusal {
             return;
         }

@@ -135,6 +135,7 @@ impl ViGEmPad {
                     }
                 })
             }
+
             ViGEmTarget::DualShock4 => {
                 NotificationRequest::start(Rc::clone(&bus), serial).map(|notification| {
                     Kind::DualShock4(Box::new(Ds4 {
@@ -156,6 +157,7 @@ impl ViGEmPad {
                 kind,
                 bus,
             }),
+
             Err(source) => {
                 unplug(&bus);
                 Err(failure(ViGEmRequest::Notification, source))
@@ -177,6 +179,7 @@ impl ViGEmPad {
                     report: state.report(),
                 },
             ),
+
             Kind::DualShock4(ds4) => {
                 ds4.sequence = ds4.sequence.wrapping_add(1);
 
@@ -195,6 +198,7 @@ impl ViGEmPad {
                         {
                             ds4.extended = false;
                         }
+
                         other => return other,
                     }
                 }
@@ -240,6 +244,7 @@ impl GamepadDevice for ViGEmPad {
                     out.push(xusb_feedback(slot, answer));
                 }
             }
+
             Kind::DualShock4(ds4) => {
                 while let Some(answer) = ds4.notification.poll().map_err(failure)? {
                     ds4_feedback(slot, answer, &mut ds4.lightbar, out);

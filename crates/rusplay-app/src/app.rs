@@ -152,6 +152,7 @@ impl RusplayApp {
                 subscriptions.extend(settings_subscriptions(&settings, cx));
                 Some(settings)
             }
+
             Err(error) => {
                 notice = Some(Notice::Failure(format!(
                     "Settings are unavailable: {}",
@@ -208,6 +209,7 @@ impl RusplayApp {
             });
         let (config, attached) = match attached {
             Ok(attached) => attached,
+
             Err(error) => {
                 let message = format!("Could not open the stream view: {}", error_chain(&error));
 
@@ -215,6 +217,7 @@ impl RusplayApp {
                     eprintln!("rusplay: {message}");
                     cx.quit();
                 }
+
                 self.notice = Some(Notice::Failure(message));
                 cx.notify();
                 return;
@@ -284,26 +287,31 @@ impl RusplayApp {
                 let remembered = self
                     .hosts
                     .update(cx, |hosts, cx| hosts.remember_peer(host, peer, cx));
+
                 if !remembered {
                     self.notice = Some(Notice::Failure(format!(
                         "Paired with {name}, but it is no longer in the host list, so the pairing was not saved"
                     )));
                 }
             }
+
             StreamEvent::Notice(notice) => self.notice = Some(notice.clone()),
             StreamEvent::OpenSettings if current => self.open_stream_settings(window, cx),
             StreamEvent::OpenSettings => {}
+
             StreamEvent::Abandoned if current => {
                 self.abandoned.extend(self.stream.take());
                 self.sync_settings_streaming(cx);
                 window.focus(&self.focus_handle, cx);
             }
+
             StreamEvent::Ended(notice) if current => {
                 self.notice = Some(notice.clone());
                 self.stream = None;
                 self.sync_settings_streaming(cx);
                 window.focus(&self.focus_handle, cx);
             }
+
             StreamEvent::Abandoned | StreamEvent::Ended(_) => {
                 self.abandoned.retain(|active| active.view != *source);
             }
@@ -315,8 +323,10 @@ impl RusplayApp {
             if let Notice::Failure(message) = notice {
                 eprintln!("rusplay: {message}");
             }
+
             cx.quit();
         }
+
         self.sync_streamed(cx);
         cx.notify();
     }
@@ -421,12 +431,14 @@ impl RusplayApp {
                 tab(("page", position), page.title(), self.page == page).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.page = page;
+
                         match page {
                             Page::Hosts => this.hosts.update(cx, HostsView::refresh),
                             #[cfg(any(target_os = "linux", windows))]
                             Page::Hosting => this.hosting.update(cx, HostPageView::refresh),
                             Page::Settings => {}
                         }
+
                         cx.notify();
                     },
                 )),
@@ -687,6 +699,7 @@ impl Render for RusplayApp {
                 if this.input_engaged(cx) {
                     return;
                 }
+
                 this.end_stream(cx);
                 #[cfg(any(target_os = "linux", windows))]
                 this.end_hosting(cx);

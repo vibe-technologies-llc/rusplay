@@ -46,9 +46,11 @@ impl PortalInputOptions {
         if self.keyboard {
             types |= DeviceType::KEYBOARD;
         }
+
         if self.pointer {
             types |= DeviceType::POINTER;
         }
+
         if self.touch {
             types |= DeviceType::TOUCHSCREEN;
         }

@@ -200,6 +200,7 @@ impl<M: SurfaceMemoryDescriptor> FramePool for VaSurfacePool<M> {
         for surface in &surfaces {
             inner.managed_surfaces.insert(surface.id(), surface.size().into());
         }
+
         inner.surfaces.extend(surfaces);
 
         Ok(())

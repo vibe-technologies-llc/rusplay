@@ -53,6 +53,7 @@ impl CursorBitmap {
         for row in 0..height {
             let start = row.checked_mul(pixels.stride)?;
             let source = pixels.data.get(start..start.checked_add(row_bytes)?)?;
+
             for pixel in source.as_chunks::<BYTES_PER_PIXEL>().0 {
                 rgba.extend(indices.map(|index| pixel[index]));
             }
@@ -142,14 +143,17 @@ impl CursorTracker {
 
         let bitmap = match observation.shape {
             CursorShape::Unchanged | CursorShape::Absent => None,
+
             CursorShape::Hidden => {
                 self.sprite_hidden = true;
                 None
             }
+
             CursorShape::Bitmap(bitmap) if bitmap.is_transparent() => {
                 self.sprite_hidden = true;
                 None
             }
+
             CursorShape::Bitmap(bitmap) => {
                 self.sprite_hidden = false;
                 (self.bitmap.as_ref() != Some(&bitmap)).then(|| {

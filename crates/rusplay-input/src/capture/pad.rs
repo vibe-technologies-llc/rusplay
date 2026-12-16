@@ -113,6 +113,7 @@ impl PadTranslator {
                 BTN_TR2 => Some(GamepadAxis::RIGHT_TRIGGER),
                 _ => None,
             };
+
             if let Some(axis) = trigger {
                 let value = if pressed { 1.0 } else { 0.0 };
 
@@ -130,6 +131,7 @@ impl PadTranslator {
         match code {
             ABS_HAT0X => self.hat_x(value, out),
             ABS_HAT0Y => self.hat_y(value, out),
+
             ABS_X | ABS_Y | ABS_RX | ABS_RY => {
                 if let (Some(range), Some(axis)) = (self.caps.range(code), stick_axis(code)) {
                     let normalised = self.dead(centred(value, range));
@@ -137,11 +139,13 @@ impl PadTranslator {
                     self.emit_axis(axis, normalised, out);
                 }
             }
+
             ABS_Z | ABS_RZ => {
                 if let (Some(range), Some(axis)) = (self.caps.range(code), trigger_axis(code)) {
                     self.emit_axis(axis, unsigned(value, range), out);
                 }
             }
+
             _ => {}
         }
     }
@@ -211,6 +215,7 @@ fn dpad_change(
                 pressed: false,
             });
         }
+
         if value == direction {
             out.push(GamepadEvent::Button {
                 button,

@@ -107,6 +107,7 @@ impl ClockSync {
         if self.samples.len() == WINDOW {
             self.samples.pop_front();
         }
+
         self.samples.push_back(Sample {
             round_trip_micros,
             offset_micros: host_micros.saturating_sub(midpoint),
@@ -187,6 +188,7 @@ mod tests {
         for index in 0..window_samples() {
             sync.record(index, index, index + 2);
         }
+
         sync.pinged(start);
 
         let settled = sync.next_ping().unwrap() - start;

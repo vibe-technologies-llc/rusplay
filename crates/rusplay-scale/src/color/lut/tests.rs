@@ -290,6 +290,7 @@ fn analytic(gpu: &Gpu, case: &Case, converter: &mut RgbConverter, frame: &YuvFra
         lineariser
             .encode(&gpu.device, encoder, &views[0], &views[1])
             .unwrap();
+
         if let Some(mapper) = &mut mapper {
             mapper.encode(&gpu.device, encoder, &views[1], &views[2]);
         }
@@ -474,6 +475,7 @@ fn lut_matches_the_analytic_passes() {
         );
         assert!(all.mean <= MEAN_DELTA_E, "{}: mean {}", case.name, all.mean);
         assert!(all.p99 <= P99_DELTA_E, "{}: p99 {}", case.name, all.p99);
+
         if case.smooth {
             assert!(
                 all.max <= TIGHT_DELTA_E,

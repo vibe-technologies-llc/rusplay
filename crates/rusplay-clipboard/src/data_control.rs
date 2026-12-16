@@ -115,11 +115,13 @@ impl Session {
         for mut job in std::mem::take(&mut self.jobs) {
             match job.advance(now) {
                 ReadStep::Pending => self.jobs.push(job),
+
                 ReadStep::Done => {
                     if let Some(text) = job.into_text() {
                         self.changes.send(text).ok();
                     }
                 }
+
                 ReadStep::Abandoned => {}
             }
         }
@@ -192,6 +194,7 @@ fn serve<S: Flavour>(
             .flush()
             .map_err(|error| ClipboardError::WaylandRead(Box::new(error)))?;
         state.session().pump(Instant::now());
+
         if state.is_finished() {
             return Err(ClipboardError::BackendStopped);
         }

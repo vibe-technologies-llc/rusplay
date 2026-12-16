@@ -146,6 +146,7 @@ impl HostList {
         match named.as_slice() {
             [index] => return Ok(*index),
             [] => {}
+
             many => {
                 return Err(HostError::AmbiguousHost {
                     target: target.to_owned(),
@@ -263,6 +264,7 @@ impl HostList {
                 entry.origin = HostOrigin::Added;
                 true
             }
+
             None => false,
         }
     }
@@ -352,12 +354,15 @@ impl HostList {
 
         entry.online = true;
         entry.busy = host.busy;
+
         if entry.host_id.is_none() {
             entry.host_id = announced_id(host);
         }
+
         if moves {
             entry.address = host.address;
         }
+
         if entry.origin == HostOrigin::Discovered {
             entry.name = announced_name(host);
         }
@@ -397,6 +402,7 @@ impl HostList {
                 entry.busy = host.busy;
                 true
             }
+
             _ => false,
         }
     }

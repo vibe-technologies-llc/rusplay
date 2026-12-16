@@ -102,6 +102,7 @@ impl Shared {
         let mut sink = self.sink.lock();
 
         drop(core);
+
         for event in out {
             sink(event);
         }
@@ -113,6 +114,7 @@ impl Shared {
         if transition == Transition::Engaged {
             self.run(CaptureCore::publish_locks);
         }
+
         if transition != Transition::Unchanged || switched {
             on_main(self, Self::sync_pointer);
         }
@@ -134,12 +136,14 @@ impl Shared {
 
             pointer.dissociated = locked;
         }
+
         if engaged != pointer.hidden {
             if engaged {
                 NSCursor::hide();
             } else {
                 NSCursor::unhide();
             }
+
             pointer.hidden = engaged;
         }
     }
@@ -203,9 +207,11 @@ impl Shared {
             NSEventType::LeftMouseDown
             | NSEventType::RightMouseDown
             | NSEventType::OtherMouseDown => self.button(event, true, main),
+
             NSEventType::LeftMouseUp | NSEventType::RightMouseUp | NSEventType::OtherMouseUp => {
                 self.button(event, false, main)
             }
+
             NSEventType::MouseMoved
             | NSEventType::LeftMouseDragged
             | NSEventType::RightMouseDragged
@@ -217,6 +223,7 @@ impl Shared {
         if transition == Transition::Engaged {
             self.run(CaptureCore::publish_locks);
         }
+
         self.sync_pointer(main);
 
         engaged_before || self.core.lock().is_engaged()

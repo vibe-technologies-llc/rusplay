@@ -96,6 +96,7 @@ impl Accumulator {
         if delta != 0 {
             out.push(Synthetic::Wheel { delta });
         }
+
         if horizontal != 0 {
             out.push(Synthetic::HorizontalWheel { delta: horizontal });
         }

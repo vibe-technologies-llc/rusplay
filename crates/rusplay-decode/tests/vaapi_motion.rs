@@ -66,10 +66,12 @@ fn rusplay_hevc_matches_software_reference() {
 
         let mut decoder = match VaapiDecoder::new(Codec::Hevc, &config) {
             Ok(decoder) => decoder,
+
             Err(error @ DecodeError::CodecUnsupported { .. }) => {
                 hardware::unsupported(error);
                 return;
             }
+
             Err(error) => panic!("opening HEVC: {error}"),
         };
         let mut offset = 0;
@@ -86,6 +88,7 @@ fn rusplay_hevc_matches_software_reference() {
 
             let output = match decoder.decode(&packet) {
                 Ok(Some(frame)) => frame,
+
                 Err(
                     error @ (DecodeError::BitDepthUnsupported { .. }
                     | DecodeError::ChromaUnsupported { .. }),
@@ -93,6 +96,7 @@ fn rusplay_hevc_matches_software_reference() {
                     hardware::unsupported(error);
                     break;
                 }
+
                 other => panic!("{name} frame {index}: {other:?}"),
             };
             let DecodedBuffer::Cpu(cpu) = &output.buffer else {
@@ -102,6 +106,7 @@ fn rusplay_hevc_matches_software_reference() {
             assert_eq!(output.resolution, SIZE);
             assert_eq!(output.format.depth, depth);
             assert_eq!(cpu.plane_count(), expected.len());
+
             for (plane, expected) in expected.iter().enumerate() {
                 let pixels = cpu.plane(plane).unwrap();
                 let row_bytes = pixels.width as usize * usize::from(pixels.bytes_per_sample);
@@ -120,6 +125,7 @@ fn rusplay_hevc_matches_software_reference() {
                 );
             }
         }
+
         if offset == encoded.len() {
             eprintln!(
                 "rusplay {name}: {} frames match the software reference",
@@ -220,6 +226,7 @@ fn ffmpeg_vaapi_hevc_matches_software_reference() {
                 &frame[luma..luma * 5 / 4],
                 &frame[luma * 5 / 4..],
             ];
+
             for (plane, (pixels, expected)) in planes.into_iter().zip(checksums).enumerate() {
                 let actual = hash(pixels.iter().copied());
 
@@ -229,6 +236,7 @@ fn ffmpeg_vaapi_hevc_matches_software_reference() {
                 );
             }
         }
+
         eprintln!(
             "ffmpeg {name}: {} frames match the software reference",
             expected.len()

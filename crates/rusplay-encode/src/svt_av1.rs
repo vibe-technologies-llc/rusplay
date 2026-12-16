@@ -145,6 +145,7 @@ impl Drop for Handle {
             self.finish();
             unsafe { sys::svt_av1_enc_deinit(self.raw.as_ptr()) };
         }
+
         unsafe { sys::svt_av1_enc_deinit_handle(self.raw.as_ptr()) };
     }
 }
@@ -266,6 +267,7 @@ impl Settings {
                 chroma: format.chroma,
             });
         }
+
         if !supports(format) {
             return Err(EncodeError::BitDepthUnsupported {
                 backend: BACKEND,
@@ -349,6 +351,7 @@ impl Settings {
                 &St2086::of(display).svt_av1_string(),
             )?;
         }
+
         if let Some(light) = &hdr.content_light {
             parse(
                 config,
@@ -360,6 +363,7 @@ impl Settings {
         if let Some(threads) = self.config.threads {
             config.level_of_parallelism = threads.get();
         }
+
         config.recon_enabled = self.reconstructs();
 
         Ok(())
@@ -526,6 +530,7 @@ impl Session {
                 code: status,
             });
         }
+
         self.pending_bitrate_kbps = None;
 
         let encoded = self.receive()?;
@@ -694,6 +699,7 @@ impl VideoEncoder for SvtAv1Encoder {
         bits_per_second(kbps)?;
 
         self.settings.bitrate_kbps = kbps;
+
         if let Some(session) = &mut self.session {
             session.pending_bitrate_kbps = Some(kbps);
         }
@@ -729,9 +735,11 @@ mod tests {
 
         while let Some(&header) = data.get(cursor) {
             types.push((header >> 3) & 0xf);
+
             if header & OBU_HAS_SIZE_FLAG == 0 {
                 break;
             }
+
             cursor += 1 + usize::from(header & OBU_EXTENSION_FLAG != 0);
 
             let mut size = 0_usize;
@@ -741,10 +749,12 @@ mod tests {
                 cursor += 1;
                 size |= usize::from(byte & 0x7f) << shift;
                 shift += 7;
+
                 if byte & 0x80 == 0 {
                     break;
                 }
             }
+
             cursor += size;
         }
 
@@ -956,6 +966,7 @@ mod tests {
                 };
 
                 assert_eq!(reconstruction.resolution(), testing::TEST_RESOLUTION);
+
                 for (plane, (ours, theirs)) in
                     reconstruction.planes().iter().zip(cpu.planes()).enumerate()
                 {

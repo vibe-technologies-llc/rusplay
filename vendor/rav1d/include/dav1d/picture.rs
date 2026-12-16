@@ -154,6 +154,7 @@ impl Rav1dPictureDataComponentInner {
                     stride,
                 };
             }
+
             Some(ptr) => ptr,
         };
 

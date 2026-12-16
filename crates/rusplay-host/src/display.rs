@@ -12,6 +12,7 @@ pub(crate) struct RememberedDisplay {
 impl RememberedDisplay {
     pub(crate) fn forget(config: &mut Config) -> Result<Option<Self>, HostError> {
         config.capture.restore_token = None;
+
         if !config.capture.persist_session {
             return Ok(None);
         }

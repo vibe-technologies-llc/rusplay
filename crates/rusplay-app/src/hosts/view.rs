@@ -183,6 +183,7 @@ impl HostsView {
         let poller = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LINK_TEST_POLL).await;
+
                 if this.update(cx, Self::poll_link_test).is_err() {
                     break;
                 }
@@ -237,6 +238,7 @@ impl HostsView {
                     result,
                 });
             }
+
             Err(SessionError::Client(ClientError::LinkTestCancelled)) => {
                 self.link_test = None;
                 notify(
@@ -244,6 +246,7 @@ impl HostsView {
                     cx,
                 );
             }
+
             Err(error) => {
                 self.link_test = None;
                 notify(
@@ -264,6 +267,7 @@ impl HostsView {
         if let Some(running) = &self.running_test {
             running.cancel.store(true, Ordering::Relaxed);
         }
+
         cx.notify();
     }
 
@@ -271,6 +275,7 @@ impl HostsView {
         if self.running_test.is_none() {
             self.link_test = None;
         }
+
         cx.notify();
     }
 
@@ -294,6 +299,7 @@ impl HostsView {
                     cx,
                 );
             }
+
             Err(error) => notify(
                 Notice::Failure(format!(
                     "Could not save the bitrate: {}",
@@ -326,6 +332,7 @@ impl HostsView {
                 self.connect(cx);
                 cx.notify();
             }
+
             Err(error) => notify(Notice::Failure(error.to_string()), cx),
         }
     }
@@ -394,10 +401,12 @@ impl HostsView {
                 let before = self.hosts.saved_hosts();
 
                 self.hosts.merge_discovered(&found);
+
                 if self.hosts.saved_hosts() != before {
                     self.persist(cx);
                 }
             }
+
             Err(error) => notify(
                 Notice::Failure(format!("Could not scan for hosts: {}", error_chain(&error))),
                 cx,
@@ -440,6 +449,7 @@ impl HostsView {
                     .update(cx, |input, cx| input.set_text("", cx));
                 self.persist(cx);
             }
+
             Err(error) => notify(Notice::Failure(error.to_string()), cx),
         }
 
@@ -463,6 +473,7 @@ impl HostsView {
                     .update(cx, |input, cx| input.set_text("", cx));
                 self.persist(cx);
             }
+
             Err(error) => notify(Notice::Failure(error.to_string()), cx),
         }
 
@@ -502,6 +513,7 @@ impl HostsView {
                 self.persist(cx);
                 notify(Notice::Info(format!("Added {address}")), cx);
             }
+
             Err(error) => notify(Notice::Failure(error.to_string()), cx),
         }
 
@@ -533,6 +545,7 @@ impl HostsView {
                 .update(cx, |input, cx| input.set_invalid(parsed.is_err(), cx));
             match parsed {
                 Ok(pin) => Credentials::Pin(pin),
+
                 Err(error) => {
                     notify(
                         Notice::Failure(format!("Pair with {} first: {error}", host.name)),
@@ -892,6 +905,7 @@ impl HostsView {
 
                 (lines, vec![cancel.into_any_element()])
             }
+
             LinkTestState::Done { result, .. } => {
                 let apply = button(
                     "use-link-test",

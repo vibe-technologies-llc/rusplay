@@ -381,6 +381,7 @@ pub(crate) unsafe extern "system" fn create_device(
         extended.pp_enabled_extension_names = plan.names.as_ptr();
 
         result = unsafe { create(physical, &raw const extended, allocator, out) };
+
         if result == vk::Result::SUCCESS {
             foreign = Some(plan.foreign);
         }
@@ -389,6 +390,7 @@ pub(crate) unsafe extern "system" fn create_device(
     if foreign.is_none() {
         result = unsafe { create(physical, info, allocator, out) };
     }
+
     if result != vk::Result::SUCCESS {
         return result;
     }

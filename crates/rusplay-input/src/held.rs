@@ -35,6 +35,7 @@ impl KeySet {
                 self.0[word] |= bit;
                 true
             }
+
             None => false,
         }
     }
@@ -172,6 +173,7 @@ impl PadState {
 
     fn finger_down(&mut self, finger: u8, x: f32, y: f32) {
         let fingers = self.fingers.get_or_insert_default();
+
         if let Some(entry) = fingers.get_mut(usize::from(finger))
             && let Some(position) = unit_position(x, y)
         {
@@ -272,31 +274,37 @@ impl HeldInput {
         match event {
             GamepadEvent::Connected => *entry = Some(PadState::default()),
             GamepadEvent::Disconnected => *entry = None,
+
             GamepadEvent::Button { button, pressed } => {
                 if let Some(pad) = entry {
                     pad.set_button(button, pressed);
                 }
             }
+
             GamepadEvent::Axis { axis, value } => {
                 if let Some(pad) = entry {
                     pad.set_axis(axis, value);
                 }
             }
+
             GamepadEvent::Sensor { sensor, x, y, z } => {
                 if let Some(pad) = entry {
                     pad.set_sensor(sensor, [x, y, z]);
                 }
             }
+
             GamepadEvent::TouchpadDown { finger, x, y } => {
                 if let Some(pad) = entry {
                     pad.finger_down(finger, x, y);
                 }
             }
+
             GamepadEvent::TouchpadMotion { finger, x, y } => {
                 if let Some(pad) = entry {
                     pad.finger_motion(finger, x, y);
                 }
             }
+
             GamepadEvent::TouchpadUp { finger } => {
                 if let Some(pad) = entry {
                     pad.finger_up(finger);
@@ -328,6 +336,7 @@ impl HeldInput {
                         });
                     }
                 }
+
                 if let Some(fingers) = state.fingers {
                     out.push(StateRecord::PadTouchpad { slot, fingers });
                 }
@@ -340,11 +349,13 @@ impl HeldInput {
             StateRecord::Keys(target) => diff_keys(&self.keys, target, out, |keycode, pressed| {
                 InputEvent::Key { keycode, pressed }
             }),
+
             StateRecord::Buttons(target) => {
                 diff_keys(&self.buttons, target, out, |button, pressed| {
                     InputEvent::PointerButton { button, pressed }
                 });
             }
+
             StateRecord::Pads(mask) => self.reconcile_connections(*mask, out),
             StateRecord::Pad { slot, state } => self.reconcile_pad(*slot, state, out),
             StateRecord::PadSensor {
@@ -352,9 +363,11 @@ impl HeldInput {
                 sensor,
                 values,
             } => self.reconcile_sensor(*slot, *sensor, *values, out),
+
             StateRecord::PadTouchpad { slot, fingers } => {
                 self.reconcile_touchpad(*slot, fingers, out);
             }
+
             StateRecord::Touches(target) => {
                 out.extend(
                     self.touches
@@ -366,6 +379,7 @@ impl HeldInput {
                         }),
                 );
             }
+
             StateRecord::Locks(target) => {
                 if self.locks != Some(*target) {
                     out.push(InputEvent::Locks(*target));
@@ -414,6 +428,7 @@ impl HeldInput {
             if held & bit != 0 && mask & bit == 0 {
                 out.push(pad_event(slot, GamepadEvent::Disconnected));
             }
+
             if held & bit == 0 && mask & bit != 0 {
                 out.push(pad_event(slot, GamepadEvent::Connected));
             }
@@ -449,6 +464,7 @@ impl HeldInput {
                 out.push(pad_event(slot, GamepadEvent::TouchpadUp { finger }));
             }
         }
+
         for (finger, (have, want)) in (0u8..).zip(current.iter().zip(target)) {
             let Some((x, y)) = *want else {
                 continue;
@@ -456,12 +472,14 @@ impl HeldInput {
 
             match have {
                 None => out.push(pad_event(slot, GamepadEvent::TouchpadDown { finger, x, y })),
+
                 Some(held) if position_bits(*held) != position_bits((x, y)) => {
                     out.push(pad_event(
                         slot,
                         GamepadEvent::TouchpadMotion { finger, x, y },
                     ));
                 }
+
                 Some(_) => {}
             }
         }
@@ -584,9 +602,11 @@ mod tests {
             let mut events = Vec::new();
 
             host.reconcile(record, &mut events);
+
             for event in &events {
                 host.observe(event);
             }
+
             applied.extend(events);
         }
 

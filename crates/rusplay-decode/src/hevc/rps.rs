@@ -122,6 +122,7 @@ fn predict(bits: &mut Bits, sets: &Sets, index: usize) -> Result<ShortTermSet, S
     for (offset, picture) in reference.positive.iter().enumerate().rev() {
         let slot = negative_count + offset;
         let delta_poc = shifted(picture);
+
         if delta_poc < 0 && kept[slot] {
             set.negative.push(Picture {
                 delta_poc,
@@ -129,14 +130,17 @@ fn predict(bits: &mut Bits, sets: &Sets, index: usize) -> Result<ShortTermSet, S
             });
         }
     }
+
     if delta_rps < 0 && kept[last] {
         set.negative.push(Picture {
             delta_poc: delta_rps,
             used: used[last],
         });
     }
+
     for (slot, picture) in reference.negative.iter().enumerate() {
         let delta_poc = shifted(picture);
+
         if delta_poc < 0 && kept[slot] {
             set.negative.push(Picture {
                 delta_poc,
@@ -147,6 +151,7 @@ fn predict(bits: &mut Bits, sets: &Sets, index: usize) -> Result<ShortTermSet, S
 
     for (slot, picture) in reference.negative.iter().enumerate().rev() {
         let delta_poc = shifted(picture);
+
         if delta_poc > 0 && kept[slot] {
             set.positive.push(Picture {
                 delta_poc,
@@ -154,15 +159,18 @@ fn predict(bits: &mut Bits, sets: &Sets, index: usize) -> Result<ShortTermSet, S
             });
         }
     }
+
     if delta_rps > 0 && kept[last] {
         set.positive.push(Picture {
             delta_poc: delta_rps,
             used: used[last],
         });
     }
+
     for (offset, picture) in reference.positive.iter().enumerate() {
         let slot = negative_count + offset;
         let delta_poc = shifted(picture);
+
         if delta_poc > 0 && kept[slot] {
             set.positive.push(Picture {
                 delta_poc,

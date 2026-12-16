@@ -43,10 +43,12 @@ fn expected_sei_rbsp(mastering: bool, content_light: bool) -> Vec<u8> {
         rbsp.extend([SEI_MASTERING_DISPLAY, 24]);
         rbsp.extend(MASTERING_SEI_ESCAPED);
     }
+
     if content_light {
         rbsp.extend([SEI_CONTENT_LIGHT, 4]);
         rbsp.extend(CONTENT_LIGHT_PAYLOAD);
     }
+
     rbsp.push(RBSP_STOP_BYTE);
     rbsp
 }
@@ -60,6 +62,7 @@ fn messages(rbsp_bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
             zeros = 0;
             continue;
         }
+
         unescaped.push(byte);
         zeros = if byte == 0 { zeros + 1 } else { 0 };
     }
@@ -179,6 +182,7 @@ fn av1_metadata_obus_hold_fixed_point_payloads_in_spec_order() {
             expected.extend(MASTERING_AV1_PAYLOAD);
             expected.push(RBSP_STOP_BYTE);
         }
+
         if content_light {
             expected.extend([AV1_METADATA_HEADER, 6, AV1_METADATA_CONTENT_LIGHT]);
             expected.extend(CONTENT_LIGHT_PAYLOAD);

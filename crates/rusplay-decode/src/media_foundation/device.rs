@@ -76,6 +76,7 @@ pub(crate) fn adapter(wanted: MediaFoundationAdapter) -> Result<IDXGIAdapter1, D
     match wanted {
         MediaFoundationAdapter::Auto => indexed(&factory, 0)?.ok_or(missing),
         MediaFoundationAdapter::Index(index) => indexed(&factory, index)?.ok_or(missing),
+
         MediaFoundationAdapter::Luid(luid) => {
             for index in 0.. {
                 let Some(adapter) = indexed(&factory, index)? else {
@@ -239,12 +240,14 @@ impl Device {
             if done.as_bool() {
                 return Ok(());
             }
+
             if started.elapsed() > COPY_WAIT {
                 return Err(DecodeError::SharedTextureCopyTimeout {
                     codec,
                     waited_ms: u64::try_from(COPY_WAIT.as_millis()).unwrap_or(u64::MAX),
                 });
             }
+
             std::thread::yield_now();
         }
     }
@@ -365,6 +368,7 @@ impl SharedPool {
         if let Some(index) = self.slots.iter().position(Slot::free) {
             return Ok(&self.slots[index]);
         }
+
         if self.slots.len() == OUTPUT_FRAMES_IN_FLIGHT {
             return Err(DecodeError::SurfacePoolExhausted {
                 capacity: OUTPUT_FRAMES_IN_FLIGHT,

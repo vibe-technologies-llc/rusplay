@@ -45,9 +45,11 @@ impl SampleEncoding {
             ]) as f32,
             Self::Unsigned8 => (f32::from(sample[0]) - 128.0) / 128.0,
             Self::Int16 => f32::from(i16::from_le_bytes([sample[0], sample[1]])) / 32_768.0,
+
             Self::Int24 => {
                 (i32::from_le_bytes([0, sample[0], sample[1], sample[2]]) >> 8) as f32 / 8_388_608.0
             }
+
             Self::Int32 => {
                 i32::from_le_bytes([sample[0], sample[1], sample[2], sample[3]]) as f32
                     / 2_147_483_648.0
@@ -222,6 +224,7 @@ fn mono_route(speaker: Speaker) -> Vec<(usize, f32)> {
     match speaker {
         Speaker::FrontCenter => vec![(0, 1.0)],
         Speaker::LowFrequency => Vec::new(),
+
         other => {
             let folded = route(other, layout_speakers(ChannelLayout::Stereo))
                 .iter()
@@ -390,6 +393,7 @@ mod tests {
 
         assert!(close(up.gain(0, 0), 1.0));
         assert!(close(up.gain(1, 1), 1.0));
+
         for output in 2..6 {
             assert!(close(up.gain(output, 0), 0.0));
             assert!(close(up.gain(output, 1), 0.0));

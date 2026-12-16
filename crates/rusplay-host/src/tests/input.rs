@@ -31,6 +31,7 @@ impl InputTarget for SharedTarget {
         if *self.failing.lock() {
             return Err(InputError::SinkClosed);
         }
+
         self.events.lock().push(event);
         Ok(())
     }
@@ -53,6 +54,7 @@ impl SharedTarget {
             if Instant::now() >= deadline {
                 return false;
             }
+
             thread::sleep(Duration::from_millis(2));
         }
         true

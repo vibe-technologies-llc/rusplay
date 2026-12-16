@@ -159,6 +159,7 @@ impl<T> ReadyFramesQueue<T> {
     /// Push `handle` to the back of the queue.
     fn push(&mut self, handle: T) {
         self.queue.push_back(handle);
+
         if let Err(e) = self.poll_fd.write(1) {
             log::error!("failed to write ready frames queue poll FD: {:#}", e);
         }
@@ -176,6 +177,7 @@ impl<T> Extend<T> for ReadyFramesQueue<T> {
         let len_before = self.queue.len();
 
         self.queue.extend(iter);
+
         if let Err(e) = self.poll_fd.write((self.queue.len() - len_before) as u64) {
             log::error!("failed to write ready frames queue poll FD: {:#}", e);
         }

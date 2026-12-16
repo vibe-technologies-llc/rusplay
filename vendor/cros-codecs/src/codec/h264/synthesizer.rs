@@ -88,6 +88,7 @@ impl<N: private::NaluStruct, W: Write> Synthesizer<'_, N, W> {
             if list[j - 1] != list[j] {
                 break;
             }
+
             run -= 1;
         }
 
@@ -179,8 +180,10 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         let vui_params = &self.nalu.vui_parameters;
 
         self.u(1, vui_params.aspect_ratio_info_present_flag)?;
+
         if vui_params.aspect_ratio_info_present_flag {
             self.u(8, vui_params.aspect_ratio_idc)?;
+
             if vui_params.aspect_ratio_idc == EXTENDED_SAR {
                 self.u(16, vui_params.sar_width)?;
                 self.u(16, vui_params.sar_height)?;
@@ -188,16 +191,19 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         }
 
         self.u(1, vui_params.overscan_info_present_flag)?;
+
         if vui_params.overscan_info_present_flag {
             self.u(1, vui_params.overscan_appropriate_flag)?;
         }
 
         self.u(1, vui_params.video_signal_type_present_flag)?;
+
         if vui_params.video_signal_type_present_flag {
             self.u(3, vui_params.video_format)?;
             self.u(1, vui_params.video_full_range_flag)?;
 
             self.u(1, vui_params.colour_description_present_flag)?;
+
             if vui_params.colour_description_present_flag {
                 self.u(8, vui_params.colour_primaries)?;
                 self.u(8, vui_params.transfer_characteristics)?;
@@ -206,12 +212,14 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         }
 
         self.u(1, vui_params.chroma_loc_info_present_flag)?;
+
         if vui_params.chroma_loc_info_present_flag {
             self.ue(vui_params.chroma_sample_loc_type_top_field)?;
             self.ue(self.nalu.vui_parameters.chroma_sample_loc_type_bottom_field)?;
         }
 
         self.u(1, vui_params.timing_info_present_flag)?;
+
         if vui_params.timing_info_present_flag {
             self.u(32, vui_params.num_units_in_tick)?;
             self.u(32, vui_params.time_scale)?;
@@ -219,10 +227,13 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         }
 
         self.u(1, vui_params.nal_hrd_parameters_present_flag)?;
+
         if vui_params.nal_hrd_parameters_present_flag {
             self.hrd_parameters(&vui_params.nal_hrd_parameters)?;
         }
+
         self.u(1, vui_params.vcl_hrd_parameters_present_flag)?;
+
         if vui_params.vcl_hrd_parameters_present_flag {
             self.hrd_parameters(&vui_params.vcl_hrd_parameters)?;
         }
@@ -235,6 +246,7 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         self.u(1, vui_params.pic_struct_present_flag)?;
 
         self.u(1, vui_params.bitstream_restriction_flag)?;
+
         if vui_params.bitstream_restriction_flag {
             self.u(1, vui_params.motion_vectors_over_pic_boundaries_flag)?;
             self.ue(vui_params.max_bytes_per_pic_denom)?;
@@ -335,12 +347,15 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         self.ue(self.nalu.pic_width_in_mbs_minus1)?;
         self.ue(self.nalu.pic_height_in_map_units_minus1)?;
         self.u(1, self.nalu.frame_mbs_only_flag)?;
+
         if !self.nalu.frame_mbs_only_flag {
             self.u(1, self.nalu.mb_adaptive_frame_field_flag)?;
         }
+
         self.u(1, self.nalu.direct_8x8_inference_flag)?;
 
         self.u(1, self.nalu.frame_cropping_flag)?;
+
         if self.nalu.frame_cropping_flag {
             self.ue(self.nalu.frame_crop_left_offset)?;
             self.ue(self.nalu.frame_crop_right_offset)?;
@@ -349,6 +364,7 @@ impl<'n, W: Write> Synthesizer<'n, Sps, W> {
         }
 
         self.u(1, self.nalu.vui_parameters_present_flag)?;
+
         if self.nalu.vui_parameters_present_flag {
             self.vui_parameters()?;
         }
@@ -378,6 +394,7 @@ impl<'n, W: Write> Synthesizer<'n, Pps, W> {
         self.u(1, self.nalu.bottom_field_pic_order_in_frame_present_flag)?;
 
         self.ue(self.nalu.num_slice_groups_minus1)?;
+
         if self.nalu.num_slice_groups_minus1 > 0 {
             return Err(SynthesizerError::Unsupported);
         }
@@ -566,11 +583,13 @@ mod tests {
 
                     Synthesizer::<'_, Sps, _>::synthesize(0, sps, &mut out, false).unwrap();
                 }
+
                 NaluType::Pps => {
                     let pps = parser.parse_pps(&nalu).unwrap();
 
                     Synthesizer::<'_, Pps, _>::synthesize(0, pps, &mut out, false).unwrap();
                 }
+
                 _ => panic!(),
             }
         }

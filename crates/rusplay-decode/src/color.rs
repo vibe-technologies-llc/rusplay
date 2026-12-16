@@ -96,16 +96,19 @@ fn read_h264(
                     .parse_sps(&nalu)
                     .map_err(malformed(CODEC, BitstreamUnit::SequenceParameterSet))?;
             }
+
             H264NaluType::Pps => {
                 parser
                     .parse_pps(&nalu)
                     .map_err(malformed(CODEC, BitstreamUnit::PictureParameterSet))?;
             }
+
             H264NaluType::Sei => {
                 if let Some(payload) = nalu.as_ref().get(H264_NAL_HEADER_LEN..) {
                     hdr.read_sei(payload);
                 }
             }
+
             H264NaluType::Slice | H264NaluType::SliceIdr if picture.is_none() => {
                 let idr = nalu.header.idr_pic_flag;
                 let slice = parser
@@ -120,6 +123,7 @@ fn read_h264(
 
                 picture = Some((signal::h264_color(&pps.sps), idr));
             }
+
             _ => {}
         }
     }
@@ -147,6 +151,7 @@ fn read_hevc(
                     .parse_vps(&nalu)
                     .map_err(malformed(CODEC, BitstreamUnit::VideoParameterSet))?;
             }
+
             HevcNaluType::SpsNut => {
                 let checked = hevc::check_sequence_parameter_set(nalu.as_ref())?;
 
@@ -155,6 +160,7 @@ fn read_hevc(
                     .map_err(malformed(CODEC, BitstreamUnit::SequenceParameterSet))?;
                 checks.keep_sequence_parameter_set(checked);
             }
+
             HevcNaluType::PpsNut => {
                 let checked = checks.check_picture_parameter_set(nalu.as_ref())?;
 
@@ -163,11 +169,13 @@ fn read_hevc(
                     .map_err(malformed(CODEC, BitstreamUnit::PictureParameterSet))?;
                 checks.keep_picture_parameter_set(checked);
             }
+
             HevcNaluType::PrefixSeiNut => {
                 if let Some(payload) = nalu.as_ref().get(HEVC_NAL_HEADER_LEN..) {
                     hdr.read_sei(payload);
                 }
             }
+
             _ if picture.is_none() && is_first_slice_segment(kind, nalu.as_ref()) => {
                 checks.check_slice_header(nalu.as_ref(), kind)?;
 
@@ -183,6 +191,7 @@ fn read_hevc(
 
                 picture = Some((signal::hevc_color(&pps.sps), kind.is_irap()));
             }
+
             _ => {}
         }
     }
@@ -232,6 +241,7 @@ fn read_av1(
     while !data.is_empty() {
         let obu = match parser.read_obu(data)? {
             ObuAction::Process(obu) => obu,
+
             ObuAction::Drop(length) => {
                 data = data
                     .get(usize::try_from(length).unwrap_or(usize::MAX)..)
@@ -250,6 +260,7 @@ fn read_av1(
                 *sequence = Some(parsed);
                 None
             }
+
             ParsedObu::FrameHeader(header) => Some(header),
             ParsedObu::Frame(frame) => Some(frame.header),
             _ => None,
@@ -269,6 +280,7 @@ fn read_av1(
                     None => (signal::av1_color(current), key),
                 });
             }
+
             parser.ref_frame_update(&header)?;
         }
 

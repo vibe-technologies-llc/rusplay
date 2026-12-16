@@ -53,6 +53,7 @@ fn pinned(config: &VideoEncoderConfig, preferred: PreferredGpu<'_>) -> VideoEnco
             media.adapter = MediaFoundationAdapter::Luid(luid);
             VideoEncoderConfig::MediaFoundation(media)
         }
+
         _ => config.clone(),
     }
 }

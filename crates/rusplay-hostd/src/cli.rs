@@ -123,12 +123,15 @@ where
         match arg {
             Arg::Short('h') | Arg::Long("help") => return Ok(Command::Help),
             Arg::Short('V') | Arg::Long("version") => return Ok(Command::Version),
+
             Arg::Short('c') | Arg::Long("config") => {
                 if config.is_some() {
                     return Err(CliError::ConfigRepeated);
                 }
+
                 config = Some(PathBuf::from(parser.value()?));
             }
+
             Arg::Value(word) => words.push(word.string()?),
             other => return Err(other.unexpected().into()),
         }
@@ -143,15 +146,18 @@ where
     if command == "config" {
         return parse_config(config, words);
     }
+
     if command == "pin" {
         return match words.next() {
             Some(extra) => Err(CliError::UnexpectedArgument(extra)),
             None => Ok(Command::Pin { config }),
         };
     }
+
     if let Some(request) = control_request(&command, &mut words)? {
         return Ok(Command::Control { config, request });
     }
+
     if command != "peers" {
         return Err(CliError::UnknownCommand(command));
     }
@@ -210,6 +216,7 @@ fn parse_config(
     if let Some(extra) = words.next() {
         return Err(CliError::UnexpectedArgument(extra));
     }
+
     if config.is_some() && positional.is_some() {
         return Err(CliError::ConfigRepeated);
     }

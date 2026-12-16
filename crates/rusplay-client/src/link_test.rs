@@ -158,10 +158,12 @@ impl LinkTestPlan {
             LinkTestPhase::Ramp if clean && kbps >= self.max_kbps => None,
             LinkTestPhase::Ramp if clean => Some(kbps.saturating_mul(2).min(self.max_kbps)),
             LinkTestPhase::Ramp if self.clean.is_none() => None,
+
             LinkTestPhase::Ramp => {
                 self.phase = LinkTestPhase::Bisect;
                 self.midpoint()
             }
+
             LinkTestPhase::Bisect => {
                 self.bisections_left = self.bisections_left.saturating_sub(1);
                 self.midpoint()
@@ -375,6 +377,7 @@ impl Prober {
             if sample.sent == 0 {
                 return Err(ClientError::LinkTestNothingSent { step });
             }
+
             if steps.is_empty() && sample.received == 0 {
                 return Err(ClientError::LinkTestNoProbes { sent: sample.sent });
             }
@@ -425,9 +428,11 @@ impl Prober {
             if settled_at.is_some_and(|settled| now >= settled) {
                 return Ok(tally.sample(kbps, duration));
             }
+
             if settled_at.is_none() && now >= answer_deadline {
                 return Err(ClientError::LinkTestUnanswered { step });
             }
+
             if now.saturating_duration_since(self.last_heard) >= self.peer_timeout {
                 return Err(ClientError::HostSilent(self.peer_timeout));
             }
@@ -451,6 +456,7 @@ impl Prober {
                 if from != self.host {
                     continue;
                 }
+
                 if proves_peer_liveness(datagram) {
                     self.last_heard = now;
                 }
@@ -465,11 +471,13 @@ impl Prober {
                             .handle_datagram(datagram, now, &mut self.events)
                             .ok();
                     }
+
                     StreamKind::Probe => match ProbePacket::from_header(&header) {
                         Ok(probe) if probe.step == step => {
                             tally.received = tally.received.saturating_add(1);
                             tally.bytes += datagram.len() as u64;
                         }
+
                         _ => self.stray += 1,
                     },
                     _ => {}
@@ -487,15 +495,18 @@ impl Prober {
                         tally.sent = Some(datagrams);
                         settled_at.get_or_insert(now + SETTLE);
                     }
+
                     ControlEvent::Received(ControlMessage::Goodbye) => {
                         return Err(ClientError::LinkTestEndedByHost);
                     }
+
                     ControlEvent::Undeliverable {
                         message: ControlMessage::LinkTestStep { step: lost, .. },
                         ..
                     } if lost == step => {
                         return Err(ClientError::LinkTestUnanswered { step });
                     }
+
                     _ => {}
                 }
             }
@@ -514,6 +525,7 @@ impl Prober {
             if goodbye.is_none() {
                 goodbye = self.control.send(ControlMessage::Goodbye, now).ok();
             }
+
             if self.control.flush(&self.transport, self.host).is_err() {
                 return;
             }
@@ -535,6 +547,7 @@ impl Prober {
             if self.receive_control(wait).is_err() {
                 return;
             }
+
             self.control.poll(Instant::now(), &mut self.events);
         }
     }

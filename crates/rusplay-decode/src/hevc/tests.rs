@@ -51,6 +51,7 @@ impl Writer {
         let mut bits = self.bits.clone();
 
         bits.push(true);
+
         while !bits.len().is_multiple_of(8) {
             bits.push(false);
         }
@@ -111,12 +112,15 @@ impl Sequence {
             .bit(true);
 
         writer.bits(GENERAL_PROFILE_TIER_LEVEL_BITS, 0);
+
         for &(profile, level) in &self.sub_layers {
             writer.bit(profile).bit(level);
         }
+
         if !self.sub_layers.is_empty() {
             writer.bits(2 * (8 - u32::try_from(self.sub_layers.len()).unwrap()), 0);
         }
+
         for &(_, level) in &self.sub_layers {
             if level {
                 writer.bits(GENERAL_PROFILE_TIER_LEVEL_BITS, 0);
@@ -131,6 +135,7 @@ impl Sequence {
         writer.unsigned(0).unsigned(0).unsigned(0);
 
         writer.bit(true);
+
         for _ in 0..=self.sub_layers.len() {
             writer
                 .unsigned(MAX_DEC_PIC_BUFFERING_MINUS1)
@@ -142,8 +147,10 @@ impl Sequence {
         writer.unsigned(0).unsigned(0);
 
         writer.bit(self.scaling_first_delta.is_some());
+
         if let Some(delta) = self.scaling_first_delta {
             writer.bit(true).bit(false).unsigned(delta);
+
             for _ in 0..SCALING_LISTS - 1 {
                 writer.bit(false).unsigned(0);
             }
@@ -162,23 +169,30 @@ impl Sequence {
         writer.unsigned(u64::try_from(self.short_term_sets.len()).unwrap());
 
         let mut pictures = 0_u64;
+
         for (index, set) in self.short_term_sets.iter().enumerate() {
             match *set {
                 ShortTermSet::Explicit(count) => {
                     if index != 0 {
                         writer.bit(false);
                     }
+
                     writer.unsigned(count).unsigned(0);
+
                     for _ in 0..count {
                         writer.unsigned(0).bit(true);
                     }
+
                     pictures = count;
                 }
+
                 ShortTermSet::PredictedWithOneMore => {
                     writer.bit(true).bit(true).unsigned(0);
+
                     for _ in 0..=pictures {
                         writer.bit(true);
                     }
+
                     pictures += 1;
                 }
             }
@@ -187,8 +201,10 @@ impl Sequence {
 
     fn write_long_term(&self, writer: &mut Writer) {
         writer.bit(self.long_term.is_some());
+
         if let Some(count) = self.long_term {
             writer.unsigned(count);
+
             for _ in 0..count {
                 writer.bits(POC_LSB_BITS, 0).bit(true);
             }
@@ -207,11 +223,13 @@ impl Sequence {
             .unsigned(content.palette_max_size)
             .unsigned(content.palette_delta);
         writer.bit(true).unsigned(content.initializers_minus1);
+
         for _ in 0..3 {
             for _ in 0..=content.initializers_minus1 {
                 writer.bits(8, 0);
             }
         }
+
         writer.bits(2, 0).bit(false);
     }
 }
@@ -259,20 +277,24 @@ impl Picture {
             writer
                 .unsigned(tiles.columns_minus1)
                 .unsigned(tiles.rows_minus1);
+
             match &tiles.spacing {
                 TileSpacing::Uniform => {
                     writer.bit(true);
                 }
+
                 TileSpacing::Explicit {
                     widths_minus1,
                     heights_minus1,
                 } => {
                     writer.bit(false);
+
                     for &width in widths_minus1.iter().chain(heights_minus1) {
                         writer.unsigned(width);
                     }
                 }
             }
+
             writer.bit(true);
         }
 
@@ -287,9 +309,11 @@ fn slice(kind: u8, body: impl FnOnce(&mut Writer)) -> Vec<u8> {
     let mut writer = Writer::default();
 
     writer.bit(true);
+
     if (16..=23).contains(&kind) {
         writer.bit(false);
     }
+
     writer.unsigned(0).unsigned(2);
     body(&mut writer);
     writer.nalu(kind)
@@ -438,6 +462,7 @@ fn every_fixture_stream_passes_the_checks_the_parser_accepts() {
                     check_video_parameter_set(nalu.as_ref()).unwrap();
                     parser.parse_vps(&nalu).unwrap();
                 }
+
                 NaluType::SpsNut => {
                     let checked = check_sequence_parameter_set(nalu.as_ref()).unwrap();
 
@@ -447,6 +472,7 @@ fn every_fixture_stream_passes_the_checks_the_parser_accepts() {
 
                     sets.keep_sequence_parameter_set(checked);
                 }
+
                 NaluType::PpsNut => {
                     let checked = sets.check_picture_parameter_set(nalu.as_ref()).unwrap();
 
@@ -456,11 +482,13 @@ fn every_fixture_stream_passes_the_checks_the_parser_accepts() {
 
                     sets.keep_picture_parameter_set(checked);
                 }
+
                 kind if kind.is_irap() || (0..=9).contains(&(kind as u32)) => {
                     sets.check_slice_header(nalu.as_ref(), kind).unwrap();
                     parser.parse_slice_header(nalu).unwrap();
                     slices += 1;
                 }
+
                 _ => {}
             }
         }
@@ -676,6 +704,7 @@ fn more_than_sixteen_long_term_pictures_are_malformed() {
 
     let fits = trailing_slice_with_explicit_set(|writer| {
         writer.unsigned(16);
+
         for _ in 0..16 {
             writer.bits(POC_LSB_BITS, 0).bit(true).bit(false);
         }
@@ -721,18 +750,21 @@ fn slices_with_more_than_thirty_two_entry_points_pass_and_parse() {
     while let Some(nalu) = next_nalu::<NaluHeader>(&mut cursor, Codec::Hevc).unwrap() {
         match nalu.header.type_ {
             NaluType::VpsNut => parser.parse_vps(&nalu).map(drop).unwrap(),
+
             NaluType::SpsNut => {
                 sets.keep_sequence_parameter_set(
                     check_sequence_parameter_set(nalu.as_ref()).unwrap(),
                 );
                 parser.parse_sps(&nalu).unwrap();
             }
+
             NaluType::PpsNut => {
                 let checked = sets.check_picture_parameter_set(nalu.as_ref()).unwrap();
 
                 parser.parse_pps(&nalu).unwrap();
                 sets.keep_picture_parameter_set(checked);
             }
+
             kind if kind.is_irap() || (0..=9).contains(&(kind as u32)) => {
                 sets.check_slice_header(nalu.as_ref(), kind).unwrap();
 
@@ -745,6 +777,7 @@ fn slices_with_more_than_thirty_two_entry_points_pass_and_parse() {
 
                 entry_points.push(header.num_entry_point_offsets);
             }
+
             _ => {}
         }
     }
@@ -793,6 +826,7 @@ fn every_truncation_of_a_parameter_set_is_handled() {
     for length in 0..sps.len() {
         let _ = sequence_result(&sps[..length]);
     }
+
     for length in 0..pps.len() {
         let _ = sets.check_picture_parameter_set(&pps[..length]);
     }
@@ -812,17 +846,21 @@ fn every_truncation_of_a_slice_header_is_handled() {
 
                     sets.keep_sequence_parameter_set(checked);
                 }
+
                 NaluType::PpsNut => {
                     let checked = sets.check_picture_parameter_set(nalu.as_ref()).unwrap();
 
                     sets.keep_picture_parameter_set(checked);
                 }
+
                 kind if kind.is_irap() || (0..=9).contains(&(kind as u32)) => {
                     let bytes = nalu.as_ref();
+
                     for length in 0..bytes.len().min(64) {
                         let _ = sets.check_slice_header(&bytes[..length], kind);
                     }
                 }
+
                 _ => {}
             }
         }

@@ -26,6 +26,7 @@ fn next_change(backend: &mut Win32Clipboard, within: Duration) -> Option<String>
         if let Some(text) = backend.poll_change().unwrap() {
             return Some(text);
         }
+
         thread::sleep(Duration::from_millis(10));
     }
 

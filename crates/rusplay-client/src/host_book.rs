@@ -104,11 +104,14 @@ fn render(hosts: &[SavedHost]) -> Result<String, ConfigError> {
             Some(peer) => text.push_str(&peer.id().to_string()),
             None => text.push_str(UNPAIRED),
         }
+
         text.push(' ');
+
         match host.host_id.filter(|id| !id.is_none()) {
             Some(id) => text.push_str(&id.to_string()),
             None => text.push_str(NO_HOST_ID),
         }
+
         text.push(' ');
         text.push_str(&host.address.to_string());
         text.push(' ');

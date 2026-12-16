@@ -102,6 +102,7 @@ where
             match ref_use {
                 ReferenceUse::Single => ref_frame_ctrl_l0 |= ref_ctrl,
                 ReferenceUse::Compound => ref_frame_ctrl_l1 |= ref_ctrl,
+
                 ReferenceUse::Hybrid => {
                     ref_frame_ctrl_l0 |= ref_ctrl;
                     ref_frame_ctrl_l1 |= ref_ctrl;
@@ -388,6 +389,7 @@ pub(super) mod tests {
         let output = output.sync().unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 
@@ -487,6 +489,7 @@ pub(super) mod tests {
         .unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 
@@ -579,6 +582,7 @@ pub(super) mod tests {
         .unwrap();
 
         let write_to_file = std::option_env!("CROS_CODECS_TEST_WRITE_TO_FILE") == Some("true");
+
         if write_to_file {
             use std::io::Write;
 

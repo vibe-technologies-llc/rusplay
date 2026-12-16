@@ -136,6 +136,7 @@ impl<'a> YuvFrame<'a> {
             if actual < minimum {
                 return Err(EncodeError::FrameStrideTooSmall { minimum, actual });
             }
+
             if actual % sample != 0 {
                 return Err(EncodeError::FrameStrideMisaligned {
                     stride: actual,
@@ -348,6 +349,7 @@ mod tests {
                 let mut frame = yuv_frame(format, Resolution::new(400, 4), 0, Timestamp::ZERO);
 
                 frame.resolution = Resolution::new(401, 4);
+
                 if let FrameBuffer::Shm { data, stride } = &mut frame.buffer {
                     *stride = 802;
                     data.resize(802 * 4 * 2, 0);
@@ -396,6 +398,7 @@ mod tests {
         let mut frame = yuv_frame(format, Resolution::new(400, 4), 0, Timestamp::ZERO);
 
         frame.resolution = Resolution::new(401, 4);
+
         if let FrameBuffer::Shm { data, stride } = &mut frame.buffer {
             *stride = 401;
             data.resize(401 * 4 + 2 * 201 * 4, 0);

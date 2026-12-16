@@ -38,6 +38,7 @@ impl AudioOutput for Capture {
                 found: pcm.len(),
             });
         }
+
         self.frames.lock().push(pcm.to_vec());
         Ok(0)
     }
@@ -55,6 +56,7 @@ impl Capture {
             if Instant::now() >= deadline {
                 return false;
             }
+
             thread::sleep(Duration::from_millis(2));
         }
         true

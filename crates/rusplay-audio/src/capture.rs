@@ -135,6 +135,7 @@ fn run_capture(
                     .overruns
                     .fetch_add((dropped / state.channels) as u64, Ordering::Relaxed);
             }
+
             wake(&state.waiter);
         })
         .register()?;
@@ -240,6 +241,7 @@ impl AudioCapture {
             if self.source.fill(frame)? {
                 return Ok(true);
             }
+
             if !self.thread.is_running() {
                 return Err(AudioError::PipeWireStopped);
             }
@@ -249,6 +251,7 @@ impl AudioCapture {
             if now >= deadline {
                 return Ok(false);
             }
+
             thread::park_timeout(deadline - now);
         }
     }

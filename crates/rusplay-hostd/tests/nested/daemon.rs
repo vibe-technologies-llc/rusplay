@@ -186,9 +186,11 @@ restore_token_file = "{token}"
         if let Some(pid) = i32::try_from(self.child.id()).ok().and_then(Pid::from_raw) {
             kill_process(pid, Signal::TERM).ok();
         }
+
         if !wait_for(STOP_GRACE, || self.child.try_wait().unwrap().is_some()) {
             self.child.kill().ok();
         }
+
         self.child.wait().ok();
     }
 }

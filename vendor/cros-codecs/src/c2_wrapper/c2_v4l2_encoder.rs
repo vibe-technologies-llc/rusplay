@@ -79,6 +79,7 @@ impl C2EncoderBackend for C2V4L2Encoder {
                     v4l2_format_to_coded_size(&coded_format),
                 )
             }
+
             EncodedFormat::VP8 => {
                 let mut encoder = V4L2StatefulVP8Encoder::new(
                     self.device.clone(),
@@ -103,6 +104,7 @@ impl C2EncoderBackend for C2V4L2Encoder {
                     v4l2_format_to_coded_size(&coded_format),
                 )
             }
+
             EncodedFormat::VP9 => {
                 let mut encoder = V4L2StatefulVP9Encoder::new(
                     self.device.clone(),
@@ -127,6 +129,7 @@ impl C2EncoderBackend for C2V4L2Encoder {
                     v4l2_format_to_coded_size(&coded_format),
                 )
             }
+
             _ => return Err(format!("Format not supported by V4L2! {:?}", output_format)),
         })
     }

@@ -60,9 +60,11 @@ fn drain(device: &mut Device, mut each: impl FnMut(RawEvent)) -> io::Result<()> 
                     code: code.0,
                     value,
                 }),
+
                 EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
                     each(RawEvent::Sync);
                 }
+
                 _ => {}
             }
         }
@@ -154,6 +156,7 @@ impl Pad {
                 effect.update(data)?;
                 effect
             }
+
             empty => empty.insert(self.device.upload_ff_effect(data)?),
         };
 
@@ -257,8 +260,10 @@ impl PhysicalGamepads {
                         gone_pads.push(source.pad);
                     }
                 }
+
                 Some(index) => {
                     let slot = pad.slot;
+
                     if pad.siblings[index].read(slot, out).is_err() {
                         gone_siblings.push((source.pad, index));
                     }
@@ -271,6 +276,7 @@ impl PhysicalGamepads {
                 self.remove_sibling(pad, index, out);
             }
         }
+
         for index in gone_pads.into_iter().rev() {
             self.remove(index, out);
         }
@@ -304,6 +310,7 @@ impl PhysicalGamepads {
             PadFeedback::Rumble(command) => {
                 self.rumble(&command).map(|()| FeedbackOutcome::Applied)
             }
+
             PadFeedback::Lightbar {
                 slot,
                 red,
@@ -312,9 +319,11 @@ impl PhysicalGamepads {
             } => self.set_leds(slot, |leds, input| {
                 write_lightbar(leds, input, [red, green, blue])
             }),
+
             PadFeedback::PlayerLeds { slot, mask } => {
                 self.set_leds(slot, |leds, input| write_player_leds(leds, input, mask))
             }
+
             PadFeedback::TriggerEffect {
                 slot,
                 right,
@@ -449,6 +458,7 @@ impl PhysicalGamepads {
         for index in gone.into_iter().rev() {
             self.remove(index, out);
         }
+
         self.drop_vanished_siblings(&present, out);
 
         for path in present {
@@ -550,6 +560,7 @@ impl PhysicalGamepads {
                 let Some(path) = path.filter(|_| !pad.has_sibling(role)) else {
                     continue;
                 };
+
                 if let Some(sibling) = open_sibling(path, role) {
                     pad.siblings.push(sibling);
                 }
@@ -644,6 +655,7 @@ fn write_player_leds(leds: &Path, input: &str, mask: u8) -> io::Result<()> {
 
     for index in 0..PLAYER_LED_COUNT {
         let directory = leds.join(format!("{input}:{PLAYER_LED_SUFFIX}{}", index + 1));
+
         if directory.is_dir() {
             let value = if mask & (1 << index) != 0 { "1" } else { "0" };
 
@@ -684,10 +696,12 @@ fn open_sibling(path: PathBuf, role: NodeRole) -> Option<Sibling> {
     let device = Device::open(&path).ok()?;
     let translator = match role {
         NodeRole::Motion => SiblingTranslator::Motion(MotionTranslator::new(motion_caps(&device))),
+
         NodeRole::Touchpad => {
             let (x, y) = touchpad_ranges(&device)?;
             SiblingTranslator::Touchpad(TouchpadTranslator::new(x, y))
         }
+
         NodeRole::Pad => return None,
     };
 
@@ -829,6 +843,7 @@ mod tests {
         done: impl Fn(&[InputEvent]) -> bool,
     ) {
         let deadline = Instant::now() + Duration::from_secs(5);
+
         while !done(out) && Instant::now() < deadline {
             pads.poll(Duration::from_millis(20), out).unwrap();
         }
@@ -983,6 +998,7 @@ mod tests {
         fs::create_dir_all(&dev).unwrap();
         fs::create_dir_all(sysfs.join("event9")).unwrap();
         symlink(&input, sysfs.join("event9/device")).unwrap();
+
         if let Some(name) = hidraw {
             fs::create_dir_all(hid.join("hidraw").join(name)).unwrap();
             fs::write(dev.join(name), []).unwrap();
@@ -1181,6 +1197,7 @@ mod tests {
                     host.poll_rumble(&mut commands).unwrap();
                     thread::sleep(Duration::from_millis(2));
                 }
+
                 host.poll_rumble(&mut commands).unwrap();
                 (host, commands)
             })
@@ -1237,6 +1254,7 @@ mod tests {
             if Device::open(node).is_ok() {
                 return true;
             }
+
             thread::sleep(Duration::from_millis(50));
         }
 
@@ -1317,6 +1335,7 @@ mod tests {
         let hid = directory.path().join("devices/hid0");
 
         fs::create_dir_all(&nodes).unwrap();
+
         for (index, device) in [pad.device_mut(), &mut touchpad, &mut motion]
             .into_iter()
             .enumerate()
@@ -1337,6 +1356,7 @@ mod tests {
                 );
                 return;
             }
+
             symlink(node, nodes.join(name)).unwrap();
         }
 

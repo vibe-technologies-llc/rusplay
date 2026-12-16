@@ -42,12 +42,15 @@ impl ScaleSettings {
         if self.source.pixel_count() == 0 {
             return Err(ScaleError::EmptySource(self.source));
         }
+
         if self.target.pixel_count() == 0 {
             return Err(ScaleError::EmptyTarget(self.target));
         }
+
         if !(0.0..=1.0).contains(&self.antiringing) {
             return Err(ScaleError::AntiringingOutOfRange(self.antiringing));
         }
+
         if let Some(sigmoid) = self.sigmoid {
             sigmoid.validate()?;
         }
@@ -132,6 +135,7 @@ impl Scaler {
         if settings == self.settings {
             return Ok(Reconfigured::Unchanged);
         }
+
         settings.validate()?;
 
         let reconfigured = if settings.same_tables(&self.settings) {
@@ -421,12 +425,14 @@ impl<K: PartialEq + Clone> GroupCache<K> {
         while self.entries.len() >= self.capacity {
             self.entries.pop_front();
         }
+
         self.entries.push_back((key.clone(), group.clone()));
         group
     }
 
     pub(crate) fn set_capacity(&mut self, frames: usize) {
         self.capacity = frames.max(1);
+
         while self.entries.len() > self.capacity {
             self.entries.pop_front();
         }
@@ -522,6 +528,7 @@ mod tests {
                 SIGMOID_TOLERANCE,
             );
         }
+
         assert_matches_reference_within(
             ScaleSettings {
                 sigmoid: Some(Sigmoid {
@@ -675,6 +682,7 @@ mod tests {
                 ..settings(ScaleFilter::Lanczos3, (29, 23), (80, 61))
             });
         }
+
         assert_matches_reference(ScaleSettings {
             antiringing: 1.0,
             ..settings(ScaleFilter::Lanczos4, (64, 48), (27, 20))
@@ -795,6 +803,7 @@ mod tests {
 
         for _ in 0..CACHED_FRAME_GROUPS * 3 {
             let fresh = testing::view(&testing::upload(gpu, &Image::pattern(4, 4, 1)));
+
             for view in [&steady, &fresh] {
                 groups.get_or_create(view, || {
                     created += 1;
@@ -821,6 +830,7 @@ mod tests {
         let mut created = 0;
 
         groups.set_capacity(views.len());
+
         for _ in 0..3 {
             for view in &views {
                 groups.get_or_create(view, || {

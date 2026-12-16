@@ -38,6 +38,7 @@ fn decode_every_packet(fixture: &str, expected: PixelFormat) {
         assert_eq!(planes.len(), 3);
         assert_eq!(planes[0].width, FIXTURE_RESOLUTION.width);
         assert_eq!(planes[0].height, FIXTURE_RESOLUTION.height);
+
         for plane in &planes {
             assert_eq!(plane.bytes_per_sample, bytes_per_sample);
             assert!(plane.stride >= plane.width as usize * usize::from(bytes_per_sample));
@@ -133,6 +134,7 @@ fn obus(packet: &[u8]) -> Vec<Obu> {
 
             position += 1;
             size |= usize::from(byte & 0x7f) << shift;
+
             if byte & 0x80 == 0 {
                 break;
             }
@@ -157,10 +159,12 @@ fn leb128(mut value: usize) -> Vec<u8> {
         let low = u8::try_from(value & 0x7f).unwrap();
 
         value >>= 7;
+
         if value == 0 {
             bytes.push(low);
             return bytes;
         }
+
         bytes.push(low | 0x80);
     }
 }

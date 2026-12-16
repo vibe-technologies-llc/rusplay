@@ -109,6 +109,7 @@ pub fn fuzz(target: &str, fuzzer: &[OsString]) -> Result<(), XtaskError> {
     if target.starts_with(RELEASE_ARITHMETIC_FUZZ_PREFIX) {
         command.arg("-O");
     }
+
     if !fuzzer.is_empty() {
         command.arg("--").args(fuzzer);
     }
@@ -125,6 +126,7 @@ fn nextest_run(args: &[OsString], require_hardware: bool) -> Result<(), XtaskErr
         .args(["nextest", "run"])
         .args(args)
         .env("RUSPLAY_SKIP_LOG", skip_log.path());
+
     if require_hardware {
         command.env("RUSPLAY_REQUIRE_HW", "1");
     }
@@ -146,9 +148,11 @@ fn report_skips(skip_log: &NamedTempFile) -> Result<(), XtaskError> {
     if skips.is_empty() {
         return Ok(());
     }
+
     skips.sort_unstable();
 
     eprintln!("\nskipped at run time ({}):", skips.len());
+
     for skip in skips {
         eprintln!("{skip}");
     }

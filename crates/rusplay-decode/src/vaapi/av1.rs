@@ -70,6 +70,7 @@ impl Av1Decoder {
         while !data.is_empty() {
             let obu = match self.parser.read_obu(data)? {
                 ObuAction::Process(obu) => obu,
+
                 ObuAction::Drop(length) => {
                     data = data
                         .get(usize::try_from(length).unwrap_or(usize::MAX)..)
@@ -87,6 +88,7 @@ impl Av1Decoder {
                 ParsedObu::SequenceHeader(sequence) => {
                     self.sequence = Some(sequence);
                 }
+
                 ParsedObu::FrameHeader(header) => {
                     if let Some(previous) = pending.take() {
                         output = self.finish(previous, frame.timestamp)?.or(output);
@@ -99,6 +101,7 @@ impl Av1Decoder {
                         pending = Some(current);
                     }
                 }
+
                 ParsedObu::TileGroup(tile_group) => {
                     let mut current = pending.take().ok_or_else(|| DecodeError::Malformed {
                         codec: CODEC,
@@ -111,6 +114,7 @@ impl Av1Decoder {
                         pending = Some(current);
                     }
                 }
+
                 ParsedObu::Frame(frame_obu) => {
                     if let Some(previous) = pending.take() {
                         output = self.finish(previous, frame.timestamp)?.or(output);
@@ -123,6 +127,7 @@ impl Av1Decoder {
                         pending = Some(current);
                     }
                 }
+
                 _ => {}
             }
 
@@ -164,6 +169,7 @@ impl Av1Decoder {
         if reopened {
             self.slots = Default::default();
         }
+
         stream.color = self.hdr.resolve(
             signal::av1_color(&sequence),
             header.frame_type == FrameType::KeyFrame,
@@ -412,6 +418,7 @@ fn picture_parameters(
             .as_ref()
             .map_or(INVALID_SURFACE, |slot| slot.surface.id);
     }
+
     for (target, &width) in parameters
         .width_in_sbs_minus_1
         .iter_mut()
@@ -419,6 +426,7 @@ fn picture_parameters(
     {
         *target = u16::try_from(width).unwrap_or(0);
     }
+
     for (target, &height) in parameters
         .height_in_sbs_minus_1
         .iter_mut()
@@ -460,6 +468,7 @@ fn picture_parameters(
 
 fn fill_segmentation(target: &mut ffi::VASegmentationStructAV1, segmentation: &SegmentationParams) {
     target.feature_data = segmentation.feature_data;
+
     for (mask, enabled) in target
         .feature_mask
         .iter_mut()
@@ -598,6 +607,7 @@ fn fill_film_grain(target: &mut ffi::VAFilmGrainStructAV1, header: &FrameHeaderO
     {
         *coefficient = centred(value);
     }
+
     for (coefficient, &value) in target
         .ar_coeffs_cb
         .iter_mut()
@@ -605,6 +615,7 @@ fn fill_film_grain(target: &mut ffi::VAFilmGrainStructAV1, header: &FrameHeaderO
     {
         *coefficient = centred(value);
     }
+
     for (coefficient, &value) in target
         .ar_coeffs_cr
         .iter_mut()

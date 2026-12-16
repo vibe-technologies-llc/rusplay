@@ -488,6 +488,7 @@ impl HostStream {
                 .unwrap_or(Err(HostError::StagePanicked { stage }));
 
             self.shared.stop();
+
             if let Err(error) = result {
                 first_error.get_or_insert(error);
             }
@@ -539,6 +540,7 @@ impl HostStream {
                 self.stages.push((stage, handle));
                 Ok(())
             }
+
             Err(source) => {
                 self.shared.stop();
                 self.join().ok();

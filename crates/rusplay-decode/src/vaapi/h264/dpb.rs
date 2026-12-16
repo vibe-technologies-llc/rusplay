@@ -363,6 +363,7 @@ impl Dpb {
                 };
                 OrderCount::of(structure, top, bottom, high, frame_num_offset)
             }
+
             1 => {
                 let cycle_length = u32::from(sps.num_ref_frames_in_pic_order_cnt_cycle);
                 let mut absolute = if cycle_length == 0 {
@@ -384,12 +385,14 @@ impl Dpb {
                     expected = i32::try_from(cycles)
                         .unwrap_or(i32::MAX)
                         .wrapping_mul(sps.expected_delta_per_pic_order_cnt_cycle);
+
                     for offset in
                         &sps.offset_for_ref_frame[..=usize::try_from(in_cycle).unwrap_or(0)]
                     {
                         expected = expected.wrapping_add(*offset);
                     }
                 }
+
                 if nal_ref_idc == 0 {
                     expected = expected.wrapping_add(sps.offset_for_non_ref_pic);
                 }
@@ -405,6 +408,7 @@ impl Dpb {
                 };
                 OrderCount::of(structure, top, bottom, 0, frame_num_offset)
             }
+
             _ => {
                 let doubled = i32::try_from(frame_num_offset.wrapping_add(frame_num))
                     .unwrap_or(i32::MAX)
@@ -584,16 +588,19 @@ impl Dpb {
         loop {
             match (same.next(), opposite.next()) {
                 (Some(first), Some(second)) => list.extend([first, second]),
+
                 (Some(only), None) => {
                     list.push(only);
                     list.extend(same);
                     break;
                 }
+
                 (None, Some(only)) => {
                     list.push(only);
                     list.extend(opposite);
                     break;
                 }
+
                 (None, None) => break,
             }
         }
@@ -673,6 +680,7 @@ impl Dpb {
                     } else if no_wrap >= max_pic_num {
                         no_wrap -= max_pic_num;
                     }
+
                     predicted = no_wrap;
 
                     let pic_num = if no_wrap > current_pic_num {
@@ -682,6 +690,7 @@ impl Dpb {
                     };
                     self.find_short_term(pic_num, numbering.structure)
                 }
+
                 2 => self.find_long_term(
                     i64::from(modification.long_term_pic_num),
                     numbering.structure,
@@ -690,6 +699,7 @@ impl Dpb {
             };
 
             list.insert(position, target);
+
             if let Some(duplicate) = list
                 .iter()
                 .skip(position + 1)
@@ -697,6 +707,7 @@ impl Dpb {
             {
                 list.remove(position + 1 + duplicate);
             }
+
             list.truncate(active);
         }
 
@@ -776,12 +787,14 @@ impl Dpb {
                     Marked::CurrentLongTerm(index) => current_long_term = Some(index),
                 }
             }
+
             self.references.retain(Reference::is_referenced);
         } else {
             let first_field_is_short_term = second_field
                 && self
                     .find_surface(surface.id)
                     .is_some_and(|entry| entry.has(Marking::ShortTerm));
+
             if !first_field_is_short_term {
                 self.slide_window(max_num_ref_frames);
             }
@@ -812,6 +825,7 @@ impl Dpb {
             let own_state = own(if parity == 0 { order.top } else { order.bottom }, parity);
 
             entry.fields[parity] = own_state;
+
             if let Some(index) = current_long_term {
                 entry.long_term_frame_idx = index;
             }
@@ -828,6 +842,7 @@ impl Dpb {
                     marking: Marking::Unused,
                 };
             }
+
             self.references.push(Reference {
                 surface: surface.clone(),
                 frame_num: if had_mmco5 { 0 } else { frame_num },
@@ -855,14 +870,18 @@ impl Dpb {
                     self.references[entry.index].unmark(entry.structure, Marking::ShortTerm);
                 }
             }
+
             2 => {
                 let target = i64::from(operation.long_term_pic_num);
+
                 if let Some(entry) = self.find_long_term(target, context.structure) {
                     self.references[entry.index].unmark(entry.structure, Marking::LongTerm);
                 }
             }
+
             3 => {
                 let index = operation.long_term_frame_idx;
+
                 if let Some(entry) = self.find_short_term(pic_num_x, context.structure) {
                     self.free_long_term_index(index, Some(entry.index));
 
@@ -872,6 +891,7 @@ impl Dpb {
                     reference.long_term_frame_idx = index;
                 }
             }
+
             4 => {
                 self.max_long_term_frame_idx = match operation.max_long_term_frame_idx {
                     MaxLongTermFrameIdx::NoLongTermFrameIndices => None,
@@ -879,18 +899,22 @@ impl Dpb {
                 };
 
                 let limit = self.max_long_term_frame_idx;
+
                 for reference in &mut self.references {
                     let allowed = limit.is_some_and(|limit| reference.long_term_frame_idx <= limit);
+
                     if !allowed {
                         reference.unmark(Structure::Frame, Marking::LongTerm);
                     }
                 }
             }
+
             5 => {
                 self.references.clear();
                 self.max_long_term_frame_idx = None;
                 return Marked::AllUnused;
             }
+
             6 => {
                 let index = operation.long_term_frame_idx;
                 let current = self
@@ -901,6 +925,7 @@ impl Dpb {
                 self.free_long_term_index(index, current);
                 return Marked::CurrentLongTerm(index);
             }
+
             _ => {}
         }
 
@@ -937,6 +962,7 @@ impl Dpb {
                     self.references[index].unmark(Structure::Frame, Marking::ShortTerm);
                     self.references.retain(Reference::is_referenced);
                 }
+
                 None => break,
             }
         }

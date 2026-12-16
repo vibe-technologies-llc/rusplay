@@ -39,6 +39,7 @@ impl Bits {
     fn bit(&mut self, value: bool) {
         self.pending = (self.pending << 1) | u8::from(value);
         self.filled += 1;
+
         if self.filled == 8 {
             self.bytes.push(self.pending);
             self.pending = 0;
@@ -90,6 +91,7 @@ fn nal(reference_idc: u8, kind: u8, rbsp: &[u8]) -> Vec<u8> {
             unit.push(3);
             zeros = 0;
         }
+
         unit.push(byte);
         zeros = if byte == 0 { zeros + 1 } else { 0 };
     }
@@ -123,9 +125,11 @@ pub fn parameter_sets(max_num_ref_frames: u32, reorder_frames: u32) -> Vec<u8> {
     sps.bit(true);
     sps.bit(false);
     sps.bit(true);
+
     for _ in 0..8 {
         sps.bit(false);
     }
+
     sps.bit(true);
     sps.bit(true);
     sps.ue(0);
@@ -278,9 +282,11 @@ impl FieldPicture {
         bits.bits(self.frame_num, 4);
         bits.bit(true);
         bits.bit(self.bottom);
+
         if self.idr {
             bits.ue(0);
         }
+
         bits.bits(self.poc_lsb, 6);
 
         self.write_list_setup(&mut bits);
@@ -304,14 +310,17 @@ impl FieldPicture {
                 bits.bit(true);
                 bits.ue(u32::try_from(*active).unwrap() - 1);
                 bits.bit(!modifications.is_empty());
+
                 if !modifications.is_empty() {
                     for modification in modifications {
                         bits.ue(modification.idc);
                         bits.ue(modification.value);
                     }
+
                     bits.ue(3);
                 }
             }
+
             Content::BidirectionalProbe { active0, active1 } => {
                 bits.bit(true);
                 bits.bit(true);
@@ -320,6 +329,7 @@ impl FieldPicture {
                 bits.bit(false);
                 bits.bit(false);
             }
+
             Content::Intra { .. } => {}
         }
     }
@@ -332,18 +342,22 @@ impl FieldPicture {
             } else {
                 match &self.marking {
                     Marking::Sliding => bits.bit(false),
+
                     Marking::Adaptive(operations) => {
                         bits.bit(true);
+
                         for operation in operations {
                             match *operation {
                                 Mmco::UnmarkShortTerm { difference_minus1 } => {
                                     bits.ue(1);
                                     bits.ue(difference_minus1);
                                 }
+
                                 Mmco::UnmarkLongTerm { long_term_pic_num } => {
                                     bits.ue(2);
                                     bits.ue(long_term_pic_num);
                                 }
+
                                 Mmco::ShortToLongTerm {
                                     difference_minus1,
                                     index,
@@ -352,12 +366,14 @@ impl FieldPicture {
                                     bits.ue(difference_minus1);
                                     bits.ue(index);
                                 }
+
                                 Mmco::MaxLongTermIndexPlus1(plus1) => {
                                     bits.ue(4);
                                     bits.ue(plus1);
                                 }
                             }
                         }
+
                         bits.ue(0);
                     }
                 }
@@ -374,6 +390,7 @@ impl FieldPicture {
                     write_pcm(bits, *seed, macroblock);
                 }
             }
+
             Content::Probe { active, .. } => {
                 for macroblock in 0..MBS_PER_FIELD {
                     bits.ue(0);
@@ -384,6 +401,7 @@ impl FieldPicture {
                     bits.ue(0);
                 }
             }
+
             Content::BidirectionalProbe { active0, active1 } => {
                 for macroblock in 0..MBS_PER_FIELD {
                     let backward = macroblock % 2 == 1;
@@ -417,9 +435,11 @@ fn write_pcm(bits: &mut Bits, seed: u8, macroblock: usize) {
             bits.bits(u32::from(luma(seed, x0 + x, y0 + y)), 8);
         }
     }
+
     for _ in 0..CHROMA_MB * CHROMA_MB {
         bits.bits(u32::from(cb(seed)), 8);
     }
+
     for _ in 0..CHROMA_MB * CHROMA_MB {
         bits.bits(u32::from(cr(seed)), 8);
     }
@@ -479,6 +499,7 @@ impl Field {
                     luma_plane[(y0 + y) * WIDTH + x0 + x] = luma(seed, x0 + x, y0 + y);
                 }
             }
+
             for y in 0..CHROMA_MB {
                 for x in 0..CHROMA_MB {
                     let index = (y0 / 2 + y) * (WIDTH / 2) + x0 / 2 + x;
@@ -514,6 +535,7 @@ pub fn nv12(top: &Field, bottom: &Field) -> Vec<Vec<u8>> {
     for row in 0..HEIGHT / 2 {
         let field = fields[row % 2];
         let start = (row / 2) * (WIDTH / 2);
+
         for column in 0..WIDTH / 2 {
             chroma_plane.push(field.cb[start + column]);
             chroma_plane.push(field.cr[start + column]);

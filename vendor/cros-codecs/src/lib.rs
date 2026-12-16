@@ -394,6 +394,7 @@ pub fn decoded_frame_size(format: DecodedFormat, width: usize, height: usize) ->
 
             u_size + uv_size
         }
+
         DecodedFormat::I422 => {
             let u_size = width * height;
             // U and V planes need to be aligned to 2.
@@ -401,10 +402,13 @@ pub fn decoded_frame_size(format: DecodedFormat, width: usize, height: usize) ->
 
             u_size + uv_size
         }
+
         DecodedFormat::I444 => (width * height) * 3,
+
         DecodedFormat::I010 | DecodedFormat::I012 => {
             decoded_frame_size(DecodedFormat::I420, width, height) * 2
         }
+
         DecodedFormat::I210 | DecodedFormat::I212 => {
             let u_size = width * height * 2;
             // U and V planes need to be aligned to 2.
@@ -412,6 +416,7 @@ pub fn decoded_frame_size(format: DecodedFormat, width: usize, height: usize) ->
 
             u_size + uv_size
         }
+
         DecodedFormat::I410 | DecodedFormat::I412 => (width * height * 2) * 3,
         DecodedFormat::MM21 => panic!("Unable to convert to MM21"),
     }

@@ -189,10 +189,12 @@ impl Follow {
         self.image = DisplayImage::default();
 
         let generation = self.generation;
+
         if let Some(followed) = &mut self.followed {
             if let Some(stale) = followed.description.take() {
                 stale.destroy();
             }
+
             followed.description = Some(
                 followed
                     .color_output
@@ -206,6 +208,7 @@ impl Follow {
             if let Some(description) = followed.description {
                 description.destroy();
             }
+
             followed.color_output.destroy();
         }
     }
@@ -308,6 +311,7 @@ impl Dispatch<WpImageDescriptionInfoV1, u64> for Follow {
         {
             description.destroy();
         }
+
         (state.publish)(state.image);
     }
 }
@@ -353,8 +357,10 @@ mod tests {
         let mut state = Follow::new(manager, Box::new(move |image| sink.lock().push(image)));
 
         state.follow(std::slice::from_ref(&output), &handle);
+
         for _ in 0..ROUNDTRIPS {
             queue.roundtrip(&mut state).unwrap();
+
             if !published.lock().is_empty() {
                 break;
             }

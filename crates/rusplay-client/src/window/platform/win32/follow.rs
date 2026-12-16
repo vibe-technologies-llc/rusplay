@@ -32,6 +32,7 @@ impl Follower {
                     if let Some(image) = current.filter(|image| last != Some(*image)) {
                         publish(image);
                     }
+
                     last = current;
                 }
             })?;

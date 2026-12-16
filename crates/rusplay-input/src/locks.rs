@@ -135,6 +135,7 @@ fn keys_producing<'a>(text: &'a str, keysym: &str) -> Vec<&'a str> {
         };
 
         matched |= has_token(chunk, keysym);
+
         if chunk.contains("};")
             && let Some(name) = open.take()
             && matched
@@ -164,6 +165,7 @@ pub(crate) fn read_keymap(fd: &OwnedFd, size: u32) -> Option<String> {
     let mut bytes = vec![0; usize::try_from(size).ok()?];
 
     file.read_exact_at(&mut bytes, 0).ok()?;
+
     while bytes.last() == Some(&0) {
         bytes.pop();
     }

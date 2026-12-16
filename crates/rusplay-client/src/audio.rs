@@ -119,6 +119,7 @@ pub(crate) fn run(
             links.ready.send(Ok(())).ok();
             decoder
         }
+
         Err(error) => {
             links.ready.send(Err(error)).ok();
             return Ok(());
@@ -186,6 +187,7 @@ mod tests {
             if self.fail_on == Some(packet[0]) {
                 return Err(AudioError::OpusDecode("scripted failure"));
             }
+
             pcm[..FRAME_SAMPLES * CHANNELS].fill(marker(DECODED + u32::from(packet[0])));
             Ok(FRAME_SAMPLES)
         }
@@ -215,6 +217,7 @@ mod tests {
                     samples: pcm.len(),
                 });
             }
+
             self.submitted.lock().push(pcm.to_vec());
             Ok(0)
         }

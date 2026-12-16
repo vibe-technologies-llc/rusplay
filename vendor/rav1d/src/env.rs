@@ -109,6 +109,7 @@ pub fn gather_left_partition_prob(r#in: &[u16; 16], bl: BlockLevel) -> u32 {
     // BlockPartition::BottomSplit and BlockPartition::LeftSplit are neighbors.
     out += r#in[BlockPartition::Split as usize - 1] as i32
         - r#in[BlockPartition::LeftSplit as usize] as i32;
+
     if bl != BlockLevel::Bl128x128 {
         out +=
             r#in[BlockPartition::H4 as usize - 1] as i32 - r#in[BlockPartition::H4 as usize] as i32;
@@ -127,6 +128,7 @@ pub fn gather_top_partition_prob(r#in: &[u16; 16], bl: BlockLevel) -> u32 {
     // BlockPartition::V4 is always zero, and the probability for
     // BlockPartition::RightSplit is zero in 128x128 blocks.
     out += r#in[BlockPartition::LeftSplit as usize - 1] as i32;
+
     if bl != BlockLevel::Bl128x128 {
         out += r#in[BlockPartition::V4 as usize - 1] as i32
             - r#in[BlockPartition::RightSplit as usize] as i32;
@@ -139,6 +141,7 @@ pub fn get_uv_inter_txtp(uvt_dim: &TxfmInfo, ytxtp: TxfmType) -> TxfmType {
     if uvt_dim.max == TxfmSize::S32x32 as _ {
         return if ytxtp == IDTX { IDTX } else { DCT_DCT };
     }
+
     if uvt_dim.min == TxfmSize::S16x16 as _
         && ((1 << ytxtp as u8)
             & ((1 << H_FLIPADST) | (1 << V_FLIPADST) | (1 << H_ADST) | (1 << V_ADST)))
@@ -243,6 +246,7 @@ pub fn get_comp_dir_ctx(
         if a_intra && l_intra {
             return 2;
         }
+
         if a_intra || l_intra {
             let edge = if a_intra { &l } else { &a };
             let off = if a_intra { yb4 } else { xb4 };
@@ -250,6 +254,7 @@ pub fn get_comp_dir_ctx(
             if edge.comp_type.index(off as usize).is_none() {
                 return 2;
             }
+
             return 1 + 2 * has_uni_comp(edge, off) as u8;
         }
 
@@ -267,6 +272,7 @@ pub fn get_comp_dir_ctx(
             if !has_uni_comp(edge, off) {
                 return 1;
             }
+
             return 3 + ((a_ref0 >= 4) == (l_ref0 >= 4)) as u8;
         } else {
             let a_uni = has_uni_comp(&a, xb4);
@@ -275,9 +281,11 @@ pub fn get_comp_dir_ctx(
             if !a_uni && !l_uni {
                 return 0;
             }
+
             if !a_uni || !l_uni {
                 return 2;
             }
+
             return 3 + ((a_ref0 == 4) == (l_ref0 == 4)) as u8;
         }
     } else if have_top || have_left {
@@ -287,9 +295,11 @@ pub fn get_comp_dir_ctx(
         if *edge.intra.index(off as usize) != 0 {
             return 2;
         }
+
         if edge.comp_type.index(off as usize).is_none() {
             return 2;
         }
+
         return 4 * has_uni_comp(&edge, off) as u8;
     } else {
         return 2;
@@ -368,6 +378,7 @@ pub fn av1_get_ref_ctx(
 
     if have_top && *a.intra.index(xb4 as usize) == 0 {
         cnt[(*a.r#ref[0].index(xb4 as usize) >= 4) as usize] += 1;
+
         if a.comp_type.index(xb4 as usize).is_some() {
             cnt[(*a.r#ref[1].index(xb4 as usize) >= 4) as usize] += 1;
         }
@@ -375,6 +386,7 @@ pub fn av1_get_ref_ctx(
 
     if have_left && *l.intra.index(yb4 as usize) == 0 {
         cnt[(*l.r#ref[0].index(yb4 as usize) >= 4) as usize] += 1;
+
         if l.comp_type.index(yb4 as usize).is_some() {
             cnt[(*l.r#ref[1].index(yb4 as usize) >= 4) as usize] += 1;
         }
@@ -402,6 +414,7 @@ pub fn av1_get_fwd_ref_ctx(
         }
 
         let ref1 = *a.r#ref[1].index(xb4 as usize);
+
         if a.comp_type.index(xb4 as usize).is_some() && ref1 < 4 {
             cnt[ref1 as usize] += 1;
         }
@@ -415,6 +428,7 @@ pub fn av1_get_fwd_ref_ctx(
         }
 
         let ref1 = *l.r#ref[1].index(yb4 as usize);
+
         if l.comp_type.index(yb4 as usize).is_some() && ref1 < 4 {
             cnt[ref1 as usize] += 1;
         }
@@ -445,6 +459,7 @@ pub fn av1_get_fwd_ref_1_ctx(
         }
 
         let ref1 = *a.r#ref[1].index(xb4 as usize);
+
         if a.comp_type.index(xb4 as usize).is_some() && ref1 < 2 {
             cnt[ref1 as usize] += 1;
         }
@@ -458,6 +473,7 @@ pub fn av1_get_fwd_ref_1_ctx(
         }
 
         let ref1 = *l.r#ref[1].index(yb4 as usize);
+
         if l.comp_type.index(yb4 as usize).is_some() && ref1 < 2 {
             cnt[ref1 as usize] += 1;
         }
@@ -485,6 +501,7 @@ pub fn av1_get_fwd_ref_2_ctx(
         }
 
         let ref1 = *a.r#ref[1].index(xb4 as usize);
+
         if a.comp_type.index(xb4 as usize).is_some() && (ref1 ^ 2) < 2 {
             cnt[(ref1 - 2) as usize] += 1;
         }
@@ -498,6 +515,7 @@ pub fn av1_get_fwd_ref_2_ctx(
         }
 
         let ref1 = *l.r#ref[1].index(yb4 as usize);
+
         if l.comp_type.index(yb4 as usize).is_some() && (ref1 ^ 2) < 2 {
             cnt[(ref1 - 2) as usize] += 1;
         }
@@ -525,6 +543,7 @@ pub fn av1_get_bwd_ref_ctx(
         }
 
         let ref1 = *a.r#ref[1].index(xb4 as usize);
+
         if a.comp_type.index(xb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
         }
@@ -538,6 +557,7 @@ pub fn av1_get_bwd_ref_ctx(
         }
 
         let ref1 = *l.r#ref[1].index(yb4 as usize);
+
         if l.comp_type.index(yb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
         }
@@ -567,6 +587,7 @@ pub fn av1_get_bwd_ref_1_ctx(
         }
 
         let ref1 = *a.r#ref[1].index(xb4 as usize);
+
         if a.comp_type.index(xb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
         }
@@ -580,6 +601,7 @@ pub fn av1_get_bwd_ref_1_ctx(
         }
 
         let ref1 = *l.r#ref[1].index(yb4 as usize);
+
         if l.comp_type.index(yb4 as usize).is_some() && ref1 >= 4 {
             cnt[(ref1 - 4) as usize] += 1;
         }
@@ -603,6 +625,7 @@ pub fn av1_get_uni_p1_ctx(
         if let Some(cnt) = cnt.get_mut((*a.r#ref[0].index(xb4 as usize) - 1) as usize) {
             *cnt += 1;
         }
+
         if a.comp_type.index(xb4 as usize).is_some() {
             if let Some(cnt) = cnt.get_mut((*a.r#ref[1].index(xb4 as usize) - 1) as usize) {
                 *cnt += 1;
@@ -614,6 +637,7 @@ pub fn av1_get_uni_p1_ctx(
         if let Some(cnt) = cnt.get_mut((*l.r#ref[0].index(yb4 as usize) - 1) as usize) {
             *cnt += 1;
         }
+
         if l.comp_type.index(yb4 as usize).is_some() {
             if let Some(cnt) = cnt.get_mut((*l.r#ref[1].index(yb4 as usize) - 1) as usize) {
                 *cnt += 1;
@@ -663,6 +687,7 @@ pub fn get_cur_frame_segid(
             let seg_id = if a == al { a } else { l };
             (seg_id, seg_ctx)
         }
+
         (true, false) | (false, true) => (*cur_seg_map.index(offset), 0),
         (false, false) => (Default::default(), 0),
     }
@@ -698,6 +723,7 @@ pub(crate) fn get_gmv_2d(
             assert!(gmv.matrix[5] == gmv.matrix[2]);
             assert!(gmv.matrix[4] == -gmv.matrix[3]);
         }
+
         Rav1dWarpedMotionType::Translation => {
             let mut res = Mv {
                 y: (gmv.matrix[0] >> 13) as i16,
@@ -707,11 +733,14 @@ pub(crate) fn get_gmv_2d(
             if hdr.force_integer_mv {
                 fix_int_mv_precision(&mut res);
             }
+
             return res;
         }
+
         Rav1dWarpedMotionType::Identity => {
             return Mv::ZERO;
         }
+
         Rav1dWarpedMotionType::Affine => {}
     }
 
@@ -731,5 +760,6 @@ pub(crate) fn get_gmv_2d(
     if hdr.force_integer_mv {
         fix_int_mv_precision(&mut res);
     }
+
     return res;
 }

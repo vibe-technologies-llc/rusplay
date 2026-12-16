@@ -401,6 +401,7 @@ impl VideoFrame for GbmVideoFrame {
         if self.is_compressed() {
             return Err("Compressed buffer export to VA-API is not currently supported".to_string());
         }
+
         if !self.is_contiguous() {
             return Err(
                 "Exporting non-contiguous GBM buffers to VA-API is not currently supported"
@@ -568,6 +569,7 @@ impl GbmDevice {
             let horizontal_subsampling = ret.get_horizontal_subsampling();
             let vertical_subsampling = ret.get_vertical_subsampling();
             let bytes_per_element = ret.get_bytes_per_element();
+
             for plane_idx in 0..ret.num_planes() {
                 // SAFETY: This should be safe because we would not instantiate a GbmDevice unless
                 // the call to gbm_create_device was successful.
@@ -635,9 +637,11 @@ impl GbmDevice {
         if strides.is_empty() || native_handle.is_empty() {
             return Err("Cannot import empty V4L2 handle!".to_string());
         }
+
         if !ret.is_contiguous() && strides.len() != ret.num_planes() {
             return Err(format!("Invalid number of strides for format {}", fourcc.to_string()));
         }
+
         if !ret.is_contiguous() && native_handle.len() != ret.num_planes() {
             return Err(format!("Invalid number of V4L2 planes for format {}", fourcc.to_string()));
         }
@@ -660,11 +664,13 @@ impl GbmDevice {
             if bo.is_null() {
                 return Err("Error importing contiguous V4L2 buffer!".to_string());
             }
+
             ret.bo.push(bo);
         } else {
             let horizontal_subsampling = ret.get_horizontal_subsampling();
             let vertical_subsampling = ret.get_vertical_subsampling();
             let bytes_per_element = ret.get_bytes_per_element();
+
             for plane_idx in 0..ret.num_planes() {
                 let bo = import_bo_from_dmabuf_fd(
                     self.device,
@@ -682,6 +688,7 @@ impl GbmDevice {
                 if bo.is_null() {
                     return Err(format!("Error importing plane {}", plane_idx));
                 }
+
                 ret.bo.push(bo);
             }
         }

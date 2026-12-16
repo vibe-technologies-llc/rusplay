@@ -35,6 +35,7 @@ pub fn nv12_copy(
         dst_y[(y * dst_y_stride)..(y * dst_y_stride + width)]
             .copy_from_slice(&src_y[(y * src_y_stride)..(y * src_y_stride + width)]);
     }
+
     for y in 0..(height / 2) {
         dst_uv[(y * dst_uv_stride)..(y * dst_uv_stride + width)]
             .copy_from_slice(&src_uv[(y * src_uv_stride)..(y * src_uv_stride + width)]);
@@ -56,22 +57,27 @@ pub fn extend_border_nv12(
 
     for y in 0..visible_height {
         let row_start = y * coded_width;
+
         for x in visible_width..coded_width {
             y_plane[row_start + x] = y_plane[row_start + x - 1]
         }
     }
+
     for y in visible_height..coded_height {
         let (src, dst) = y_plane.split_at_mut(y * coded_width);
 
         dst[0..coded_width].copy_from_slice(&src[((y - 1) * coded_width)..(y * coded_width)]);
     }
+
     for y in 0..(visible_height / 2) {
         let row_start = y * coded_width;
+
         for x in visible_width..coded_width {
             // We use minus 2 here because we want to actually repeat the last 2 UV values.
             uv_plane[row_start + x] = uv_plane[row_start + x - 2]
         }
     }
+
     for y in (visible_height / 2)..(coded_height / 2) {
         let (src, dst) = uv_plane.split_at_mut(y * coded_width);
 
@@ -208,6 +214,7 @@ pub unsafe fn detile_row(
     width: usize,
 ) {
     let mut w = width;
+
     while w > 0 {
         let v0: uint8x16_t = vld1q_u8(src);
 
@@ -261,6 +268,7 @@ pub fn detile_plane(
         unsafe {
             src_ptr = src_ptr.offset(((height - 1) * dst_stride) as isize);
         }
+
         dst_stride = -dst_stride;
     }
 
@@ -353,10 +361,12 @@ pub fn nv12_to_i420(
 
     // We can just assume 4:2:0 subsampling
     let aligned_width = (width + 1) & (!1);
+
     for y in 0..((height + 1) / 2) {
         let src_row = &src_uv[(y * src_uv_stride)..(y * src_uv_stride + aligned_width)];
         let dst_u_row = &mut dst_u[(y * dst_u_stride)..(y * dst_u_stride + aligned_width / 2)];
         let dst_v_row = &mut dst_v[(y * dst_v_stride)..(y * dst_v_stride + aligned_width / 2)];
+
         for x in 0..aligned_width {
             if x % 2 == 0 {
                 dst_u_row[x / 2] = src_row[x];
@@ -417,6 +427,7 @@ pub fn convert_video_frame(src: &impl VideoFrame, dst: &mut impl VideoFrame) -> 
             width,
             height as isize,
         ),
+
         (DecodedFormat::NV12, DecodedFormat::NV12) => {
             nv12_copy(
                 src_planes[Y_PLANE],
@@ -432,6 +443,7 @@ pub fn convert_video_frame(src: &impl VideoFrame, dst: &mut impl VideoFrame) -> 
             );
             Ok(())
         }
+
         (DecodedFormat::I420, DecodedFormat::I420) => {
             i4xx_copy(
                 src_planes[Y_PLANE],
@@ -452,6 +464,7 @@ pub fn convert_video_frame(src: &impl VideoFrame, dst: &mut impl VideoFrame) -> 
             );
             Ok(())
         }
+
         (DecodedFormat::I422, DecodedFormat::I422) => {
             i4xx_copy(
                 src_planes[Y_PLANE],
@@ -472,6 +485,7 @@ pub fn convert_video_frame(src: &impl VideoFrame, dst: &mut impl VideoFrame) -> 
             );
             Ok(())
         }
+
         (DecodedFormat::I444, DecodedFormat::I444) => {
             i4xx_copy(
                 src_planes[Y_PLANE],
@@ -492,6 +506,7 @@ pub fn convert_video_frame(src: &impl VideoFrame, dst: &mut impl VideoFrame) -> 
             );
             Ok(())
         }
+
         _ => Err(format!("Unsupported conversion {:?} -> {:?}", conversion.0, conversion.1)),
     }
 }

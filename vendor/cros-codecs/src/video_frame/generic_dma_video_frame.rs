@@ -75,6 +75,7 @@ fn handle_eintr<T>(cb: &mut impl FnMut() -> nix::Result<T>) -> Result<T, String>
     loop {
         match cb() {
             Ok(ret) => return Ok(ret),
+
             Err(errno) => {
                 if errno != Errno::EINTR {
                     return Err(format!("Error executing DMA buf sync! {errno}"));
@@ -98,6 +99,7 @@ const Y_TILE_SIZE: usize = Y_TILE_WIDTH * Y_TILE_HEIGHT;
 
 fn detile_y_tile(dst: &mut [u8], src: &[u8], width: usize, height: usize) {
     let tiles_per_row = width / Y_TILE_WIDTH;
+
     for y in 0..height {
         for x in 0..width {
             let tile_x = x / Y_TILE_WIDTH;
@@ -140,6 +142,7 @@ impl<'a> DmaMapping<'a> {
                 "Writable mappings currently only supported for linear buffers!".to_string()
             );
         }
+
         if modifier != DrmModifier::Linear && modifier != DrmModifier::I915_y_tiled {
             return Err(
                 "Only linear and Y tile buffers are currently supported for mapping!".to_string()
@@ -212,6 +215,7 @@ impl<'a> DmaMapping<'a> {
                     0,
                 )
                 .map_err(|err| format!("Error mapping plane {err}"))?;
+
                 for i in 0..offsets.len() {
                     addrs.push(base_addr.add(offsets[i]));
                 }
@@ -230,6 +234,7 @@ impl<'a> DmaMapping<'a> {
                     .map(|x| slice::from_raw_parts(x.0.as_ptr() as *const u8, *x.1))
                     .collect()
             };
+
             for i in 0..tiled_bufs.len() {
                 let mut detiled_buf: Vec<u8> = vec![];
 
@@ -522,6 +527,7 @@ impl VideoFrame for GenericDmaVideoFrame {
         if self.is_compressed() {
             return Err("Compressed buffer export to VA-API is not currently supported".to_string());
         }
+
         if !self.is_contiguous() {
             return Err(
                 "Exporting non-contiguous GBM buffers to VA-API is not currently supported"

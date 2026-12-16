@@ -71,6 +71,7 @@ impl OpenFrame {
         if structure != Structure::Bottom {
             self.pocs[0] = top.map(|count| count.wrapping_sub(shift));
         }
+
         if structure != Structure::Top {
             self.pocs[1] = bottom.map(|count| count.wrapping_sub(shift));
         }
@@ -125,16 +126,19 @@ impl H264Decoder {
                         .parse_sps(&nalu)
                         .map_err(malformed(BitstreamUnit::SequenceParameterSet))?;
                 }
+
                 NaluType::Pps => {
                     self.parser
                         .parse_pps(&nalu)
                         .map_err(malformed(BitstreamUnit::PictureParameterSet))?;
                 }
+
                 NaluType::Sei => {
                     if let Some(payload) = nalu.as_ref().get(NAL_HEADER_LEN..) {
                         self.hdr.read_sei(payload);
                     }
                 }
+
                 NaluType::Slice | NaluType::SliceIdr => {
                     let slice = self
                         .parser
@@ -148,6 +152,7 @@ impl H264Decoder {
 
                     slices.push(slice);
                 }
+
                 _ => {}
             }
         }
@@ -173,6 +178,7 @@ impl H264Decoder {
         if open.restart {
             self.reorder.flush();
         }
+
         self.reorder.push(open.key(), output);
 
         Ok(())
@@ -247,6 +253,7 @@ impl H264Decoder {
             self.dpb.reset();
             partner = None;
         }
+
         stream.color = self.hdr.resolve(signal::h264_color(&sps), idr);
         self.reorder.configure(reorder_depth(&sps));
 
@@ -255,6 +262,7 @@ impl H264Decoder {
         if idr {
             self.dpb.reset();
         }
+
         self.dpb.update_frame_num_wrap(frame_num, max_frame_num);
 
         let order = self
@@ -431,6 +439,7 @@ pub(super) fn stream_format(sps: &Sps) -> Result<StreamFormat, DecodeError> {
         1 => ChromaSubsampling::Yuv420,
         2 => ChromaSubsampling::Yuv422,
         3 => ChromaSubsampling::Yuv444,
+
         _ => {
             return Err(DecodeError::Monochrome {
                 backend: crate::Backend::Vaapi,
@@ -442,6 +451,7 @@ pub(super) fn stream_format(sps: &Sps) -> Result<StreamFormat, DecodeError> {
         0 => BitDepth::Eight,
         2 => BitDepth::Ten,
         4 => BitDepth::Twelve,
+
         other => {
             return Err(DecodeError::BitDepthUnsupported {
                 backend: crate::Backend::Vaapi,
@@ -563,6 +573,7 @@ fn iq_matrix(pps: &Pps) -> ffi::VAIQMatrixBufferH264 {
             raster[position] = zigzag[index];
         }
     }
+
     for (raster, zigzag) in matrix.ScalingList8x8.iter_mut().zip(&pps.scaling_lists_8x8) {
         for (index, &position) in ZIGZAG_8X8.iter().enumerate() {
             raster[position] = zigzag[index];
@@ -627,9 +638,11 @@ fn slice_parameters(
 
         parameters.luma_weight_l0_flag = 1;
         parameters.chroma_weight_l0_flag = u8::from(chroma);
+
         for index in 0..count.min(MAX_LIST_ENTRIES) {
             parameters.luma_weight_l0[index] = table.luma_weight_l0[index];
             parameters.luma_offset_l0[index] = i16::from(table.luma_offset_l0[index]);
+
             for component in 0..2 {
                 parameters.chroma_weight_l0[index][component] =
                     table.chroma_weight_l0[index][component];
@@ -644,9 +657,11 @@ fn slice_parameters(
 
         parameters.luma_weight_l1_flag = 1;
         parameters.chroma_weight_l1_flag = u8::from(chroma);
+
         for index in 0..count.min(MAX_LIST_ENTRIES) {
             parameters.luma_weight_l1[index] = table.luma_weight_l1[index];
             parameters.luma_offset_l1[index] = table.luma_offset_l1[index];
+
             for component in 0..2 {
                 parameters.chroma_weight_l1[index][component] =
                     table.chroma_weight_l1[index][component];

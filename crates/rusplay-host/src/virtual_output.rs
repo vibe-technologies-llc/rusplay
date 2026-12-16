@@ -339,6 +339,7 @@ mod tests {
             let now = start + MS * (step / 10);
 
             replaced += usize::from(gate.submit(display(1000 + step % 5000, 700, 60_000)));
+
             if let Some(display) = gate.due(now) {
                 applied.push((now, display));
             }

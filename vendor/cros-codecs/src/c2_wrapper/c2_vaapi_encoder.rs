@@ -74,6 +74,7 @@ impl C2EncoderBackend for C2VaapiEncoder {
                 .map_err(|err| format!("Error initializing encoder! {:?}", err))?;
                 (Box::new(encoder), self.visible_resolution.clone(), self.coded_resolution.clone())
             }
+
             EncodedFormat::VP9 => {
                 let encoder = vp9::StatelessEncoder::new_vaapi(
                     self.display.clone(),
@@ -89,6 +90,7 @@ impl C2EncoderBackend for C2VaapiEncoder {
                 .map_err(|err| format!("Error initializing encoder! {:?}", err))?;
                 (Box::new(encoder), self.visible_resolution.clone(), self.coded_resolution.clone())
             }
+
             EncodedFormat::AV1 => {
                 let encoder = av1::StatelessEncoder::new_vaapi(
                     self.display.clone(),
@@ -104,6 +106,7 @@ impl C2EncoderBackend for C2VaapiEncoder {
                 .map_err(|err| format!("Error initializing encoder! {:?}", err))?;
                 (Box::new(encoder), self.visible_resolution.clone(), self.coded_resolution.clone())
             }
+
             _ => return Err(format!("Format not supported by V4L2! {:?}", output_format)),
         })
     }

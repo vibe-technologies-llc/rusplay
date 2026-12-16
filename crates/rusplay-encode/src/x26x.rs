@@ -31,6 +31,7 @@ pub const fn colour_primaries_name(
         ColorPrimaries::Bt2020 => Ok("bt2020"),
         ColorPrimaries::Bt601_525 => Ok("smpte170m"),
         ColorPrimaries::Bt601_625 => Ok("bt470bg"),
+
         ColorPrimaries::Custom(_) => {
             Err(EncodeError::ColorPrimariesUnsignalable { backend, primaries })
         }

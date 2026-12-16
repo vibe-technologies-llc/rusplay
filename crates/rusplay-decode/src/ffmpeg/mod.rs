@@ -133,10 +133,12 @@ impl FfmpegDecoder {
             if status == 0 {
                 return Ok(());
             }
+
             if status == sys::RUSPLAY_AVERROR_EAGAIN {
                 self.keep_available()?;
                 continue;
             }
+
             return Err(DecodeError::Ffmpeg {
                 call: FfmpegCall::SendPacket,
                 status,
@@ -171,6 +173,7 @@ impl FfmpegDecoder {
         if status == 0 {
             return picture(frame, self.codec, fallback).map(Some);
         }
+
         if status == sys::RUSPLAY_AVERROR_EAGAIN || status == sys::RUSPLAY_AVERROR_EOF {
             return Ok(None);
         }
@@ -200,6 +203,7 @@ impl VideoDecoder for FfmpegDecoder {
                 found: frame.codec,
             });
         }
+
         if frame.data.is_empty() {
             return Ok(None);
         }
@@ -222,15 +226,18 @@ impl VideoDecoder for FfmpegDecoder {
             if status == 0 || status == sys::RUSPLAY_AVERROR_EOF {
                 break;
             }
+
             if status == sys::RUSPLAY_AVERROR_EAGAIN {
                 collect(self, &mut frames)?;
                 continue;
             }
+
             return Err(DecodeError::Ffmpeg {
                 call: FfmpegCall::SendPacket,
                 status,
             });
         }
+
         collect(self, &mut frames)?;
 
         Ok(frames)
@@ -434,6 +441,7 @@ fn picture(
             height,
         });
     }
+
     if source.crop_left != 0 || source.crop_top != 0 {
         return Err(DecodeError::CropOriginUnsupported {
             codec,
@@ -444,12 +452,14 @@ fn picture(
 
     let samples = match sample_format(source.format) {
         Ok(samples) => samples,
+
         Err(RejectedFormat::Monochrome) => {
             return Err(DecodeError::Monochrome {
                 backend: Backend::Software,
                 codec,
             });
         }
+
         Err(RejectedFormat::Depth(bits)) => {
             return Err(DecodeError::BitDepthUnsupported {
                 backend: Backend::Software,
@@ -457,6 +467,7 @@ fn picture(
                 bits,
             });
         }
+
         Err(RejectedFormat::Other) => {
             return Err(DecodeError::FfmpegPictureFormat {
                 codec,
@@ -477,6 +488,7 @@ fn picture(
 
         let laid_out = plane_rows(source.data[index], linesize, plane_height)
             .is_some_and(|(_, stride)| row_fits(plane_width, bytes_per_sample, stride));
+
         if !laid_out {
             return Err(DecodeError::FfmpegPlaneLayout {
                 codec,

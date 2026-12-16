@@ -132,10 +132,12 @@ impl ReconnectMessage {
                 datagram.extend_from_slice(nonce);
                 datagram.extend_from_slice(blind);
             }
+
             Self::Challenge { cookie, proof, .. } => {
                 datagram.extend_from_slice(cookie);
                 datagram.extend_from_slice(proof);
             }
+
             Self::Proof {
                 nonce,
                 blind,
@@ -148,6 +150,7 @@ impl ReconnectMessage {
                 datagram.extend_from_slice(cookie);
                 datagram.extend_from_slice(proof);
             }
+
             Self::Accepted { .. } => {}
             Self::Rejected { reason, .. } => datagram.push(*reason as u8),
         }

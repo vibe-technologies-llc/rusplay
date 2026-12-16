@@ -17,6 +17,7 @@ impl<T> MemPool<T> {
                 // TODO fallible allocation
                 buf.reserve(size - buf.len());
             }
+
             return buf;
         }
         // TODO fallible allocation

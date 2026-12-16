@@ -125,6 +125,7 @@ impl ProbeSender {
         match self.reports.try_recv() {
             Ok(report) => Some(report),
             Err(TryRecvError::Empty) => None,
+
             Err(TryRecvError::Disconnected) => {
                 let panicked = self
                     .thread
@@ -143,6 +144,7 @@ impl Drop for ProbeSender {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
         self.steps = None;
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
@@ -171,6 +173,7 @@ fn serve(
                     return;
                 }
             }
+
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -201,6 +204,7 @@ fn send_step(
         if !wait.is_zero() {
             thread::sleep(wait);
         }
+
         if ended(links, cancel) || Instant::now() >= deadline {
             break;
         }
@@ -210,6 +214,7 @@ fn send_step(
         let progress = send_burst(arena, client, deadline, links, cancel)?;
 
         sent += progress;
+
         if progress != count {
             break;
         }
@@ -266,6 +271,7 @@ fn send_burst(
         if progress == 0 {
             thread::sleep(SEND_RETRY_WAIT);
         }
+
         sent += progress;
     }
 

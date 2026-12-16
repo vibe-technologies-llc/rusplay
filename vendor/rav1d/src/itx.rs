@@ -66,19 +66,24 @@ fn inv_txfm_add<BD: BitDepth>(
         let mut dc = coeff[0].as_::<i32>();
 
         coeff[0] = 0.as_();
+
         if is_rect2 {
             dc = dc * 181 + 128 >> 8;
         }
+
         dc = dc * 181 + 128 >> 8;
         dc = dc + rnd >> shift;
         dc = dc * 181 + 128 + 2048 >> 12;
+
         for y in 0..h {
             let dst = dst + (y as isize * dst.pixel_stride::<BD>());
             let dst = &mut *dst.slice_mut::<BD>(w);
+
             for x in 0..w {
                 dst[x] = bd.iclip_pixel(dst[x].as_::<i32>() + dc);
             }
         }
+
         return;
     }
 
@@ -115,11 +120,13 @@ fn inv_txfm_add<BD: BitDepth>(
                 c[x] = coeff[y + x * sh].as_();
             }
         }
+
         first_1d_fn(c, 1.try_into().unwrap(), row_clip_min, row_clip_max);
         c = &mut c[w..];
     }
 
     coeff.fill(0.into());
+
     for i in 0..w * sh {
         tmp[i] = iclip(tmp[i] + rnd >> shift, col_clip_min, col_clip_max);
     }
@@ -136,6 +143,7 @@ fn inv_txfm_add<BD: BitDepth>(
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
+
         for x in 0..w {
             dst[x] = bd.iclip_pixel(dst[x].as_::<i32>() + (tmp[y * w + x] + 8 >> 4));
         }
@@ -316,9 +324,11 @@ fn inv_txfm_add_wht_wht_4x4_rust<BD: BitDepth>(
         for x in 0..W {
             c[x] = coeff[y + x * H].as_::<i32>() >> 2;
         }
+
         rav1d_inv_wht4_1d_c(c, 1.try_into().unwrap());
         c = &mut c[W..];
     }
+
     coeff.fill(0.into());
 
     for x in 0..W {
@@ -328,6 +338,7 @@ fn inv_txfm_add_wht_wht_4x4_rust<BD: BitDepth>(
     for y in 0..H {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(W);
+
         for x in 0..W {
             dst[x] = bd.iclip_pixel(dst[x].as_::<i32>() + tmp[y * W + x]);
         }
@@ -475,6 +486,7 @@ impl Rav1dInvTxfmDSPContext {
             assign!(H_ADST);
             assign!(V_ADST);
         }
+
         if assign16 {
             assign!(DCT_ADST);
             assign!(ADST_DCT);
@@ -487,9 +499,11 @@ impl Rav1dInvTxfmDSPContext {
             assign!(H_DCT);
             assign!(V_DCT);
         }
+
         if assign32 {
             assign!(IDTX);
         }
+
         if assign64 {
             assign!(DCT_DCT);
         }

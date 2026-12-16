@@ -241,6 +241,7 @@ impl Composer {
             if self.groups.len() >= 16 {
                 self.groups.remove(0);
             }
+
             self.groups.push((key, group.clone()));
             group
         };

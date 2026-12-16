@@ -170,6 +170,7 @@ impl OpenClipboardGuard {
             if unsafe { OpenClipboard(window) } != 0 {
                 return Some(Self);
             }
+
             thread::sleep(OPEN_RETRY);
         }
 
@@ -229,6 +230,7 @@ impl Session {
         if !self.options.watch {
             return None;
         }
+
         if self.written_sequence == Some(unsafe { GetClipboardSequenceNumber() }) {
             return None;
         }
@@ -300,6 +302,7 @@ fn serve(
 ) {
     let window = match ListenerWindow::create() {
         Ok(window) => window,
+
         Err(error) => {
             started.send(Err(error)).ok();
             return;
@@ -363,10 +366,12 @@ impl Win32Clipboard {
 
         match started.recv() {
             Ok(Ok(())) => Ok(clipboard),
+
             Ok(Err(error)) => {
                 clipboard.shut_down();
                 Err(error)
             }
+
             Err(_) => {
                 clipboard.shut_down();
                 Err(ClipboardError::BackendStopped)
@@ -384,6 +389,7 @@ impl Win32Clipboard {
 
     fn shut_down(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }

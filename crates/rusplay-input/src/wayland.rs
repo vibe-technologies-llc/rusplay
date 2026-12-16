@@ -217,6 +217,7 @@ fn serve(
         while let Ok(command) = commands.try_recv() {
             state.command(command);
         }
+
         state.tick();
 
         queue

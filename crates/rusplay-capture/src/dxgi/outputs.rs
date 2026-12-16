@@ -188,6 +188,7 @@ fn sdr_white_levels() -> Vec<(String, f32)> {
     {
         return Vec::new();
     }
+
     paths.truncate(paths_len as usize);
 
     paths

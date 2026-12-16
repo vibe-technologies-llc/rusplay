@@ -127,15 +127,19 @@ impl CpuFlags {
             if is_x86_feature_detected!("sse2") {
                 flags |= Self::SSE2;
             }
+
             if is_x86_feature_detected!("ssse3") {
                 flags |= Self::SSSE3;
             }
+
             if is_x86_feature_detected!("sse4.1") {
                 flags |= Self::SSE41;
             }
+
             if is_x86_feature_detected!("avx2") {
                 flags |= Self::AVX2;
             }
+
             if is_x86_feature_detected!("avx512f")
                 && is_x86_feature_detected!("avx512cd")
                 && is_x86_feature_detected!("avx512bw")
@@ -170,6 +174,7 @@ impl CpuFlags {
 
                 (family <= 0x19).then_some(())
             }
+
             if flags.contains(Self::AVX2) && is_slow_gather().is_some() {
                 flags |= Self::SLOW_GATHER;
             }
@@ -180,9 +185,11 @@ impl CpuFlags {
             if std::arch::is_arm_feature_detected!("neon") {
                 flags |= Self::NEON;
             }
+
             if std::arch::is_arm_feature_detected!("dotprod") {
                 flags |= Self::DOTPROD;
             }
+
             if std::arch::is_arm_feature_detected!("i8mm") {
                 flags |= Self::I8MM;
             }
@@ -193,15 +200,19 @@ impl CpuFlags {
             if std::arch::is_aarch64_feature_detected!("neon") {
                 flags |= Self::NEON;
             }
+
             if std::arch::is_aarch64_feature_detected!("dotprod") {
                 flags |= Self::DOTPROD;
             }
+
             if std::arch::is_aarch64_feature_detected!("i8mm") {
                 flags |= Self::I8MM;
             }
+
             if std::arch::is_aarch64_feature_detected!("sve") {
                 flags |= Self::SVE;
             }
+
             if std::arch::is_aarch64_feature_detected!("sve2") {
                 flags |= Self::SVE2;
             }

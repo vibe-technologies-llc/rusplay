@@ -103,6 +103,7 @@ impl Refusal {
             "not-found" => Self::NotFound {
                 target: detail.to_owned(),
             },
+
             "ambiguous" => {
                 let (count, target) = detail.split_once(' ')?;
                 Self::Ambiguous {
@@ -110,6 +111,7 @@ impl Refusal {
                     count: count.parse().ok()?,
                 }
             }
+
             "store-failed" => Self::StoreFailed,
             _ => return None,
         })
@@ -162,9 +164,11 @@ impl Request {
 
         match command {
             "" => Err(Refusal::Empty),
+
             "status" | "new-pin" if !rest.is_empty() => {
                 Err(Refusal::UnexpectedArgument(rest.to_owned()))
             }
+
             "status" => Ok(Self::Status),
             "new-pin" => Ok(Self::NewPin),
             "forget" if rest.is_empty() => Err(Refusal::ForgetTargetMissing),

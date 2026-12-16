@@ -378,9 +378,11 @@ impl fmt::Display for MediaFoundationCall {
             Self::OutputCurrentType => "IMFTransform::GetOutputCurrentType",
             Self::OutputTypeAttribute => "IMFMediaType::GetUINT64(MF_MT_FRAME_SIZE)",
             Self::OutputStreamInfo => "IMFTransform::GetOutputStreamInfo",
+
             Self::BeginStreaming => {
                 "IMFTransform::ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING)"
             }
+
             Self::CreateSample => "MFCreateSample",
             Self::CreateBuffer => "MFCreateMemoryBuffer",
             Self::LockBuffer => "IMFMediaBuffer::Lock",

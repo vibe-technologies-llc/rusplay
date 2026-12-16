@@ -140,6 +140,7 @@ fn the_overlay_is_drawn_on_a_rounded_plate_inside_its_rectangle_only() {
     assert!(near(red(&bytes, left + 1, top + height / 2), PLATE));
     assert!(near(red(&bytes, left, top), GREY));
     assert!(near(red(&bytes, left + width - 1, top + height - 1), GREY));
+
     for (x, y) in [
         (left - 1, top + 6),
         (left + width, top + 6),

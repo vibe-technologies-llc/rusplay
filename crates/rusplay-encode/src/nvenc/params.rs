@@ -86,15 +86,19 @@ impl NvencParams {
             match key.as_str() {
                 INTRA_REFRESH_FRAMES => parsed.intra_refresh_frames = Some(number()?),
                 SPATIAL_AQ => parsed.spatial_aq = Some(flag(key, value)?),
+
                 AQ_STRENGTH => {
                     let strength = number()?;
 
                     if !AQ_STRENGTH_RANGE.contains(&strength) {
                         return Err(invalid(key, value));
                     }
+
                     parsed.aq_strength = Some(strength);
                 }
+
                 TEMPORAL_AQ => parsed.temporal_aq = Some(flag(key, value)?),
+
                 MULTIPASS => {
                     parsed.multipass = Some(match value.as_str() {
                         "disabled" => Multipass::Disabled,
@@ -103,6 +107,7 @@ impl NvencParams {
                         _ => return Err(invalid(key, value)),
                     });
                 }
+
                 SPLIT_ENCODE => {
                     parsed.split_encode = Some(match value.as_str() {
                         "auto" => SplitEncode::Auto,
@@ -114,6 +119,7 @@ impl NvencParams {
                         _ => return Err(invalid(key, value)),
                     });
                 }
+
                 _ => {
                     return Err(EncodeError::UnknownParameter {
                         backend: BACKEND,

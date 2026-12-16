@@ -167,8 +167,10 @@ impl Scene {
         if x < width / 5 && y >= height - height / 8 {
             return Layer::Hud;
         }
+
         for number in 0..OBJECTS {
             let (left, top) = self.object_corner(number, index);
+
             if (left..left + side).contains(&x) && (top..top + side).contains(&y) {
                 return Layer::Object {
                     number,
@@ -177,11 +179,13 @@ impl Scene {
                 };
             }
         }
+
         if y < horizon {
             return Layer::Sky {
                 weight: ((horizon - y) * 256 / horizon) as u64,
             };
         }
+
         if x >= width * 3 / 5 {
             return Layer::Veil;
         }
@@ -204,16 +208,19 @@ impl Scene {
                 across,
                 down,
             } => WHITE + BLACK - self.luma.at(number * 97 + across, number * 61 + down),
+
             Layer::Sky { weight } => {
                 let gradient = (96 + 96 * x / width + 96 * y / height) as u64;
                 (gradient * weight + ground * (256 - weight)) / 256
             }
+
             Layer::Veil => {
                 let (drift_across, drift_down) = orbit(self.radius, index + LOOP_FRAMES / 2);
 
                 let veil = self.luma.at(width - 1 - x + drift_across, y + drift_down);
                 grained(ground.midpoint(veil))
             }
+
             Layer::Ground => grained(ground),
         }
     }
@@ -541,6 +548,7 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
             if !measured {
                 continue;
             }
+
             tallies[variant].bytes += packet.data.len();
             tallies[variant].frames += 1;
             if sampled {
@@ -556,6 +564,7 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
             let history = [1, 2]
                 .map(|back| sources.references[(index + LOOP_FRAMES - back) % LOOP_FRAMES].luma());
             let scores = score_all(&sources.references[position], history, &reconstructions);
+
             for (&variant, score) in order.iter().zip(scores) {
                 tallies[variant].scores.push(score);
             }
@@ -571,6 +580,7 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
         "{:<34} {:>9} {:>9} {:>9} {:>8} {:>8} {:>8} {:>8}",
         "configuration", "median ms", "p95 ms", "kbps", "PSNR-Y", "PSNR", "XPSNR-Y", "XPSNR-C"
     );
+
     for (variant, tally) in variants.iter().zip(&tallies) {
         println!(
             "{:<34} {:>9.3} {:>9.3} {:>9.0} {:>8.3} {:>8.3} {:>8.3} {:>8.3}",

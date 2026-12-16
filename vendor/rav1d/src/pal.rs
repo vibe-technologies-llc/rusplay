@@ -98,6 +98,7 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
                     let src = &tmp[src + 2 * x..][..2];
                     tmp[dst + x] = src[0] | (src[1] << 4)
                 }
+
                 if dst_w < dst_bw {
                     let src = tmp[src + w];
 
@@ -107,6 +108,7 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
 
             &mut tmp[..dst_bw * bh]
         }
+
         PalIdx::Idx { dst, src } => {
             for y in 0..h {
                 let src = &src[y * bw..];
@@ -115,6 +117,7 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
                 for x in 0..dst_w {
                     dst[x] = src[2 * x] | (src[2 * x + 1] << 4)
                 }
+
                 if dst_w < dst_bw {
                     dst[dst_w..dst_bw].fill(0x11 * src[w]);
                 }

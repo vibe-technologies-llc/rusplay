@@ -290,6 +290,7 @@ impl VulkanImporter {
                     self.device.destroy_image(image, None);
                     self.device.free_memory(memory, None);
                 }
+
                 return Err(ScaleError::DmaBufNeedsVulkan);
             };
             unsafe {
@@ -464,6 +465,7 @@ impl Drop for PendingImage<'_> {
             if self.image != vk::Image::null() {
                 self.device.destroy_image(self.image, None);
             }
+
             if self.memory != vk::DeviceMemory::null() {
                 self.device.free_memory(self.memory, None);
             }

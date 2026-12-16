@@ -79,6 +79,7 @@ impl ReplayWindow {
     fn record(&mut self, counter: u64) {
         match self.highest {
             Some(highest) if counter <= highest => self.seen |= 1 << (highest - counter),
+
             Some(highest) => {
                 let shift = counter - highest;
 
@@ -89,6 +90,7 @@ impl ReplayWindow {
                     | 1;
                 self.highest = Some(counter);
             }
+
             None => {
                 self.highest = Some(counter);
                 self.seen = 1;
@@ -392,6 +394,7 @@ mod tests {
         for index in [4, 2, 0, 3, 1] {
             assert!(host.open(&sealed[index]).is_ok());
         }
+
         for datagram in &sealed {
             assert!(matches!(
                 host.open(datagram),

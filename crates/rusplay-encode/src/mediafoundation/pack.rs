@@ -56,6 +56,7 @@ pub(super) fn pack(view: &YuvFrame<'_>, layout: Layout, out: &mut [u8]) {
             pack_luma_8(y, layout, luma);
             pack_chroma_8(u, v, layout, chroma);
         }
+
         BitDepth::Ten | BitDepth::Twelve => {
             pack_luma_16(y, layout, luma);
             pack_chroma_16(u, v, layout, chroma);
@@ -69,6 +70,7 @@ fn pack_luma_8(plane: &YuvPlane<'_>, layout: Layout, out: &mut [u8]) {
         .zip(rows(plane, layout.width))
     {
         target[..layout.width].copy_from_slice(source);
+
         if layout.padded_width > layout.width
             && let Some(&last) = source.last()
         {
@@ -110,6 +112,7 @@ fn pack_luma_16(plane: &YuvPlane<'_>, layout: Layout, out: &mut [u8]) {
         {
             *written = msb_aligned(*sample);
         }
+
         if layout.padded_width > layout.width && row_bytes >= 2 {
             target.copy_within(row_bytes - 2..row_bytes, row_bytes);
         }
@@ -152,6 +155,7 @@ mod tests {
 
         match depth {
             BitDepth::Eight => u16::from(plane.data[at]),
+
             BitDepth::Ten | BitDepth::Twelve => {
                 u16::from_le_bytes([plane.data[at], plane.data[at + 1]])
             }
@@ -161,6 +165,7 @@ mod tests {
     fn packed(out: &[u8], layout: Layout, offset: usize, index: usize) -> u16 {
         match layout.depth {
             BitDepth::Eight => u16::from(out[offset + index]),
+
             BitDepth::Ten | BitDepth::Twelve => {
                 u16::from_le_bytes([out[offset + 2 * index], out[offset + 2 * index + 1]])
                     >> P010_SHIFT
@@ -200,6 +205,7 @@ mod tests {
                 );
             }
         }
+
         for row in 0..layout.chroma_rows {
             let offset = layout.chroma_offset() + row * layout.stride;
 

@@ -16,6 +16,7 @@ fn rps(negative: &[(i32, bool)], positive: &[(i32, bool)]) -> ShortTermRefPicSet
         set.delta_poc_s0[index] = delta;
         set.used_by_curr_pic_s0[index] = used;
     }
+
     for (index, &(delta, used)) in positive.iter().enumerate() {
         set.delta_poc_s1[index] = delta;
         set.used_by_curr_pic_s1[index] = used;
@@ -337,6 +338,7 @@ fn va_references_flag_each_picture_and_invalidate_the_unused_slots() {
         frames[2].flags,
         ffi::VA_PICTURE_HEVC_RPS_LT_CURR | ffi::VA_PICTURE_HEVC_LONG_TERM_REFERENCE
     );
+
     for unused in &frames[3..] {
         assert_eq!(unused.picture_id, INVALID_SURFACE);
         assert_eq!(unused.flags, ffi::VA_PICTURE_HEVC_INVALID);

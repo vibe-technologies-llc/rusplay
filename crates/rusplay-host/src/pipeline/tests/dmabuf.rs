@@ -131,6 +131,7 @@ fn swizzled_dmabuf_formats_read_their_channel_order() {
     );
 
     assert_eq!(reference, red_first);
+
     for (expected, code) in reference.iter().zip(&alpha_last) {
         assert!(
             expected.abs_diff(*code) <= 1,

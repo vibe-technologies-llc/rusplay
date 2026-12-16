@@ -47,6 +47,7 @@ impl AudioSource for ToneSource {
             thread::sleep(timeout);
             return Ok(false);
         }
+
         thread::sleep(wait);
 
         let channels = 2;
@@ -57,6 +58,7 @@ impl AudioSource for ToneSource {
             samples.fill(value);
             self.phase += 1.0;
         }
+
         self.next += self.interval;
 
         Ok(true)

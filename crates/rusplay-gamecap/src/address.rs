@@ -48,6 +48,7 @@ impl fmt::Display for SocketAddress {
             Self::Abstract(name) => {
                 write!(formatter, "{ABSTRACT_PREFIX}{}", name.escape_ascii())
             }
+
             Self::Path(path) => write!(formatter, "{}", path.display()),
         }
     }

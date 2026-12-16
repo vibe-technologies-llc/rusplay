@@ -156,11 +156,13 @@ impl PointerShape<'_> {
                     (false, true) => [OPAQUE, OPAQUE, OPAQUE, OPAQUE],
                 })
             }
+
             PointerKind::Color => {
                 let [blue, green, red, alpha] = self.bgra(x, y)?;
 
                 Some([red, green, blue, alpha])
             }
+
             PointerKind::MaskedColor => {
                 let [blue, green, red, mask] = self.bgra(x, y)?;
                 let inverts = mask == OPAQUE;

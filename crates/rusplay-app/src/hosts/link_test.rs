@@ -70,9 +70,11 @@ pub fn result_lines(result: &LinkTestResult) -> LinkTestLines {
     let suggested = bitrate_text(result.suggested_kbps);
     let headline = match result.outcome {
         LinkTestOutcome::Measured => format!("Clean up to {clean} \u{b7} suggested {suggested}"),
+
         LinkTestOutcome::Ceiling => {
             format!("Clean up to {clean}, the test maximum \u{b7} suggested {suggested}")
         }
+
         LinkTestOutcome::BelowStart => {
             format!("Lossy from the first step, {clean} got through \u{b7} suggested {suggested}")
         }

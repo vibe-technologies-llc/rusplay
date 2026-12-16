@@ -162,26 +162,32 @@ pub fn open_sited(
 
     match &config.encoder {
         rusplay_config::VideoEncoderConfig::Auto(_) => Err(EncodeError::NoEncoderAvailable),
+
         #[cfg(feature = "x264")]
         rusplay_config::VideoEncoderConfig::X264(x264) => {
             Ok(Box::new(x264::X264Encoder::new(config, x264, siting)?))
         }
+
         #[cfg(feature = "x265")]
         rusplay_config::VideoEncoderConfig::X265(x265) => {
             Ok(Box::new(x265::X265Encoder::new(config, x265, siting)?))
         }
+
         #[cfg(feature = "svt-av1")]
         rusplay_config::VideoEncoderConfig::SvtAv1(svt) => {
             Ok(Box::new(svt_av1::SvtAv1Encoder::new(config, svt, siting)?))
         }
+
         #[cfg(all(feature = "vaapi", target_os = "linux"))]
         rusplay_config::VideoEncoderConfig::Vaapi(vaapi) => {
             Ok(Box::new(vaapi::VaapiEncoder::new(config, vaapi, siting)?))
         }
+
         #[cfg(feature = "nvenc")]
         rusplay_config::VideoEncoderConfig::Nvenc(nvenc) => {
             Ok(Box::new(nvenc::NvencEncoder::new(config, nvenc, siting)?))
         }
+
         #[cfg(all(feature = "mediafoundation", windows))]
         rusplay_config::VideoEncoderConfig::MediaFoundation(media) => Ok(Box::new(
             mediafoundation::MediaFoundationEncoder::new(config, media, siting)?,

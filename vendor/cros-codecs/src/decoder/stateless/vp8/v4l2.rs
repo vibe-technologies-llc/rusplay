@@ -98,6 +98,7 @@ impl<V: VideoFrame> StatelessVp8DecoderBackend for V4l2StatelessDecoderBackend<V
                 ref_pictures.push(handle.picture.clone());
                 last_frame_ts = handle.timestamp();
             }
+
             None => (),
         };
 
@@ -106,6 +107,7 @@ impl<V: VideoFrame> StatelessVp8DecoderBackend for V4l2StatelessDecoderBackend<V
                 ref_pictures.push(handle.picture.clone());
                 golden_frame_ts = handle.timestamp();
             }
+
             None => (),
         };
 
@@ -114,6 +116,7 @@ impl<V: VideoFrame> StatelessVp8DecoderBackend for V4l2StatelessDecoderBackend<V
                 ref_pictures.push(handle.picture.clone());
                 alt_frame_ts = handle.timestamp();
             }
+
             None => (),
         };
 

@@ -84,10 +84,12 @@ pub(super) fn crc32(parts: &[&[u8]]) -> u32 {
 
     for byte in parts.iter().flat_map(|part| part.iter()) {
         crc ^= u32::from(*byte);
+
         for _ in 0..8 {
             let carry = crc & 1;
 
             crc >>= 1;
+
             if carry != 0 {
                 crc ^= CRC32_POLYNOMIAL;
             }
@@ -120,6 +122,7 @@ pub(super) fn trigger_report(
 
     match bus {
         HidBus::Usb => report[0] = USB_REPORT_ID,
+
         HidBus::Bluetooth => {
             report[0] = BLUETOOTH_REPORT_ID;
             report[1] = (sequence & 0x0f) << BLUETOOTH_SEQUENCE_SHIFT;

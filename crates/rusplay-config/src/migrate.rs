@@ -23,12 +23,15 @@ pub fn unpin_legacy_defaults(config: &mut Config) {
     if video.frame_rate == FrameRateChoice::Fixed(LEGACY_FRAME_RATE) {
         video.frame_rate = FrameRateChoice::Auto;
     }
+
     if video.codec.fixed() == Some(LEGACY_CODEC) {
         video.codec = CodecChoice::Auto;
     }
+
     if video.pixel_format.chroma.fixed() == Some(LEGACY_CHROMA) {
         video.pixel_format.chroma = ChromaChoice::Auto;
     }
+
     if video.pixel_format.depth.fixed() == Some(LEGACY_DEPTH) {
         video.pixel_format.depth = DepthChoice::Auto;
     }
@@ -71,6 +74,7 @@ pub fn retune_legacy_deband(config: &mut Config) {
     if is_legacy(deband.threshold) {
         deband.threshold = retuned.threshold;
     }
+
     if is_legacy(deband.chroma_threshold) {
         deband.chroma_threshold = retuned.chroma_threshold;
     }

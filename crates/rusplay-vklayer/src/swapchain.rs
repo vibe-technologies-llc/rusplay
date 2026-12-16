@@ -118,6 +118,7 @@ impl Swapchain {
             if !idle {
                 return None;
             }
+
             unsafe { self.retire_exports(device) };
         }
 
@@ -139,6 +140,7 @@ impl Swapchain {
                     link.register(exports.generation, Arc::clone(&exports.states));
                     self.exports = Some(exports);
                 }
+
                 Err(error) => {
                     self.refused = formats.connection;
                     self.report(&error);
@@ -261,6 +263,7 @@ pub(crate) unsafe extern "system" fn create_swapchain(
     if !capturable {
         result = unsafe { next(device, info, allocator, out) };
     }
+
     if result != vk::Result::SUCCESS {
         return result;
     }
@@ -364,6 +367,7 @@ pub(crate) unsafe extern "system" fn queue_present(
             replaced.p_wait_semaphores = waits.as_ptr();
             unsafe { next(queue, &raw const replaced) }
         }
+
         None => unsafe { next(queue, info) },
     }
 }

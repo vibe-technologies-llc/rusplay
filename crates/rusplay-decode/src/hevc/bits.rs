@@ -50,6 +50,7 @@ impl<'a> Bits<'a> {
             byte = self.raw_byte()?;
             self.window = NO_ZEROS;
         }
+
         self.window = (self.window << 8) | u16::from(byte);
         self.current = byte;
         self.left = 8;
@@ -61,6 +62,7 @@ impl<'a> Bits<'a> {
         if self.left == 0 {
             self.load_byte()?;
         }
+
         self.left -= 1;
 
         Ok((self.current >> self.left) & 1 == 1)
@@ -93,6 +95,7 @@ impl<'a> Bits<'a> {
 
         while !self.bit()? {
             zeros += 1;
+
             if zeros > MAX_ZERO_PREFIX {
                 return Err(Stop::ParserRejects);
             }

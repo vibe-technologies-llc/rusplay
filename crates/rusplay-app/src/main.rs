@@ -49,14 +49,17 @@ fn main() -> ExitCode {
             run(launch);
             ExitCode::SUCCESS
         }
+
         Ok(Command::Help) => {
             print!("{HELP}");
             ExitCode::SUCCESS
         }
+
         Ok(Command::Version) => {
             println!("{VERSION}");
             ExitCode::SUCCESS
         }
+
         Err(error) => {
             report(&error);
             ExitCode::from(USAGE_EXIT_CODE)
@@ -106,6 +109,7 @@ fn run(launch: Launch) {
 
         cx.spawn(async move |cx| match opening.await {
             Ok(_) => cx.update(|cx| cx.activate(true)),
+
             Err(error) => {
                 eprintln!("rusplay: could not open the window: {error:#}");
                 cx.update(|cx| cx.quit());

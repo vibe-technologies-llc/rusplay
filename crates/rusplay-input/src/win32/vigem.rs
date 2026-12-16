@@ -141,6 +141,7 @@ mod tests {
                     hardware::missing("the ViGEmBus driver is not installed");
                     return;
                 }
+
                 other => other.unwrap(),
             }
 

@@ -69,10 +69,12 @@ fn prep_rust<BD: BitDepth>(
     bd: BD,
 ) {
     let intermediate_bits = bd.get_intermediate_bits();
+
     for y in 0..h {
         let src = src + y as isize * src.pixel_stride::<BD>();
         let src = &*src.slice::<BD>(w);
         let tmp = &mut tmp[y * w..][..w];
+
         for x in 0..w {
             tmp[x] = BD::sub_prep_bias(src[x].as_::<i32>() << intermediate_bits)
         }
@@ -167,6 +169,7 @@ fn put_8tap_rust<BD: BitDepth>(
 
             for y in 0..tmp_h {
                 let src = src + (y as isize - 3) * src.pixel_stride::<BD>();
+
                 for x in 0..w {
                     mid[y][x] = filter_8tap::<BD>(src, x, fh, 1)
                         .rnd(6 - intermediate_bits)
@@ -177,6 +180,7 @@ fn put_8tap_rust<BD: BitDepth>(
             for y in 0..h {
                 let dst = dst + y as isize * dst.pixel_stride::<BD>();
                 let dst = &mut *dst.slice_mut::<BD>(w);
+
                 for x in 0..w {
                     dst[x] = filter_8tap_mid(&mid[y..], x, fv)
                         .rnd(6 + intermediate_bits)
@@ -188,6 +192,7 @@ fn put_8tap_rust<BD: BitDepth>(
                 let src = src + y as isize * src.pixel_stride::<BD>();
                 let dst = dst + y as isize * dst.pixel_stride::<BD>();
                 let dst = &mut *dst.slice_mut::<BD>(w);
+
                 for x in 0..w {
                     dst[x] = filter_8tap::<BD>(src, x, fh, 1)
                         .rnd2(6, intermediate_rnd)
@@ -200,6 +205,7 @@ fn put_8tap_rust<BD: BitDepth>(
             let src = src + y as isize * src.pixel_stride::<BD>();
             let dst = dst + y as isize * dst.pixel_stride::<BD>();
             let dst = &mut *dst.slice_mut::<BD>(w);
+
             for x in 0..w {
                 dst[x] = filter_8tap::<BD>(src, x, fv, src.pixel_stride::<BD>())
                     .rnd(6)
@@ -250,6 +256,7 @@ fn put_8tap_scaled_rust<BD: BitDepth>(
     }
 
     let mut mid = &mut mid[..];
+
     for y in 0..h {
         let fv = get_filter(my >> 6, h, v_filter_type);
 
@@ -261,6 +268,7 @@ fn put_8tap_scaled_rust<BD: BitDepth>(
                 Some(fv) => filter_8tap_mid(mid, x, fv)
                     .rnd(6 + intermediate_bits)
                     .clip(bd),
+
                 None => {
                     bd.iclip_pixel((i32::from(mid[3][x]) + intermediate_rnd) >> intermediate_bits)
                 }
@@ -295,6 +303,7 @@ fn prep_8tap_rust<BD: BitDepth>(
 
             for y in 0..tmp_h {
                 let src = src + (y as isize - 3) * src.pixel_stride::<BD>();
+
                 for x in 0..w {
                     mid[y][x] = filter_8tap::<BD>(src, x, fh, 1)
                         .rnd(6 - intermediate_bits)
@@ -304,6 +313,7 @@ fn prep_8tap_rust<BD: BitDepth>(
 
             for y in 0..h {
                 let tmp = &mut tmp[y * w..][..w];
+
                 for x in 0..w {
                     tmp[x] = filter_8tap_mid(&mid[y..], x, fv)
                         .rnd(6)
@@ -314,6 +324,7 @@ fn prep_8tap_rust<BD: BitDepth>(
             for y in 0..h {
                 let src = src + y as isize * src.pixel_stride::<BD>();
                 let tmp = &mut tmp[y * w..][..w];
+
                 for x in 0..w {
                     tmp[x] = filter_8tap::<BD>(src, x, fh, 1)
                         .rnd(6 - intermediate_bits)
@@ -325,6 +336,7 @@ fn prep_8tap_rust<BD: BitDepth>(
         for y in 0..h {
             let src = src + y as isize * src.pixel_stride::<BD>();
             let tmp = &mut tmp[y * w..][..w];
+
             for x in 0..w {
                 tmp[x] = filter_8tap::<BD>(src, x, fv, src.pixel_stride::<BD>())
                     .rnd(6 - intermediate_bits)
@@ -357,6 +369,7 @@ fn prep_8tap_scaled_rust<BD: BitDepth>(
         let src = src + (y as isize - 3) * src.pixel_stride::<BD>();
         let mut imx = mx;
         let mut ioff = 0;
+
         for x in 0..w {
             let fh = get_filter(imx >> 6, w, h_filter_type);
 
@@ -373,6 +386,7 @@ fn prep_8tap_scaled_rust<BD: BitDepth>(
     }
 
     let mut mid = &mut mid[..];
+
     for y in 0..h {
         let tmp = &mut tmp[y * w..][..w];
         let fv = get_filter(my >> 6, h, v_filter_type);
@@ -386,6 +400,7 @@ fn prep_8tap_scaled_rust<BD: BitDepth>(
             }
             .sub_prep_bias::<BD>()
         }
+
         my += dy;
         mid = &mut mid[(my >> 10)..];
         my &= 0x3ff;
@@ -433,15 +448,18 @@ fn put_bilin_rust<BD: BitDepth>(
 
             for y in 0..tmp_h {
                 let src = src + y as isize * src.pixel_stride::<BD>();
+
                 for x in 0..w {
                     mid[y][x] = filter_bilin::<BD>(src, x, mx, 1)
                         .rnd(4 - intermediate_bits)
                         .get();
                 }
             }
+
             for y in 0..h {
                 let dst = dst + y as isize * dst.pixel_stride::<BD>();
                 let dst = &mut *dst.slice_mut::<BD>(w);
+
                 for x in 0..w {
                     dst[x] = filter_bilin_mid(&mid[y..], x, my)
                         .rnd(4 + intermediate_bits)
@@ -453,6 +471,7 @@ fn put_bilin_rust<BD: BitDepth>(
                 let src = src + y as isize * src.pixel_stride::<BD>();
                 let dst = dst + y as isize * dst.pixel_stride::<BD>();
                 let dst = &mut *dst.slice_mut::<BD>(w);
+
                 for x in 0..w {
                     dst[x] = filter_bilin::<BD>(src, x, mx, 1)
                         .rnd(4 - intermediate_bits)
@@ -466,6 +485,7 @@ fn put_bilin_rust<BD: BitDepth>(
             let src = src + y as isize * src.pixel_stride::<BD>();
             let dst = dst + y as isize * dst.pixel_stride::<BD>();
             let dst = &mut *dst.slice_mut::<BD>(w);
+
             for x in 0..w {
                 dst[x] = filter_bilin::<BD>(src, x, my, src.pixel_stride::<BD>())
                     .rnd(4)
@@ -508,6 +528,7 @@ fn put_bilin_scaled_rust<BD: BitDepth>(
     }
 
     let mut mid = &mut mid[..];
+
     for y in 0..h {
         let dst = dst + y as isize * dst.pixel_stride::<BD>();
         let dst = &mut *dst.slice_mut::<BD>(w);
@@ -542,14 +563,17 @@ fn prep_bilin_rust<BD: BitDepth>(
 
             for y in 0..tmp_h {
                 let src = src + y as isize * src.pixel_stride::<BD>();
+
                 for x in 0..w {
                     mid[y][x] = filter_bilin::<BD>(src, x, mx, 1)
                         .rnd(4 - intermediate_bits)
                         .get();
                 }
             }
+
             for y in 0..h {
                 let tmp = &mut tmp[y * w..][..w];
+
                 for x in 0..w {
                     tmp[x] = filter_bilin_mid(&mid[y..], x, my)
                         .rnd(4)
@@ -560,6 +584,7 @@ fn prep_bilin_rust<BD: BitDepth>(
             for y in 0..h {
                 let src = src + y as isize * src.pixel_stride::<BD>();
                 let tmp = &mut tmp[y * w..][..w];
+
                 for x in 0..w {
                     tmp[x] = filter_bilin::<BD>(src, x, mx, 1)
                         .rnd(4 - intermediate_bits)
@@ -571,6 +596,7 @@ fn prep_bilin_rust<BD: BitDepth>(
         for y in 0..h {
             let src = src + y as isize * src.pixel_stride::<BD>();
             let tmp = &mut tmp[y * w..][..w];
+
             for x in 0..w {
                 tmp[x] = filter_bilin::<BD>(src, x, my, src.pixel_stride::<BD>())
                     .rnd(4 - intermediate_bits)
@@ -613,6 +639,7 @@ fn prep_bilin_scaled_rust<BD: BitDepth>(
     }
 
     let mut mid = &mut mid[..];
+
     for y in 0..h {
         let tmp = &mut tmp[y * w..][..w];
 
@@ -641,9 +668,11 @@ fn avg_rust<BD: BitDepth>(
     let rnd = (1 << intermediate_bits) + i32::from(BD::PREP_BIAS) * 2;
     let tmp1 = &tmp1[..w * h];
     let tmp2 = &tmp2[..w * h];
+
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
+
         for x in 0..w {
             dst[x] = bd.iclip_pixel(
                 ((tmp1[y * w + x] as i32 + tmp2[y * w + x] as i32 + rnd) >> sh).to::<i32>(),
@@ -666,9 +695,11 @@ fn w_avg_rust<BD: BitDepth>(
     let rnd = (8 << intermediate_bits) + i32::from(BD::PREP_BIAS) * 16;
     let tmp1 = &tmp1[..w * h];
     let tmp2 = &tmp2[..w * h];
+
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
+
         for x in 0..w {
             dst[x] = bd.iclip_pixel(
                 (tmp1[y * w + x] as i32 * weight + tmp2[y * w + x] as i32 * (16 - weight) + rnd)
@@ -692,9 +723,11 @@ fn mask_rust<BD: BitDepth>(
     let rnd = (32 << intermediate_bits) + i32::from(BD::PREP_BIAS) * 64;
     let tmp1 = &tmp1[..w * h];
     let tmp2 = &tmp2[..w * h];
+
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
+
         for x in 0..w {
             dst[x] = bd.iclip_pixel(
                 (tmp1[y * w + x] as i32 * mask[y * w + x] as i32
@@ -721,6 +754,7 @@ fn blend_rust<BD: BitDepth>(
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
+
         for x in 0..w {
             dst[x] = blend_px::<BD>(dst[x], tmp[y * w + x], mask[y * w + x]);
         }
@@ -735,11 +769,13 @@ fn blend_v_rust<BD: BitDepth>(
 ) {
     let mask = &dav1d_obmc_masks.0[w..];
     let tmp = &tmp[..w * h];
+
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst_w = w * 3 >> 2;
 
         let dst = &mut *dst.slice_mut::<BD>(dst_w);
+
         for x in 0..dst_w {
             dst[x] = blend_px::<BD>(dst[x], tmp[y * w + x], mask[x]);
         }
@@ -755,9 +791,11 @@ fn blend_h_rust<BD: BitDepth>(
     let mask = &dav1d_obmc_masks.0[h..];
     let h = h * 3 >> 2;
     let tmp = &tmp[..w * h];
+
     for y in 0..h {
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
+
         for x in 0..w {
             dst[x] = blend_px::<BD>(dst[x], tmp[y * w + x], mask[y]);
         }
@@ -788,6 +826,7 @@ fn w_mask_rust<BD: BitDepth>(
 
     let mask_sh = bitdepth + intermediate_bits - 4;
     let mask_rnd = 1 << (mask_sh - 5);
+
     for (h, (tmp1, tmp2)) in iter::zip(tmp1.chunks_exact(w), tmp2.chunks_exact(w))
         .take(h)
         .enumerate()
@@ -827,10 +866,12 @@ fn w_mask_rust<BD: BitDepth>(
             } else {
                 mask[x] = m;
             }
+
             x += 1;
         }
 
         dst += dst.pixel_stride::<BD>();
+
         if !ss_ver || h & 1 != 0 {
             mask = &mut mask[w >> ss_hor as usize..];
         }
@@ -854,6 +895,7 @@ fn warp_affine_8x8_rust<BD: BitDepth>(
     for y in 0..H {
         let src = src + (y as isize - 3) * src.pixel_stride::<BD>();
         let mx = mx + y as i32 * abcd[1] as i32;
+
         for x in 0..W {
             let tmx = mx + x as i32 * abcd[0] as i32;
             let filter = &dav1d_mc_warp_filter[(64 + (tmx + 512 >> 10)) as usize];
@@ -872,6 +914,7 @@ fn warp_affine_8x8_rust<BD: BitDepth>(
         let my = my + y as i32 * abcd[3] as i32;
         let dst = dst + y as isize * dst.pixel_stride::<BD>();
         let dst = &mut *dst.slice_mut::<BD>(W);
+
         for x in 0..W {
             let tmy = my + x as i32 * abcd[2] as i32;
             let filter = &dav1d_mc_warp_filter[(64 + (tmy + 512 >> 10)) as usize];
@@ -907,6 +950,7 @@ fn warp_affine_8x8t_rust<BD: BitDepth>(
     for y in 0..H {
         let src = src + (y as isize - 3) * src.pixel_stride::<BD>();
         let mx = mx + y as i32 * abcd[1] as i32;
+
         for x in 0..W {
             let tmx = mx + x as i32 * abcd[0] as i32;
             let filter = &dav1d_mc_warp_filter[(64 + (tmx + 512 >> 10)) as usize];
@@ -924,6 +968,7 @@ fn warp_affine_8x8t_rust<BD: BitDepth>(
     for y in 0..H - 7 {
         let tmp = &mut tmp[y * tmp_stride..][..W];
         let my = my + y as i32 * abcd[3] as i32;
+
         for x in 0..W {
             let tmy = my + x as i32 * abcd[2] as i32;
             let filter = &dav1d_mc_warp_filter[(64 + (tmy + 512 >> 10)) as usize];
@@ -996,6 +1041,7 @@ fn emu_edge_rust<BD: BitDepth>(
 
             BD::pixel_set(&mut dst[blk + left_ext + center_w..], val, right_ext);
         }
+
         r#ref += ref_stride;
         blk += dst_stride;
     }
@@ -1012,6 +1058,7 @@ fn emu_edge_rust<BD: BitDepth>(
 
     // copy bottom
     dst_off += center_h * dst_stride;
+
     for _ in 0..bottom_ext {
         let (front, back) = dst.split_at_mut(dst_off);
 
@@ -1031,6 +1078,7 @@ fn resize_rust<BD: BitDepth>(
     bd: BD,
 ) {
     let max = src_w as i32 - 1;
+
     for y in 0..h {
         let mut mx = mx0;
         let mut src_x = -1 - 3;
@@ -1041,6 +1089,7 @@ fn resize_rust<BD: BitDepth>(
             PicOrBuf::Pic(pic) => &mut *pic.slice_mut::<BD, _>((dst.offset.., ..dst_w)),
             PicOrBuf::Buf(buf) => &mut *buf.mut_slice_as((dst.offset.., ..dst_w)),
         };
+
         for dst_x in 0..dst_w {
             let f = &dav1d_resize_filter[(mx >> 8) as usize];
 

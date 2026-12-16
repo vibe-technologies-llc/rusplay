@@ -46,9 +46,11 @@ impl InputEvent {
         TAG_LEN
             + match self {
                 Self::Key { .. } | Self::PointerButton { .. } => U32_LEN + BOOL_LEN,
+
                 Self::PointerMotion { .. } | Self::PointerAbsolute { .. } | Self::Scroll { .. } => {
                     2 * F64_LEN
                 }
+
                 Self::Gamepad { event, .. } => GAMEPAD_HEADER_LEN + gamepad_payload_len(*event),
                 Self::Locks(_) => LOCKS_LEN,
                 Self::Touch { event, .. } => TOUCH_SLOT_LEN + touch_payload_len(*event),
@@ -63,35 +65,42 @@ impl InputEvent {
                 out.extend_from_slice(&keycode.to_le_bytes());
                 out.push(u8::from(pressed));
             }
+
             Self::PointerMotion { dx, dy } => {
                 out.push(TAG_POINTER_MOTION);
                 out.extend_from_slice(&dx.to_le_bytes());
                 out.extend_from_slice(&dy.to_le_bytes());
             }
+
             Self::PointerAbsolute { x, y } => {
                 out.push(TAG_POINTER_ABSOLUTE);
                 out.extend_from_slice(&x.to_le_bytes());
                 out.extend_from_slice(&y.to_le_bytes());
             }
+
             Self::PointerButton { button, pressed } => {
                 out.push(TAG_POINTER_BUTTON);
                 out.extend_from_slice(&button.to_le_bytes());
                 out.push(u8::from(pressed));
             }
+
             Self::Scroll { dx, dy } => {
                 out.push(TAG_SCROLL);
                 out.extend_from_slice(&dx.to_le_bytes());
                 out.extend_from_slice(&dy.to_le_bytes());
             }
+
             Self::Gamepad { slot, event } => {
                 out.push(TAG_GAMEPAD);
                 out.push(slot);
                 encode_gamepad(event, out);
             }
+
             Self::Locks(locks) => {
                 out.push(TAG_LOCKS);
                 out.push(locks.to_bits());
             }
+
             Self::Touch { slot, event } => encode_touch(slot, event, out),
         }
     }
@@ -125,9 +134,11 @@ impl InputEvent {
                 event: decode_gamepad(&mut reader)?,
             },
             TAG_LOCKS => Self::Locks(LockState::from_bits(reader.u8()?)?),
+
             tag @ (TAG_TOUCH_DOWN | TAG_TOUCH_MOTION | TAG_TOUCH_UP | TAG_TOUCH_CANCEL) => {
                 decode_touch(tag, &mut reader)?
             }
+
             tag => return Err(InputError::WireUnknownTag(tag)),
         };
 
@@ -154,6 +165,7 @@ fn encode_touch(slot: u8, event: TouchEvent, out: &mut Vec<u8>) {
 
     out.push(tag);
     out.push(slot);
+
     if let Some((x, y)) = position {
         out.extend_from_slice(&x.to_le_bytes());
         out.extend_from_slice(&y.to_le_bytes());
@@ -189,9 +201,11 @@ fn gamepad_payload_len(event: GamepadEvent) -> usize {
         GamepadEvent::Button { .. } => PAD_BUTTON_LEN,
         GamepadEvent::Axis { .. } => PAD_AXIS_LEN,
         GamepadEvent::Sensor { .. } => PAD_SENSOR_LEN,
+
         GamepadEvent::TouchpadDown { .. } | GamepadEvent::TouchpadMotion { .. } => {
             PAD_TOUCHPAD_POSITION_LEN
         }
+
         GamepadEvent::TouchpadUp { .. } => PAD_TOUCHPAD_UP_LEN,
     }
 }
@@ -200,29 +214,36 @@ fn encode_gamepad(event: GamepadEvent, out: &mut Vec<u8>) {
     match event {
         GamepadEvent::Connected => out.push(PAD_CONNECTED),
         GamepadEvent::Disconnected => out.push(PAD_DISCONNECTED),
+
         GamepadEvent::Button { button, pressed } => {
             out.push(PAD_BUTTON);
             out.extend_from_slice(&button.0.to_le_bytes());
             out.push(u8::from(pressed));
         }
+
         GamepadEvent::Axis { axis, value } => {
             out.push(PAD_AXIS);
             out.push(axis.0);
             out.extend_from_slice(&value.to_le_bytes());
         }
+
         GamepadEvent::Sensor { sensor, x, y, z } => {
             out.push(PAD_SENSOR);
             out.push(sensor_kind_byte(sensor));
+
             for value in [x, y, z] {
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
+
         GamepadEvent::TouchpadDown { finger, x, y } => {
             encode_touchpad_position(PAD_TOUCHPAD_DOWN, finger, x, y, out);
         }
+
         GamepadEvent::TouchpadMotion { finger, x, y } => {
             encode_touchpad_position(PAD_TOUCHPAD_MOTION, finger, x, y, out);
         }
+
         GamepadEvent::TouchpadUp { finger } => {
             out.push(PAD_TOUCHPAD_UP);
             out.push(finger);

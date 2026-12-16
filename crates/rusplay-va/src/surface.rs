@@ -136,6 +136,7 @@ impl Surface {
 
         layer.drm_format = import.drm_fourcc;
         layer.num_planes = c_uint_of(import.planes.len().min(MAX_PLANES));
+
         for (index, plane) in import.planes.iter().enumerate().take(layer.offset.len()) {
             layer.object_index[index] = plane.object;
             layer.offset[index] = plane.offset;

@@ -514,6 +514,7 @@ fn va_picture_and_slice_parameters_follow_the_stream_state() {
                 assert_eq!(reference.TopFieldOrderCnt, step.order - 2);
                 assert_eq!(listed.picture_id, referenced.recon);
                 assert_eq!(listed.flags, flags);
+
                 for position in 0..2 {
                     let entry = picture_parameters.ReferenceFrames[position + 1];
                     match kept.get(position) {
@@ -522,6 +523,7 @@ fn va_picture_and_slice_parameters_follow_the_stream_state() {
                             assert_eq!(entry.flags, ffi::VA_PICTURE_H264_LONG_TERM_REFERENCE);
                             assert_eq!(usize::try_from(entry.frame_idx).unwrap(), *slot);
                         }
+
                         None => assert_eq!(entry.flags, ffi::VA_PICTURE_H264_INVALID),
                     }
                 }
@@ -643,10 +645,12 @@ fn candidates_carry_mmco_and_the_next_frame_references_them_long_term() {
                 slice.RefPicList0[0].flags,
                 ffi::VA_PICTURE_H264_SHORT_TERM_REFERENCE
             );
+
             for entry in &parameters.ReferenceFrames[1..3] {
                 assert_eq!(entry.flags, ffi::VA_PICTURE_H264_LONG_TERM_REFERENCE);
             }
         }
+
         walked += 1;
     });
 
@@ -956,6 +960,7 @@ fn packed_headers_are_escaped_and_whole_bytes() {
                 assert_eq!(packed.bits, packed.bytes.len() * 8);
                 assert_ne!(*packed.bytes.last().unwrap(), 0);
             }
+
             for keyframe in [true, false] {
                 assert_no_start_code_emulation(&stream.slice_header(keyframe).bytes);
             }

@@ -123,9 +123,11 @@ impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             EncodeError::Unsupported => write!(f, "unsupported"),
+
             EncodeError::InvalidInternalState => {
                 write!(f, "invalid internal state. This is likely a bug.")
             }
+
             EncodeError::StatelessBackendError(x) => write!(f, "{}", x.to_string()),
             EncodeError::StatefulBackendError(x) => write!(f, "{}", x.to_string()),
             EncodeError::H264SynthesizerError(x) => write!(f, "{}", x.to_string()),
@@ -200,12 +202,14 @@ pub fn simple_encode_loop<H>(
 ) -> EncodeResult<()> {
     for (meta, handle) in frame_producer.by_ref() {
         encoder.encode(meta, handle)?;
+
         while let Some(coded) = encoder.poll()? {
             coded_consumer(coded);
         }
     }
 
     encoder.drain()?;
+
     while let Some(coded) = encoder.poll()? {
         coded_consumer(coded);
     }

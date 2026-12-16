@@ -334,6 +334,7 @@ fn generate_grain_y_rust<BD: BitDepth>(
                     if dx == ar_lag && dy == ar_lag {
                         break;
                     }
+
                     sum += coeff[0] as c_int * buf_val.as_::<c_int>();
                     coeff = &coeff[1..];
                 }
@@ -459,16 +460,19 @@ fn generate_grain_uv_rust<BD: BitDepth>(
                             assume(luma_y < GRAIN_HEIGHT + 1 - 1);
                             assume(luma_x < GRAIN_WIDTH - 1);
                         }
+
                         for i in 0..1 + is_sub.y as usize {
                             for j in 0..1 + is_sub.x as usize {
                                 luma += buf_y[luma_y + i][luma_x + j].as_::<c_int>();
                             }
                         }
+
                         luma = round2(luma, is_sub.y as u8 + is_sub.x as u8);
 
                         sum += luma * coeff[0] as c_int;
                         break;
                     }
+
                     sum += coeff[0] as c_int * buf_val.as_::<c_int>();
                     coeff = &coeff[1..];
                 }
@@ -668,6 +672,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
                 dst[x] = noise_y(src[x], grain);
             }
         }
+
         for y in 0..ystart {
             let src = &*src_row_y(y);
             let dst = &mut *dst_row_y(y);
@@ -841,6 +846,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
                 dst[x] = noise_uv(src[x], grain, &luma[x << sx..]);
             }
         }
+
         for y in 0..ystart {
             let luma = &*luma_row_uv(y);
             let src = &*src_row_uv(y);
@@ -1072,6 +1078,7 @@ mod neon {
             if data.overlap_flag && row_num != 0 {
                 r#type |= 1; // overlap y
             }
+
             if data.overlap_flag && bx != 0 {
                 r#type |= 2; // overlap x
             }
@@ -1261,9 +1268,11 @@ mod neon {
             if data.overlap_flag && row_num != 0 {
                 r#type |= 1; // overlap y
             }
+
             if data.overlap_flag && bx != 0 {
                 r#type |= 2; // overlap x
             }
+
             if data.chroma_scaling_from_luma {
                 r#type |= 4;
             }

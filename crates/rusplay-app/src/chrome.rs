@@ -90,6 +90,7 @@ pub fn frame(window: &mut Window, body: Stateful<Div>) -> AnyElement {
         .on_mouse_move(|_, window, _| window.refresh())
         .on_mouse_down(MouseButton::Left, move |event, window, _| {
             let size = window.window_bounds().get_bounds().size;
+
             if let Some(edge) = resize_edge(event.position, inset, size, tiling) {
                 window.start_window_resize(edge);
             }
@@ -270,6 +271,7 @@ fn close_glyph() -> impl IntoElement {
             cross.line_to(bounds.bottom_right());
             cross.move_to(bounds.top_right());
             cross.line_to(bounds.bottom_left());
+
             if let Ok(path) = cross.build() {
                 window.paint_path(path, theme::text_muted());
             }

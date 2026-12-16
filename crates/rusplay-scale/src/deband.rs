@@ -36,17 +36,21 @@ impl DebandSettings {
         if !DEBAND_ITERATIONS.contains(&self.iterations) {
             return Err(ScaleError::DebandIterationsOutOfRange(self.iterations));
         }
+
         if !DEBAND_RADIUS.contains(&self.radius) {
             return Err(ScaleError::DebandRadiusOutOfRange(self.radius));
         }
+
         if !DEBAND_THRESHOLD.contains(&self.threshold) {
             return Err(ScaleError::DebandThresholdOutOfRange(self.threshold));
         }
+
         if !DEBAND_THRESHOLD.contains(&self.chroma_threshold) {
             return Err(ScaleError::DebandChromaThresholdOutOfRange(
                 self.chroma_threshold,
             ));
         }
+
         if !DEBAND_LIMIT.contains(&self.limit) {
             return Err(ScaleError::DebandLimitOutOfRange(self.limit));
         }

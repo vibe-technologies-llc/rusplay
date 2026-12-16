@@ -211,6 +211,7 @@ impl BitrateSteering {
 
         self.settings.preferred_kbps = kbps;
         self.restart(now);
+
         if let Some(kbps) = self.wanted_kbps() {
             self.outbox.queue(kbps);
         }

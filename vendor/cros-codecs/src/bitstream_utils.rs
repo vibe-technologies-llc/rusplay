@@ -56,7 +56,9 @@ impl fmt::Display for ReadBitsError {
             ReadBitsError::TooManyBitsRequested(bits) => {
                 write!(f, "more than 31 ({}) bits were requested", bits)
             }
+
             ReadBitsError::GetByte(_) => write!(f, "failed to advance the current byte"),
+
             ReadBitsError::ConversionFailed => {
                 write!(f, "failed to convert read input to target type")
             }
@@ -202,6 +204,7 @@ impl<'a> BitReader<'a> {
 
         while self.read_bits::<u32>(1)? == 0 {
             num_bits += 1;
+
             if num_bits > 31 {
                 return Err("invalid stream".into());
             }
@@ -286,6 +289,7 @@ impl<'a> BitReader<'a> {
                 // We need another 3 bytes before another epb can happen.
                 self.prev_two_bytes = 0xffff;
             }
+
             self.prev_two_bytes = (self.prev_two_bytes << 8) | u16::from(byte);
         }
 

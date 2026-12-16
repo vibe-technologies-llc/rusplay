@@ -98,6 +98,7 @@ pub(crate) fn negotiated_format(id: u32, param: Option<&Pod>) -> Option<Negotiat
     let mut info = AudioInfoRaw::new();
 
     info.parse(param).ok()?;
+
     if info.format() != AudioFormat::F32LE {
         return None;
     }
@@ -146,10 +147,12 @@ impl PipewireThread {
 
         match startup_receiver.recv_timeout(STARTUP_TIMEOUT) {
             Ok(Ok(format)) => Ok((running, format)),
+
             Ok(Err(error)) => {
                 running.stop();
                 Err(error)
             }
+
             Err(_) => {
                 running.stop();
                 Err(AudioError::PipeWireStartupTimeout {
@@ -165,6 +168,7 @@ impl PipewireThread {
 
     fn stop(&mut self) {
         let _ = self.quit.send(());
+
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }

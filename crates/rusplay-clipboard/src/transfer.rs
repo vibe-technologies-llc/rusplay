@@ -66,13 +66,17 @@ impl ReadJob {
         loop {
             match read(&self.fd, &mut buffer) {
                 Ok(0) => return ReadStep::Done,
+
                 Ok(count) => {
                     if self.bytes.len() + count > self.max_bytes {
                         return ReadStep::Abandoned;
                     }
+
                     self.bytes.extend_from_slice(&buffer[..count]);
                 }
+
                 Err(Errno::INTR) => {}
+
                 Err(Errno::AGAIN) => {
                     return if now >= self.deadline {
                         ReadStep::Abandoned
@@ -80,6 +84,7 @@ impl ReadJob {
                         ReadStep::Pending
                     };
                 }
+
                 Err(_) => return ReadStep::Abandoned,
             }
         }
@@ -103,6 +108,7 @@ pub(crate) fn write_all(fd: &OwnedFd, mut bytes: &[u8], timeout: Duration) -> io
         match write(fd, bytes) {
             Ok(count) => bytes = &bytes[count..],
             Err(Errno::INTR) => {}
+
             Err(Errno::AGAIN) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
 
@@ -120,6 +126,7 @@ pub(crate) fn write_all(fd: &OwnedFd, mut bytes: &[u8], timeout: Duration) -> io
                     Err(errno) => return Err(errno.into()),
                 }
             }
+
             Err(errno) => return Err(errno.into()),
         }
     }

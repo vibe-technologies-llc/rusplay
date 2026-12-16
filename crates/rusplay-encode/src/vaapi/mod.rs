@@ -266,6 +266,7 @@ fn select(
         }
 
         let entrypoints = display.entrypoints(profile.va())?;
+
         for entrypoint in preferred_entrypoints(low_power) {
             if !entrypoints.contains(&entrypoint) {
                 continue;
@@ -276,6 +277,7 @@ fn select(
                 entrypoint,
                 [ffi::VAConfigAttribType_VAConfigAttribRTFormat],
             )?;
+
             if rt_formats.is_some_and(|formats| formats & rt_format(format) != 0) {
                 return Ok(Some(Selection {
                     profile,
@@ -430,6 +432,7 @@ impl Device {
         if let Some(width) = max_width {
             limits.max.width = limits.max.width.min(width);
         }
+
         if let Some(height) = max_height {
             limits.max.height = limits.max.height.min(height);
         }
@@ -686,6 +689,7 @@ impl Session {
     ) -> Result<SurfaceId, EncodeError> {
         let upload = match &mut self.upload {
             Some(upload) => upload,
+
             empty => {
                 let format = surface_format(view.format);
                 let extent = coded_extent(view.resolution);
@@ -859,6 +863,7 @@ fn rate_buffers(settings: &Settings, context: &Context) -> Result<Vec<Buffer>, E
     let target_percentage = match settings.rate_control {
         RateControl::ConstantQuality { .. } => return Ok(Vec::new()),
         RateControl::Cbr => 100,
+
         RateControl::Vbr { .. } => {
             (u64::from(settings.bitrate_kbps) * 100 / u64::from(peak.max(1))).clamp(1, 100)
         }
@@ -1021,6 +1026,7 @@ impl VaapiEncoder {
 
         if keyframe {
             session.index = 0;
+
             if let Some(cadence) = &mut session.refresh {
                 cadence.restart();
             }
@@ -1047,9 +1053,11 @@ impl VaapiEncoder {
         let mut buffers = Vec::new();
 
         buffers.extend(codec_buffers.sequence);
+
         if std::mem::take(rate_changed) || keyframe {
             buffers.extend(rate_buffers(settings, context)?);
         }
+
         if keyframe {
             buffers.extend(sequence_misc_buffers(
                 settings,
@@ -1057,9 +1065,11 @@ impl VaapiEncoder {
                 context,
             )?);
         }
+
         if let Some((refresh, region)) = refresh {
             buffers.push(refresh_buffer(context, refresh, region)?);
         }
+
         buffers.push(codec_buffers.picture);
         buffers.extend(codec_buffers.headers);
         buffers.extend(codec_buffers.slices);
@@ -1098,7 +1108,9 @@ impl VideoEncoder for VaapiEncoder {
                     let view = YuvFrame::from_frame(frame, BACKEND, settings.format)?;
                     session.upload(display, &view)
                 }
+
                 FrameBuffer::DmaBuf { .. } => session.import(display, frame, settings.format),
+
                 FrameBuffer::OpaqueFd { .. } => {
                     Err(EncodeError::OpaqueFdUnsupported { backend: BACKEND })
                 }

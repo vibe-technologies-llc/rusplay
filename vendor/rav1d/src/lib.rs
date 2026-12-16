@@ -198,6 +198,7 @@ pub(crate) fn rav1d_open(s: &Rav1dSettings) -> Rav1dResult<Arc<Rav1dContext>> {
 
     if mem::size_of::<usize>() < 8 && s.frame_size_limit.wrapping_sub(1) >= 8192 * 8192 {
         frame_size_limit = 8192 * 8192;
+
         if s.frame_size_limit != 0 {
             writeln!(
                 s.logger,
@@ -407,6 +408,7 @@ fn output_picture_ready(c: &Rav1dContext, state: &mut Rav1dState, drain: bool) -
     if state.cached_error.is_some() {
         return true;
     }
+
     if !c.all_layers && state.max_spatial_id != 0 {
         if state.out.p.data.is_some() && state.cache.p.data.is_some() {
             if state.max_spatial_id == state.cache.p.frame_hdr.as_ref().unwrap().spatial_id
@@ -414,6 +416,7 @@ fn output_picture_ready(c: &Rav1dContext, state: &mut Rav1dState, drain: bool) -
             {
                 return true;
             }
+
             state.cache = mem::take(&mut state.out);
             return false;
         } else {
@@ -464,10 +467,12 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
             if cur != 0 && (cur as usize) < c.fc.len() {
                 c.task_thread.cur.set(cur - 1);
             }
+
             drained = true;
         } else if drained {
             break;
         }
+
         state.frame_thread.next = (state.frame_thread.next + 1) % c.fc.len() as u32;
         drop(task_thread_lock);
         mem::take(&mut *fc.task_thread.retval.try_lock().unwrap())
@@ -477,6 +482,7 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
 
                 let _ = mem::take(out_delayed);
             })?;
+
         if out_delayed.p.data.is_some() {
             let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::Relaxed);
 
@@ -486,11 +492,13 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
             }
 
             let _ = mem::take(out_delayed);
+
             if output_picture_ready(c, state, false) {
                 return output_image(c, state, out);
             }
         }
     }
+
     if output_picture_ready(c, state, true) {
         return output_image(c, state, out);
     }
@@ -523,8 +531,10 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
                     m: props,
                 }
             }
+
             break;
         }
+
         len?;
     }
     Ok(())
@@ -539,9 +549,11 @@ pub(crate) fn rav1d_send_data(c: &Rav1dContext, in_0: &mut Rav1dData) -> Rav1dRe
         validate_input!((sz > 0 && sz <= usize::MAX / 2, EINVAL))?;
         state.drain = false;
     }
+
     if state.in_0.data.is_some() {
         return Err(EAGAIN);
     }
+
     state.in_0 = in_0.clone();
 
     let res = gen_picture(c, state);
@@ -586,9 +598,11 @@ pub(crate) fn rav1d_get_picture(c: &Rav1dContext, out: &mut Rav1dPicture) -> Rav
 
     gen_picture(c, state)?;
     mem::take(&mut state.cached_error).err_or(())?;
+
     if output_picture_ready(c, state, c.fc.len() == 1) {
         return output_image(c, state, out);
     }
+
     if c.fc.len() > 1 && drain {
         return drain_picture(c, state, out);
     }
@@ -654,6 +668,7 @@ pub(crate) fn rav1d_apply_grain(
                 _ => {}
             }
         }
+
         return Ok(());
     };
 }
@@ -709,7 +724,9 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     if c.fc.len() == 1 && c.tc.len() == 1 {
         return;
     }
+
     c.flush.store(true, Ordering::SeqCst);
+
     if c.tc.len() > 1 {
         let mut task_thread_lock = c.task_thread.lock.lock();
 
@@ -718,9 +735,11 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
                 tc.thread_data.cond.wait(&mut task_thread_lock);
             }
         }
+
         for fc in c.fc.iter() {
             fc.task_thread.tasks.clear();
         }
+
         c.task_thread.first.store(0, Ordering::SeqCst);
         c.task_thread.cur.set(c.fc.len() as u32);
         c.task_thread
@@ -728,6 +747,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
             .store(u32::MAX, Ordering::SeqCst);
         c.task_thread.cond_signaled.store(0, Ordering::SeqCst);
     }
+
     if c.fc.len() > 1 {
         for fc in wrapping_iter(c.fc.iter(), state.frame_thread.next as usize) {
             let _ = rav1d_decode_frame_exit(c, fc, Err(EGeneric));
@@ -735,12 +755,15 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
             *fc.task_thread.retval.try_lock().unwrap() = None;
 
             let out_delayed = &mut state.frame_thread.out_delayed[fc.index];
+
             if out_delayed.p.frame_hdr.is_some() {
                 let _ = mem::take(out_delayed);
             }
         }
+
         state.frame_thread.next = 0;
     }
+
     c.flush.store(false, Ordering::SeqCst);
 }
 
@@ -796,6 +819,7 @@ impl Rav1dContext {
         for tc in self.tc.iter() {
             tc.thread_data.die.set(true);
         }
+
         ttd.cond.notify_all();
     }
 }

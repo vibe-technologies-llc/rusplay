@@ -111,6 +111,7 @@ impl Transport {
                 Ok(0) | Err(Errno::AGAIN) => break,
                 Ok(count) => sent += count,
                 Err(_) if sent > 0 => break,
+
                 Err(errno) => {
                     return Err(NetError::Send {
                         peer,
@@ -125,6 +126,7 @@ impl Transport {
 
     pub fn recv_batch(&self, batch: &mut RecvBatch) -> Result<usize, NetError> {
         batch.filled = 0;
+
         if batch.capacity() == 0 {
             return Ok(0);
         }
@@ -167,11 +169,13 @@ impl Transport {
                     batch.sources[index] = source;
                     self.unseal(&mut batch.buffers[index], length_received)
                 }
+
                 _ => None,
             };
 
             batch.lengths[index] = length.unwrap_or(0);
         }
+
         batch.filled = received;
 
         Ok(batch.iter().count())

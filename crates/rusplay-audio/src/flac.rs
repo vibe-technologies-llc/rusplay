@@ -60,6 +60,7 @@ fn encoder_settings(
     if let Some(order) = LPC_ORDERS.get(order_index) {
         settings.subframe_coding.qlpc.lpc_order = *order;
     }
+
     if compression_level >= BIT_COUNT_ORDER_LEVEL {
         settings.subframe_coding.fixed.order_sel = OrderSel::BitCount;
     }
@@ -123,6 +124,7 @@ impl AudioEncoder for FlacAudioEncoder {
         for (slot, sample) in self.quantised.iter_mut().zip(pcm) {
             *slot = quantise(*sample);
         }
+
         self.framebuf
             .fill_interleaved(&self.quantised)
             .map_err(|_| AudioError::FlacSampleIntake)?;
@@ -203,6 +205,7 @@ impl AudioDecoder for FlacAudioDecoder {
 
         for channel in 0..self.channels {
             let samples = block.channel(u32::try_from(channel).unwrap_or(u32::MAX));
+
             for (frame, sample) in samples.iter().enumerate() {
                 destination[frame * self.channels + channel] = dequantise(*sample);
             }

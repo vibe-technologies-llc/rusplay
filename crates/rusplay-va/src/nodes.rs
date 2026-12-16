@@ -89,6 +89,7 @@ mod tests {
         let pci = root.join("pci");
 
         fs::create_dir_all(&dev).unwrap();
+
         for (node, address) in [
             ("renderD129", "0000:0B:00.0"),
             ("renderD128", "0000:03:00.0"),
@@ -98,6 +99,7 @@ mod tests {
             fs::create_dir_all(pci.join(address)).unwrap();
             symlink(pci.join(address), class.join(node).join("device")).unwrap();
         }
+
         fs::write(dev.join("card0"), b"").unwrap();
         fs::write(dev.join("renderD130"), b"").unwrap();
 

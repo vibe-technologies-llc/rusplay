@@ -50,6 +50,7 @@ impl St2086 {
             slot[..2].copy_from_slice(&x.to_be_bytes());
             slot[2..].copy_from_slice(&y.to_be_bytes());
         }
+
         payload[16..20].copy_from_slice(&self.max_luminance.to_be_bytes());
         payload[20..].copy_from_slice(&self.min_luminance.to_be_bytes());
 
@@ -80,6 +81,7 @@ impl St2086 {
             slot[..2].copy_from_slice(&x.to_be_bytes());
             slot[2..].copy_from_slice(&y.to_be_bytes());
         }
+
         payload[16..20].copy_from_slice(&fixed.max_luminance.to_be_bytes());
         payload[20..].copy_from_slice(&fixed.min_luminance.to_be_bytes());
 

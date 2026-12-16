@@ -126,7 +126,9 @@ impl VblankModel {
                     period: Some(period),
                 });
             }
+
             Some(_) => {}
+
             None => {
                 self.phase = Some(Phase {
                     vblank: presented.shown_at,
@@ -190,6 +192,7 @@ impl DelayWindow {
         if self.delays.len() == DELAY_WINDOW {
             self.delays.pop_front();
         }
+
         self.delays.push_back(delay);
 
         self.delays.iter().copied().min().unwrap_or(delay)
@@ -265,6 +268,7 @@ impl Pacer {
 
         match self.vblank.period(arrival) {
             None => Slot::now(ideal),
+
             Some(period) => {
                 let earliest = ideal
                     .checked_sub(period / 2)
@@ -298,6 +302,7 @@ impl<T> PacedQueue<T> {
         let mut dropped = before - self.entries.len();
 
         self.entries.push_back((slot, item));
+
         while self.entries.len() > self.capacity {
             self.entries.pop_front();
             dropped += 1;
@@ -318,6 +323,7 @@ impl<T> PacedQueue<T> {
             if taken.is_some() {
                 dropped += 1;
             }
+
             taken = self.entries.pop_front();
         }
 

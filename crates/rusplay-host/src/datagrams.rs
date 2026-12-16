@@ -23,6 +23,7 @@ pub(crate) fn send_all(
         if progress == 0 {
             thread::sleep(SEND_RETRY_WAIT);
         }
+
         sent += progress;
     }
 

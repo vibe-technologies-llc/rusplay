@@ -87,6 +87,7 @@ impl ConvertSettings {
         if self.resolution.pixel_count() == 0 {
             return Err(ScaleError::EmptySource(self.resolution));
         }
+
         if !self.extent_alignment.is_power_of_two() {
             return Err(ScaleError::ExtentAlignmentInvalid(self.extent_alignment));
         }
@@ -96,6 +97,7 @@ impl ConvertSettings {
                 self.hdr.reference_white_nits,
             ));
         }
+
         if !self.hdr.peak_in_range() {
             return Err(ScaleError::PeakLuminanceOutOfRange(self.hdr.peak_nits));
         }
@@ -108,6 +110,7 @@ impl ConvertSettings {
             (InputLight::Encoded, _) | (InputLight::Linear, TransferFunction::Linear) => {
                 TRANSFER_NONE
             }
+
             (InputLight::Linear, TransferFunction::Srgb) => TRANSFER_SRGB,
             (InputLight::Linear, TransferFunction::Bt709) => TRANSFER_BT709,
             (InputLight::Linear, TransferFunction::Pq) => TRANSFER_PQ,
@@ -162,6 +165,7 @@ impl ConvertSettings {
 
         match self.format.chroma {
             ChromaSubsampling::Yuv420 => geometry,
+
             ChromaSubsampling::Yuv422 | ChromaSubsampling::Yuv444 => {
                 geometry.with_identity_vertical()
             }
@@ -195,6 +199,7 @@ impl ConvertSettings {
 
         let horizontal = match self.format.chroma {
             ChromaSubsampling::Yuv444 => TapTable::identity(width),
+
             ChromaSubsampling::Yuv420 | ChromaSubsampling::Yuv422 => {
                 TapTable::build_with_phase(kernel, 2 * chroma_width, chroma_width, phase)
             }
@@ -308,6 +313,7 @@ impl FrameLayout {
         if alignment < MIN_ROW_ALIGNMENT || !alignment.is_power_of_two() {
             return Err(ScaleError::RowAlignmentInvalid(alignment));
         }
+
         if !extent_alignment.is_power_of_two() {
             return Err(ScaleError::ExtentAlignmentInvalid(extent_alignment));
         }
@@ -470,6 +476,7 @@ impl ColorConverter {
         if settings == self.settings {
             return Ok(Reconfigured::Unchanged);
         }
+
         settings.validate()?;
 
         let layout = FrameLayout::new(&settings)?;
@@ -732,6 +739,7 @@ impl ConvertPlan {
                 &[source_group, output_group, group],
                 self.luma_words,
             ),
+
             ChromaPath::Rows { rows_group, pack } => {
                 gpu::dispatch(
                     encoder,
@@ -742,6 +750,7 @@ impl ConvertPlan {
                 );
                 pack.encode(pipelines, encoder, output_group);
             }
+
             ChromaPath::Polar {
                 full_group,
                 full_target,
@@ -988,6 +997,7 @@ mod tests {
                 ..base
             });
         }
+
         for transfer in [
             TransferFunction::Bt709,
             TransferFunction::Gamma22,
@@ -995,6 +1005,7 @@ mod tests {
         ] {
             assert_matches_reference(ConvertSettings { transfer, ..base });
         }
+
         assert_matches_reference(ConvertSettings {
             matrix: MatrixCoefficients::Bt601,
             ..base
@@ -1558,6 +1569,7 @@ mod tests {
             assert_eq!(padded.extent(), Resolution::new(32, 16));
             assert_eq!(frame_layout.planes[0].rows, 16);
             assert_eq!(visible, expected, "{padded:?}");
+
             for ((plane, visible_plane), shape) in
                 whole.iter().zip(&visible).zip(&frame_layout.planes)
             {

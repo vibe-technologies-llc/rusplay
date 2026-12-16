@@ -836,6 +836,7 @@ impl Sps {
     fn crop_unit_x_y(&self) -> (u32, u32) {
         match self.chroma_array_type() {
             0 => (1, 2 - u32::from(self.frame_mbs_only_flag)),
+
             _ => {
                 let (sub_width_c, sub_height_c) = self.sub_width_height_c();
                 (sub_width_c, sub_height_c * (2 - u32::from(self.frame_mbs_only_flag)))
@@ -1757,6 +1758,7 @@ impl Parser {
 
                 next_scale = ((last_scale as i32 + delta_scale + 256) % 256) as u8;
                 *use_default = j == 0 && next_scale == 0;
+
                 if *use_default {
                     return Ok(());
                 }
@@ -1911,8 +1913,10 @@ impl Parser {
         let vui = &mut sps.vui_parameters;
 
         vui.aspect_ratio_info_present_flag = r.read_bit()?;
+
         if vui.aspect_ratio_info_present_flag {
             vui.aspect_ratio_idc = r.read_bits(8)?;
+
             if vui.aspect_ratio_idc == 255 {
                 vui.sar_width = r.read_bits(16)?;
                 vui.sar_height = r.read_bits(16)?;
@@ -1920,15 +1924,18 @@ impl Parser {
         }
 
         vui.overscan_info_present_flag = r.read_bit()?;
+
         if vui.overscan_info_present_flag {
             vui.overscan_appropriate_flag = r.read_bit()?;
         }
 
         vui.video_signal_type_present_flag = r.read_bit()?;
+
         if vui.video_signal_type_present_flag {
             vui.video_format = r.read_bits(3)?;
             vui.video_full_range_flag = r.read_bit()?;
             vui.colour_description_present_flag = r.read_bit()?;
+
             if vui.colour_description_present_flag {
                 vui.colour_primaries = r.read_bits(8)?;
                 vui.transfer_characteristics = r.read_bits(8)?;
@@ -1937,21 +1944,25 @@ impl Parser {
         }
 
         vui.chroma_loc_info_present_flag = r.read_bit()?;
+
         if vui.chroma_loc_info_present_flag {
             vui.chroma_sample_loc_type_top_field = r.read_ue_max(5)?;
             vui.chroma_sample_loc_type_bottom_field = r.read_ue_max(5)?;
         }
 
         vui.timing_info_present_flag = r.read_bit()?;
+
         if vui.timing_info_present_flag {
             vui.num_units_in_tick = r.read_bits::<u32>(31)? << 1;
             vui.num_units_in_tick |= r.read_bit()? as u32;
+
             if vui.num_units_in_tick == 0 {
                 return Err("num_units_in_tick == 0, which is not allowed by E.2.1".into());
             }
 
             vui.time_scale = r.read_bits::<u32>(31)? << 1;
             vui.time_scale |= r.read_bit()? as u32;
+
             if vui.time_scale == 0 {
                 return Err("time_scale == 0, which is not allowed by E.2.1".into());
             }
@@ -1960,11 +1971,13 @@ impl Parser {
         }
 
         vui.nal_hrd_parameters_present_flag = r.read_bit()?;
+
         if vui.nal_hrd_parameters_present_flag {
             Parser::parse_hrd(r, &mut vui.nal_hrd_parameters)?;
         }
 
         vui.vcl_hrd_parameters_present_flag = r.read_bit()?;
+
         if vui.vcl_hrd_parameters_present_flag {
             Parser::parse_hrd(r, &mut vui.vcl_hrd_parameters)?;
         }
@@ -2039,6 +2052,7 @@ impl Parser {
             || sps.profile_idc == 135
         {
             sps.chroma_format_idc = r.read_ue_max(3)?;
+
             if sps.chroma_format_idc == 3 {
                 sps.separate_colour_plane_flag = r.read_bit()?;
             }
@@ -2124,6 +2138,7 @@ impl Parser {
         }
 
         sps.vui_parameters_present_flag = r.read_bit()?;
+
         if sps.vui_parameters_present_flag {
             Parser::parse_vui(&mut r, &mut sps)?;
         }
@@ -2289,6 +2304,7 @@ impl Parser {
     ) -> Result<(), String> {
         if !header.slice_type.is_i() && !header.slice_type.is_si() {
             header.ref_pic_list_modification_flag_l0 = r.read_bit()?;
+
             if header.ref_pic_list_modification_flag_l0 {
                 Parser::parse_ref_pic_list_modification(
                     r,
@@ -2300,6 +2316,7 @@ impl Parser {
 
         if header.slice_type.is_b() {
             header.ref_pic_list_modification_flag_l1 = r.read_bit()?;
+
             if header.ref_pic_list_modification_flag_l1 {
                 Parser::parse_ref_pic_list_modification(
                     r,
@@ -2371,6 +2388,7 @@ impl Parser {
 
             if sps.chroma_array_type() != 0 {
                 let chroma_weight_l0_flag = r.read_bit()?;
+
                 if chroma_weight_l0_flag {
                     for j in 0..2 {
                         pt.chroma_weight_l0[usize::from(i)][j] = r.read_se_bounded(-128, 127)?;
@@ -2391,6 +2409,7 @@ impl Parser {
 
                 if sps.chroma_array_type() != 0 {
                     let chroma_weight_l1_flag = r.read_bit()?;
+
                     if chroma_weight_l1_flag {
                         for j in 0..2 {
                             pt.chroma_weight_l1[usize::from(i)][j] =
@@ -2454,6 +2473,7 @@ impl Parser {
                 }
             }
         }
+
         header.dec_ref_pic_marking_bit_size = num_bits_left - r.num_bits_left();
 
         Ok(())
@@ -2499,6 +2519,7 @@ impl Parser {
 
         if !sps.frame_mbs_only_flag {
             header.field_pic_flag = r.read_bit()?;
+
             if header.field_pic_flag {
                 header.bottom_field_flag = r.read_bit()?;
             }
@@ -2527,10 +2548,12 @@ impl Parser {
 
         if sps.pic_order_cnt_type == 1 && !sps.delta_pic_order_always_zero_flag {
             header.delta_pic_order_cnt[0] = r.read_se()?;
+
             if pps.bottom_field_pic_order_in_frame_present_flag && !header.field_pic_flag {
                 header.delta_pic_order_cnt[1] = r.read_se()?;
             }
         }
+
         header.pic_order_cnt_bit_size = num_bits_left - r.num_bits_left();
 
         if pps.redundant_pic_cnt_present_flag {
@@ -2545,11 +2568,13 @@ impl Parser {
             header.num_ref_idx_active_override_flag = r.read_bit()?;
             if header.num_ref_idx_active_override_flag {
                 header.num_ref_idx_l0_active_minus1 = r.read_ue()?;
+
                 if header.slice_type.is_b() {
                     header.num_ref_idx_l1_active_minus1 = r.read_ue()?;
                 }
             } else {
                 header.num_ref_idx_l0_active_minus1 = pps.num_ref_idx_l0_default_active_minus1;
+
                 if header.slice_type.is_b() {
                     header.num_ref_idx_l1_active_minus1 = pps.num_ref_idx_l1_default_active_minus1;
                 }
@@ -2719,16 +2744,19 @@ mod tests {
 
                     slices.push(slice);
                 }
+
                 NaluType::Sps => {
                     let sps = parser.parse_sps(&nalu).unwrap();
 
                     sps_ids.push(sps.seq_parameter_set_id);
                 }
+
                 NaluType::Pps => {
                     let pps = parser.parse_pps(&nalu).unwrap();
 
                     pps_ids.push(pps.pic_parameter_set_id);
                 }
+
                 _ => {
                     continue;
                 }

@@ -123,6 +123,7 @@ impl Stack {
                 stack.shutdown();
                 return None;
             }
+
             thread::sleep(Duration::from_millis(50));
         }
 
@@ -174,6 +175,7 @@ impl Stack {
             if done() {
                 return true;
             }
+
             input.pointer_to(DIALOG_POINTER.0, DIALOG_POINTER.1);
             input.press(KEY_ENTER);
             thread::sleep(DIALOG_RETRY);
@@ -200,6 +202,7 @@ fn terminate(child: &mut Child) {
         thread::sleep(Duration::from_millis(200));
         kill_process_group(group, Signal::KILL).ok();
     }
+
     child.wait().ok();
 }
 
@@ -210,6 +213,7 @@ pub fn wait_for(within: Duration, mut condition: impl FnMut() -> bool) -> bool {
         if condition() {
             return true;
         }
+
         thread::sleep(Duration::from_millis(20));
     }
 

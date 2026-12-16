@@ -105,6 +105,7 @@ impl VideoFrame for V4l2MmapVideoFrame {
     fn get_plane_size(&self) -> Vec<usize> {
         match self.buffer.as_ref() {
             Some(buffer) => buffer.as_v4l2_planes().iter().map(|x| x.length as usize).collect(),
+
             None => {
                 let mut plane_size: Vec<usize> = vec![];
                 let vertical_subsampling = self.get_vertical_subsampling();

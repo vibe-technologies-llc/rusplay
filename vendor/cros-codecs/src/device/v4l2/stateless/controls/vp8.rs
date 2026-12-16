@@ -45,12 +45,15 @@ impl V4l2CtrlVp8FrameParams {
         if hdr.filter_type {
             flags |= V4L2_VP8_LF_FILTER_TYPE_SIMPLE;
         }
+
         if mb_lf_adjust.loop_filter_adj_enable {
             flags |= V4L2_VP8_LF_ADJ_ENABLE;
         }
+
         if mb_lf_adjust.mode_ref_lf_delta_update {
             flags |= V4L2_VP8_LF_DELTA_UPDATE;
         }
+
         self.handle.lf.flags = flags;
         self
     }
@@ -90,15 +93,19 @@ impl V4l2CtrlVp8FrameParams {
         if segmentation.segmentation_enabled {
             flags |= V4L2_VP8_SEGMENT_FLAG_ENABLED;
         }
+
         if segmentation.update_mb_segmentation_map {
             flags |= V4L2_VP8_SEGMENT_FLAG_UPDATE_MAP;
         }
+
         if segmentation.update_segment_feature_data {
             flags |= V4L2_VP8_SEGMENT_FLAG_UPDATE_FEATURE_DATA;
         }
+
         if segmentation.segment_feature_mode == false {
             flags |= V4L2_VP8_SEGMENT_FLAG_DELTA_VALUE_MODE;
         }
+
         self.handle.segment.flags = flags;
         self
     }
@@ -154,15 +161,19 @@ impl V4l2CtrlVp8FrameParams {
         if hdr.key_frame {
             flags |= V4L2_VP8_FRAME_FLAG_KEY_FRAME;
         }
+
         if hdr.show_frame {
             flags |= V4L2_VP8_FRAME_FLAG_SHOW_FRAME;
         }
+
         if hdr.mb_no_coeff_skip {
             flags |= V4L2_VP8_FRAME_FLAG_MB_NO_SKIP_COEFF;
         }
+
         if hdr.sign_bias_golden {
             flags |= V4L2_VP8_FRAME_FLAG_SIGN_BIAS_GOLDEN;
         }
+
         if hdr.sign_bias_alternate {
             flags |= V4L2_VP8_FRAME_FLAG_SIGN_BIAS_ALT;
         }

@@ -93,9 +93,11 @@ impl StreamDescription {
         if hdr.mastering.is_some() {
             flags |= HAS_MASTERING;
         }
+
         if hdr.content_light.is_some() {
             flags |= HAS_CONTENT_LIGHT;
         }
+
         out.push(flags);
 
         if let Some(mastering) = hdr.mastering {
@@ -103,6 +105,7 @@ impl StreamDescription {
             out.extend_from_slice(&mastering.max_nits.units().to_be_bytes());
             out.extend_from_slice(&mastering.min_nits.units().to_be_bytes());
         }
+
         if let Some(light) = hdr.content_light {
             out.extend_from_slice(&light.max_cll_nits.to_be_bytes());
             out.extend_from_slice(&light.max_fall_nits.to_be_bytes());
@@ -338,6 +341,7 @@ pub(crate) fn read_levels(reference_white_nits: u32, peak_nits: u32) -> Result<(
             reference_white_nits,
         ));
     }
+
     if !levels.peak_in_range() {
         return Err(ProtocolError::PeakOutOfRange(peak_nits));
     }
@@ -374,6 +378,7 @@ pub(crate) fn write_primaries(primaries: ColorPrimaries, out: &mut Vec<u8>) {
     match primaries {
         ColorPrimaries::Custom(chromaticities) => {
             out.push(CUSTOM_PRIMARIES);
+
             for point in [
                 chromaticities.red(),
                 chromaticities.green(),
@@ -386,6 +391,7 @@ pub(crate) fn write_primaries(primaries: ColorPrimaries, out: &mut Vec<u8>) {
                 out.extend_from_slice(&y.to_be_bytes());
             }
         }
+
         named => out.push(named.h273_code().unwrap_or(CUSTOM_PRIMARIES)),
     }
 }

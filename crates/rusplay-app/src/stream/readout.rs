@@ -282,6 +282,7 @@ impl Sources<'_> {
                 ..Row::value("Configured", format.configured.to_string())
             });
         }
+
         rows.extend([
             Row::value("Decoder", decoder_label(self.decoder)),
             Row::value(
@@ -451,6 +452,7 @@ impl Sources<'_> {
                 ESCAPE_KEY,
             ));
         }
+
         if input.hotkeys {
             let chord = chord_label(input.hotkey_chord);
             let hotkey = |label, key| Row::keys(label, None, &format!("{chord}+{key:?}"));

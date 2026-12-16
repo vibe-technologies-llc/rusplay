@@ -308,9 +308,11 @@ impl PairingInitiator {
             (InitiatorStage::AwaitReply(state), PairingMessage::Reply { spake, confirm, .. }) => {
                 self.accept_reply(state, spake, confirm)
             }
+
             (InitiatorStage::AwaitDone { outcome, .. }, PairingMessage::Done { .. }) => {
                 Ok(PairingStep::Complete(outcome))
             }
+
             (stage, _) => {
                 self.stage = stage;
                 Ok(PairingStep::Pending)
@@ -433,9 +435,11 @@ impl PairingResponder {
                 spake,
                 name,
             } => self.on_start(attempt, from, spake, name),
+
             PairingMessage::Confirm { attempt, confirm } => {
                 self.on_confirm(attempt, from, &confirm)
             }
+
             _ => Ok(ResponderOutput::default()),
         }
     }
@@ -1050,6 +1054,7 @@ mod tests {
     #[test]
     fn pins_parse_trim_and_validate() {
         assert_eq!(pin(" 0042 ").as_str(), "0042");
+
         for bad in ["", "123", "1234567890123", "12a456", "12 456", "١٢٣٤٥٦"] {
             assert!(
                 matches!(Pin::parse(bad), Err(NetError::InvalidPin { .. })),

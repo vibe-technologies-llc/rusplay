@@ -125,15 +125,19 @@ unsafe extern "system" fn subclass_procedure(
             {
                 Step::HideCursor
             }
+
             WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP | WM_SETFOCUS | WM_ACTIVATE => {
                 gate.record_locks();
                 Step::Pass
             }
+
             WM_NCDESTROY => Step::Destroyed,
+
             _ if message == gate.refresh_message => {
                 gate.record_locks();
                 Step::Refresh
             }
+
             _ if message == gate.detach_message && wparam == id => Step::Detach,
             _ => Step::Pass,
         }
@@ -144,19 +148,23 @@ unsafe extern "system" fn subclass_procedure(
             unsafe { SetCursor(ptr::null_mut()) };
             CURSOR_SET
         }
+
         Step::Refresh => {
             refresh_cursor(window);
             HANDLED
         }
+
         Step::Detach => {
             unsafe { remove(window, id, shared) };
             refresh_cursor(window);
             HANDLED
         }
+
         Step::Destroyed => {
             unsafe { remove(window, id, shared) };
             unsafe { DefSubclassProc(window, message, wparam, lparam) }
         }
+
         Step::Pass => unsafe { DefSubclassProc(window, message, wparam, lparam) },
     }
 }

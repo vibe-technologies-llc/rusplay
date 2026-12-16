@@ -91,6 +91,7 @@ impl QualityReport {
             .into_iter()
             .chain([self.psnr_overall])
             .chain(self.xpsnr.as_array());
+
         for (slot, value) in out[4..].as_chunks_mut::<2>().0.iter_mut().zip(values) {
             *slot = value.0.to_be_bytes();
         }

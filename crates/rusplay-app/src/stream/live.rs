@@ -70,9 +70,11 @@ impl ResolutionChoice {
     pub fn of(requested: Option<Resolution>) -> Self {
         match requested {
             None => Self::Native,
+
             Some(resolution) if RESOLUTION_PRESETS.contains(&resolution) => {
                 Self::Preset(resolution)
             }
+
             Some(resolution) => Self::Custom(resolution),
         }
     }

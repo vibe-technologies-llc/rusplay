@@ -53,6 +53,7 @@ pub(crate) fn parse_cursor_meta(meta: &[u8]) -> Option<CursorObservation> {
     if meta.len() < CURSOR_SIZE {
         return None;
     }
+
     if read_u32(meta, 0)? == 0 {
         return Some(CursorObservation {
             x: 0,
@@ -146,6 +147,7 @@ mod tests {
             for word in [format.as_raw(), size.0, size.1, stride, pixels_at] {
                 self.bytes.extend(word.to_ne_bytes());
             }
+
             self.bytes.extend_from_slice(pixels);
             self
         }

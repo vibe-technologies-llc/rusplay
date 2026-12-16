@@ -305,6 +305,7 @@ fn bt2020_primaries_land_on_the_p3_boundary_with_hue_preserved() {
                     "{source:?}: hue {source_hue} -> {mapped_hue}"
                 );
                 assert!((source_lab[0] - mapped_lab[0]).abs() < 1e-3);
+
                 if plan.space() == WorkingSpace::Ictcp {
                     assert!(hue_delta_e_itp(source_lab, mapped_lab) < MAX_HUE_DELTA_E_ITP);
                 }
@@ -359,8 +360,10 @@ fn chroma_compression_is_monotonic() {
                     if chroma <= plan.knee * target_limit {
                         assert!((mapped - chroma).abs() < 1e-12);
                     }
+
                     previous = mapped;
                 }
+
                 if source_limit > target_limit * 1.001 {
                     assert!((previous - target_limit).abs() < 1e-9);
                 }

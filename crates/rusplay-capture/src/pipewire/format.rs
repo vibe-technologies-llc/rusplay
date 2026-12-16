@@ -189,6 +189,7 @@ pub(crate) fn decide(
     match &parsed.modifiers {
         ModifierOffer::Absent => accept(None),
         ModifierOffer::Fixed(modifier) => accept(Some(*modifier)),
+
         ModifierOffer::Choice(offered) => {
             match choose_modifier(modifiers_for(table, parsed.fourcc), offered) {
                 Some(modifier) => FormatDecision::Fixate {
@@ -242,6 +243,7 @@ pub(crate) fn dmabuf_enum_format(
                 ))),
             }
         }
+
         ModifierRequest::Fixed(modifier) => Property {
             key: FormatProperties::VideoModifier.as_raw(),
             flags: PropertyFlags::MANDATORY,
@@ -281,6 +283,7 @@ pub(crate) fn enum_formats(
             pods.extend(dmabuf_enum_format(*fourcc, modifiers, request)?);
         }
     }
+
     pods.extend(shm_enum_format(formats, request)?);
 
     Ok(pods)
@@ -542,6 +545,7 @@ fn modifier_offer(property: &Property) -> Option<ModifierOffer> {
         | Value::Choice(ChoiceValue::Long(Choice(_, ChoiceEnum::None(value)))) => {
             Some(ModifierOffer::Fixed(value.cast_unsigned()))
         }
+
         Value::Choice(ChoiceValue::Long(Choice(
             _,
             ChoiceEnum::Enum {
@@ -553,12 +557,14 @@ fn modifier_offer(property: &Property) -> Option<ModifierOffer> {
 
             for alternative in alternatives {
                 let alternative = alternative.cast_unsigned();
+
                 if !offered.contains(&alternative) {
                     offered.push(alternative);
                 }
             }
             Some(ModifierOffer::Choice(offered))
         }
+
         _ => None,
     }
 }
@@ -576,6 +582,7 @@ fn fixed_id(property: &Property) -> Option<u32> {
         Value::Id(Id(id)) | Value::Choice(ChoiceValue::Id(Choice(_, ChoiceEnum::None(Id(id))))) => {
             Some(*id)
         }
+
         _ => None,
     }
 }
@@ -585,6 +592,7 @@ fn chosen_id(property: &Property) -> Option<u32> {
         Value::Choice(ChoiceValue::Id(Choice(_, ChoiceEnum::Enum { default, .. }))) => {
             Some(default.0)
         }
+
         _ => fixed_id(property),
     }
 }
@@ -607,6 +615,7 @@ fn fixed_fraction(property: &Property) -> Option<Fraction> {
         | Value::Choice(ChoiceValue::Fraction(Choice(_, ChoiceEnum::None(fraction)))) => {
             Some(*fraction)
         }
+
         _ => None,
     }
 }
@@ -617,6 +626,7 @@ fn fixed_rectangle(property: &Property) -> Option<Rectangle> {
         | Value::Choice(ChoiceValue::Rectangle(Choice(_, ChoiceEnum::None(rectangle)))) => {
             Some(*rectangle)
         }
+
         _ => None,
     }
 }
@@ -1101,6 +1111,7 @@ mod tests {
         let pods = enum_formats(&default_formats(true), Some(&table()), offer).unwrap();
 
         assert_eq!(pods.len(), 2);
+
         for bytes in &pods {
             let object = parse_object(bytes).unwrap();
             let (transfer_flags, transfer, transfers) =
@@ -1113,6 +1124,7 @@ mod tests {
             assert_eq!(transfers[0], transfer);
             assert_eq!(transfers.len(), DESCRIBABLE_TRANSFERS.len());
             assert_eq!(all_primaries.len(), DESCRIBABLE_PRIMARIES.len());
+
             for flags in [transfer_flags, primaries_flags] {
                 assert_eq!(flags.bits(), PROP_FLAG_DROP);
             }

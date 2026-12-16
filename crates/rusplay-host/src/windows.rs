@@ -60,6 +60,7 @@ fn captured_outputs(config: &Config) -> Result<Vec<DxgiOutput>, HostError> {
     if !config.capture.multiple_displays {
         outputs.truncate(1);
     }
+
     if outputs.is_empty() {
         return Err(CaptureError::DesktopOutputsMissing.into());
     }

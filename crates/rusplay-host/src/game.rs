@@ -86,6 +86,7 @@ impl GameSwitch {
             if let Some(desktop) = desktop {
                 self.held_desktop = Some(desktop);
             }
+
             self.last_game = Some(Instant::now());
             return Ok(Some(frame));
         }
@@ -97,10 +98,12 @@ impl GameSwitch {
                 self.held_desktop = Some(frame);
                 Ok(None)
             }
+
             Some(frame) => {
                 self.held_desktop = None;
                 Ok(Some(frame))
             }
+
             None if gaming => Ok(None),
             None => Ok(self.held_desktop.take()),
         }
@@ -116,6 +119,7 @@ impl GameSwitch {
             Some(signal) => {
                 signal.wait(slice);
             }
+
             None => thread::sleep(slice.min(POLL_SLICE)),
         }
     }
@@ -129,9 +133,11 @@ impl FrameSource for GameSwitch {
             if let Some(frame) = self.take_ready()? {
                 return Ok(Some(frame));
             }
+
             if Instant::now() >= deadline {
                 return Ok(None);
             }
+
             self.wait(deadline);
         }
     }

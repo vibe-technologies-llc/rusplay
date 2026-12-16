@@ -40,21 +40,27 @@ impl HostProfile {
         if let Some(decoder) = decoder {
             config.video.decoder = decoder.clone();
         }
+
         if let Some(present_mode) = *present_mode {
             config.video.present_mode = present_mode;
         }
+
         if let Some(latency) = *present_frame_latency {
             config.video.present_frame_latency = latency;
         }
+
         if let Some(keyboard) = *keyboard {
             config.input.keyboard = keyboard;
         }
+
         if let Some(pointer) = *pointer {
             config.input.pointer = pointer;
         }
+
         if let Some(gamepads) = *gamepads {
             config.input.gamepads = gamepads;
         }
+
         if let Some(pointer_mode) = *pointer_mode {
             config.input.pointer_mode = pointer_mode;
         }
@@ -136,6 +142,7 @@ mod tests {
         let table: toml::Table = toml::from_str(&text).unwrap();
 
         assert_eq!(table.len(), 7);
+
         for (key, value) in table {
             let single = toml::Table::from_iter([(key.clone(), value)]);
             let profile = HostProfile::from_toml_str(&toml::to_string(&single).unwrap()).unwrap();

@@ -188,8 +188,10 @@ fn mapped_chroma_grows_steadily_through_the_fold() {
     let to_source = plan.work_to_source;
 
     assert!(plan.tone().is_none());
+
     for lightness_step in 1..8 {
         let lightness = reference::source_lab(&plan, [f64::from(lightness_step) / 4.0; 3])[0];
+
         for hue_step in FOLD_HUES.start * FOLD_HUE_SUBDIVISION..FOLD_HUES.end * FOLD_HUE_SUBDIVISION
         {
             let angle = (f64::from(hue_step) / f64::from(FOLD_HUE_SUBDIVISION)).to_radians();
@@ -203,6 +205,7 @@ fn mapped_chroma_grows_steadily_through_the_fold() {
             );
 
             let mut previous = 0.0;
+
             for step in 0..=CHROMA_STEPS {
                 let chroma = source_limit * f64::from(step) / f64::from(CHROMA_STEPS);
                 let work =

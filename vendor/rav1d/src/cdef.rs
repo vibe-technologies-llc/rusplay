@@ -189,14 +189,17 @@ fn padding<BD: BitDepth>(
         fill(tmp, w + 4, 2);
         y_start += 2;
     }
+
     if !edges.contains(CdefEdgeFlags::HAVE_BOTTOM) {
         fill(&mut tmp[(h + 2) * TMP_STRIDE..], w + 4, 2);
         y_end -= 2;
     }
+
     if !edges.contains(CdefEdgeFlags::HAVE_LEFT) {
         fill(&mut tmp[y_start * TMP_STRIDE..], 2, y_end - y_start);
         x_start += 2;
     }
+
     if !edges.contains(CdefEdgeFlags::HAVE_RIGHT) {
         fill(&mut tmp[y_start * TMP_STRIDE + w + 2..], 2, y_end - y_start);
         x_end -= 2;
@@ -207,23 +210,28 @@ fn padding<BD: BitDepth>(
         let top = top
             .data
             .slice_as::<_, BD::Pixel>((top.offset + x_start.., ..x_end - x_start));
+
         for x in x_start..x_end {
             tmp[x + y * TMP_STRIDE] = top[x - x_start].as_::<i16>();
         }
     }
+
     for y in 0..h {
         for x in x_start..2 {
             tmp[x + (y + 2) * TMP_STRIDE] = left[y][x].as_::<i16>();
         }
     }
+
     for y in 0..h {
         let tmp = &mut tmp[(y + 2) * TMP_STRIDE..];
         let src = src + (y as isize * stride);
         let src = &*src.slice::<BD>(x_end - 2);
+
         for x in 2..x_end {
             tmp[x] = src[x - 2].as_::<i16>();
         }
     }
+
     for (i, y) in (h + 2..y_end).enumerate() {
         let tmp = &mut tmp[y * TMP_STRIDE..];
         let bottom = bottom + i as isize * stride;
@@ -236,6 +244,7 @@ fn padding<BD: BitDepth>(
             PicOrBuf::Pic(pic) => &*pic.slice::<BD, _>((bottom_start.., ..bottom_len)),
             PicOrBuf::Buf(buf) => &*buf.slice_as((bottom_start.., ..bottom_len)),
         };
+
         for x in x_start..x_end {
             tmp[x] = bottom[x - x_start].as_::<i16>();
         }
@@ -280,9 +289,11 @@ fn cdef_filter_block_rust<BD: BitDepth>(
         let pri_shift = cmp::max(0, damping - pri_strength.ilog2() as c_int);
         if sec_strength != 0 {
             let sec_shift = damping - sec_strength.ilog2() as c_int;
+
             for y in 0..h {
                 let tmp = &tmp[y * TMP_STRIDE..];
                 let dst = &mut *dst(y);
+
                 for x in 0..w {
                     let px = dst[x].as_::<c_int>();
                     let mut sum = 0;
@@ -326,6 +337,7 @@ fn cdef_filter_block_rust<BD: BitDepth>(
                         min = cmp::min(s3 as c_uint, min as c_uint) as c_int;
                         max = cmp::max(s3, max);
                     }
+
                     dst[x] = iclip(px + (sum - (sum < 0) as c_int + 8 >> 4), min, max)
                         .as_::<BD::Pixel>();
                 }
@@ -335,6 +347,7 @@ fn cdef_filter_block_rust<BD: BitDepth>(
             for y in 0..h {
                 let tmp = &tmp[y * TMP_STRIDE..];
                 let dst = &mut *dst(y);
+
                 for x in 0..w {
                     let px = dst[x].as_::<c_int>();
                     let mut sum = 0;
@@ -349,6 +362,7 @@ fn cdef_filter_block_rust<BD: BitDepth>(
                         sum += pri_tap_k * constrain(p1 - px, pri_strength, pri_shift);
                         pri_tap_k = pri_tap_k & 3 | 2;
                     }
+
                     dst[x] = (px + (sum - (sum < 0) as c_int + 8 >> 4)).as_::<BD::Pixel>();
                 }
             }
@@ -356,9 +370,11 @@ fn cdef_filter_block_rust<BD: BitDepth>(
     } else {
         // sec_strength only
         let sec_shift = damping - sec_strength.ilog2() as c_int;
+
         for y in 0..h {
             let tmp = &tmp[y * TMP_STRIDE..];
             let dst = &mut *dst(y);
+
             for x in 0..w {
                 let px = dst[x].as_::<c_int>();
                 let mut sum = 0;
@@ -377,6 +393,7 @@ fn cdef_filter_block_rust<BD: BitDepth>(
                     sum += sec_tap * constrain(s2 - px, sec_strength, sec_shift);
                     sum += sec_tap * constrain(s3 - px, sec_strength, sec_shift);
                 }
+
                 dst[x] = (px + (sum - (sum < 0) as c_int + 8 >> 4)).as_::<BD::Pixel>();
             }
         }
@@ -460,6 +477,7 @@ fn cdef_find_dir_rust<BD: BitDepth>(
     for y in 0..h {
         let img = img + (y as isize * img.pixel_stride::<BD>());
         let img = &*img.slice::<BD>(w);
+
         for x in 0..w {
             let px = (img[x].as_::<c_int>() >> bitdepth_min_8) - 128;
 
@@ -480,6 +498,7 @@ fn cdef_find_dir_rust<BD: BitDepth>(
         cost[2] += (partial_sum_hv[0][n] * partial_sum_hv[0][n]) as c_uint;
         cost[6] += (partial_sum_hv[1][n] * partial_sum_hv[1][n]) as c_uint;
     }
+
     cost[2] *= 105;
     cost[6] *= 105;
 
@@ -495,6 +514,7 @@ fn cdef_find_dir_rust<BD: BitDepth>(
             + partial_sum_diag[1][14 - n] * partial_sum_diag[1][14 - n])
             * d) as c_uint;
     }
+
     cost[0] += (partial_sum_diag[0][7] * partial_sum_diag[0][7] * 105) as c_uint;
     cost[4] += (partial_sum_diag[1][7] * partial_sum_diag[1][7] * 105) as c_uint;
 
@@ -504,7 +524,9 @@ fn cdef_find_dir_rust<BD: BitDepth>(
         for m in 0..5 {
             *cost_ptr += (partial_sum_alt[n][3 + m] * partial_sum_alt[n][3 + m]) as c_uint;
         }
+
         *cost_ptr *= 105;
+
         for m in 0..3 {
             let d = div_table[2 * m + 1] as c_int;
 
@@ -723,6 +745,7 @@ impl Rav1dCdefDSPContext {
         }
 
         self.dir = bd_fn!(cdef_dir::decl_fn, BD, cdef_dir, sse4);
+
         if matches!(BD::BPC, BPC::BPC8) {
             self.fb[0] = bpc_fn!(cdef::decl_fn, 8 bpc, cdef_filter_8x8, sse4);
             self.fb[1] = bpc_fn!(cdef::decl_fn, 8 bpc, cdef_filter_4x8, sse4);

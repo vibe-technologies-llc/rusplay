@@ -115,6 +115,7 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
     if y_stride & 1023 == 0 {
         y_stride += RAV1D_PICTURE_ALIGNMENT as isize;
     }
+
     if uv_stride & 1023 == 0 && has_chroma {
         uv_stride += RAV1D_PICTURE_ALIGNMENT as isize;
     }

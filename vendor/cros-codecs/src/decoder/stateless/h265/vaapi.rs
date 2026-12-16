@@ -60,12 +60,14 @@ const fn up_right_diagonal<const N: usize, const ROWS: usize>() -> [usize; N] {
                 ret[i] = (x + ROWS as i32 * y) as usize;
                 i += 1;
             }
+
             y -= 1;
             x += 1;
         }
 
         y = x;
         x = 0;
+
         if i >= N {
             break;
         }
@@ -395,6 +397,7 @@ fn build_pic_param<V: VideoFrame>(
     let reference_frames = reference_frames.try_into();
     let reference_frames = match reference_frames {
         Ok(va_refs) => va_refs,
+
         Err(_) => {
             // Can't panic, we guarantee len() == 15.
             panic!("Bug: wrong number of references, expected 15");
@@ -849,6 +852,7 @@ impl<V: VideoFrame> StatelessH265DecoderBackend for VaapiBackend<V> {
         if let Some(last_slice) = &mut picture.last_slice {
             last_slice.0.set_as_last();
         }
+
         self.submit_last_slice(&mut picture)?;
         self.process_picture::<H265>(picture.picture)
     }

@@ -57,12 +57,14 @@ pub fn translate(event: InputEvent) -> Result<EiRequest, InputError> {
             x: narrow(x)?.clamp(0.0, 1.0),
             y: narrow(y)?.clamp(0.0, 1.0),
         }),
+
         InputEvent::PointerButton { button, pressed } if BUTTON_CODES.contains(&button) => {
             Ok(EiRequest::Button {
                 code: button,
                 pressed,
             })
         }
+
         InputEvent::PointerButton { button, .. } => Err(InputError::ButtonOutOfRange(button)),
         InputEvent::Scroll { dx, dy } => Ok(EiRequest::Scroll120 {
             dx: notches_to_value120(dx)?,
@@ -246,6 +248,7 @@ impl AbsoluteMapper {
             AbsoluteTarget::Mapping(_) | AbsoluteTarget::Regions(_) => {
                 Self::new(regions, &AbsoluteTarget::Bounds)
             }
+
             AbsoluteTarget::Bounds => Err(error),
         })
     }

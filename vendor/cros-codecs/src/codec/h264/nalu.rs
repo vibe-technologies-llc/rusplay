@@ -63,6 +63,7 @@ where
         // Find the start of the subsequent NALU.
         let mut next_nalu_offset = match Nalu::<'a, U>::find_start_code(cursor, nalu_offset) {
             Some(offset) => offset,
+
             None => {
                 let cur_pos = cursor.position();
                 let end_pos = cursor.seek(SeekFrom::End(0)).map_err(|err| err.to_string())?;

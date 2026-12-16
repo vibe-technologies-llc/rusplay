@@ -150,6 +150,7 @@ impl<V: VideoFrame> RequestHandle<V> {
     {
         match self {
             Self::Init(handle) => handle.ioctl(ctrl)?,
+
             _ => {
                 return Err(StatelessBackendError::Other(anyhow::anyhow!(
                     "incorrect request state"
@@ -198,6 +199,7 @@ impl<V: VideoFrame> RequestHandle<V> {
             Self::Pending(handle) => {
                 *self = Self::Done(handle.associate_dequeued_buffer(capture_buffer))
             }
+
             _ => panic!("ERROR"),
         }
     }

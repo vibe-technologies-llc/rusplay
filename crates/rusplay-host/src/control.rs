@@ -222,6 +222,7 @@ impl ControlStage {
                     if proves_peer_liveness(datagram) {
                         self.last_heard = now;
                     }
+
                     self.route(datagram, from, now, &mut events)?;
                 } else {
                     self.answer_stranger(datagram, from, now, &mut events)?;
@@ -240,6 +241,7 @@ impl ControlStage {
             if self.handle(&mut events, now)? == Flow::Ended {
                 return Ok(());
             }
+
             self.answer_hello(now)?;
             self.report_probes(now)?;
             self.announce_ceiling(now)?;
@@ -261,6 +263,7 @@ impl ControlStage {
             {
                 return Err(HostError::HandshakeTimeout(self.timing.handshake_timeout));
             }
+
             if now.saturating_duration_since(self.last_heard) >= self.timing.peer_timeout {
                 return Err(HostError::ClientSilent(self.timing.peer_timeout));
             }
@@ -310,6 +313,7 @@ impl ControlStage {
             if let Some(refusal) = busy_reply(datagram) {
                 self.links.transport.send_to(&refusal, from).ok();
             }
+
             return Ok(());
         }
 
@@ -325,9 +329,11 @@ impl ControlStage {
         if let Some(accepted) = &output.accepted {
             self.links.transport.install_session(&accepted.keys);
         }
+
         if let Some(reply) = &output.reply {
             self.links.transport.send_to(reply, from).ok();
         }
+
         if output.accepted.is_some() {
             let replay = Replay {
                 request: datagram.to_vec(),
@@ -379,9 +385,11 @@ impl ControlStage {
 
         events.clear();
         self.links.replay = replay;
+
         if let Some(link) = &mut self.links.clipboard {
             link.reset();
         }
+
         shared.mailbox.request_resize(StreamSize::Configured);
         self.streaming = false;
         self.unanswered_hello = None;
@@ -426,12 +434,14 @@ impl ControlStage {
                 .channel()
                 .handle_datagram(datagram, now, events)
                 .is_ok(),
+
             Ok(StreamKind::Pairing) => {
                 if let Some(reply) = self.links.replay.answer(datagram) {
                     self.links.transport.send_to(reply, from)?;
                 }
                 true
             }
+
             Ok(StreamKind::Reconnect) => {
                 if let Some(reply) = self.links.replay.answer(datagram) {
                     self.links.transport.send_to(reply, from)?;
@@ -440,18 +450,22 @@ impl ControlStage {
                 }
                 true
             }
+
             Ok(StreamKind::Input) => {
                 self.forward_input(datagram);
                 true
             }
+
             Ok(StreamKind::Microphone) => {
                 self.forward_microphone(datagram);
                 true
             }
+
             Ok(StreamKind::Fec) if protects_microphone(datagram) => {
                 self.forward_microphone(datagram);
                 true
             }
+
             Ok(_) => true,
             Err(_) => false,
         };
@@ -475,6 +489,7 @@ impl ControlStage {
             epoch: self.links.shared.client.epoch(),
             bytes: datagram.to_vec(),
         };
+
         if let Err(TrySendError::Full(_)) = input.try_send(forwarded) {
             self.links.shared.counters.input_packets_dropped.increment();
         }
@@ -493,6 +508,7 @@ impl ControlStage {
             epoch: self.links.shared.client.epoch(),
             bytes: datagram.to_vec(),
         };
+
         if let Err(TrySendError::Full(_)) = microphone.try_send(forwarded) {
             self.links
                 .shared
@@ -516,32 +532,41 @@ impl ControlStage {
                             theirs: version.0,
                         });
                     }
+
                     self.unanswered_hello = Some(formats);
                     self.end_link_test(now);
                 }
+
                 ControlEvent::Received(ControlMessage::Display(display)) => {
                     self.take_display(display);
                 }
+
                 ControlEvent::Received(ControlMessage::RequestKeyframe { frame }) => {
                     shared.mailbox.request_keyframe(frame);
                 }
+
                 ControlEvent::Received(ControlMessage::RequestRecovery { frame, last_good }) => {
                     shared
                         .mailbox
                         .request_recovery(RecoveryRequest { frame, last_good });
                 }
+
                 ControlEvent::Received(ControlMessage::AcknowledgeFrame { frame }) => {
                     shared.mailbox.acknowledge(frame);
                 }
+
                 ControlEvent::Received(ControlMessage::ReportLoss { count, .. }) => {
                     shared.counters.packets_reported_lost.add(u64::from(count));
                 }
+
                 ControlEvent::Received(ControlMessage::BitrateHint { kbps }) => {
                     self.take_hint(kbps);
                 }
+
                 ControlEvent::Received(ControlMessage::RequestResolution(requested)) => {
                     self.take_resolution(requested)?;
                 }
+
                 ControlEvent::Received(ControlMessage::ClockPing { sent_micros }) => {
                     let pong = ControlMessage::ClockPong {
                         sent_micros,
@@ -550,13 +575,17 @@ impl ControlStage {
 
                     self.send(pong, now)?;
                 }
+
                 ControlEvent::Received(ControlMessage::Goodbye) => flow = Flow::Ended,
+
                 ControlEvent::Received(ControlMessage::Clipboard(chunk)) => {
                     self.receive_clipboard(&chunk);
                 }
+
                 ControlEvent::Received(ControlMessage::QualityRequest { enabled }) => {
                     shared.request_quality(enabled);
                 }
+
                 ControlEvent::Received(ControlMessage::LinkTestStep {
                     step,
                     kbps,
@@ -571,9 +600,11 @@ impl ControlStage {
                         now,
                     )?;
                 }
+
                 ControlEvent::Received(ControlMessage::SelectDisplay(selection)) => {
                     self.select_display(selection);
                 }
+
                 ControlEvent::Undeliverable { message, .. } => self.undeliverable(message)?,
                 ControlEvent::Received(
                     ControlMessage::Keepalive
@@ -603,17 +634,22 @@ impl ControlStage {
         }
 
         self.links.shared.counters.control_undeliverable.increment();
+
         match message {
             ControlMessage::StreamFormat(description) => {
                 self.links.outbox.reannounce(&description);
             }
+
             ControlMessage::BitrateCeiling { .. } => self.ceiling_owed = true,
+
             ControlMessage::LinkTestSent { step, datagrams } if self.probe.is_some() => {
                 self.reports_owed.push_back(ProbeReport { step, datagrams });
             }
+
             ControlMessage::DisplayList(list) if self.displays_sent == Some(list) => {
                 self.displays_sent = None;
             }
+
             _ => {}
         }
         Ok(())
@@ -630,9 +666,11 @@ impl ControlStage {
 
         match link.receive(chunk) {
             Ok(()) => {}
+
             Err(ClipboardError::Protocol(_)) => {
                 self.links.shared.counters.malformed_datagrams.increment();
             }
+
             Err(_) => self.links.clipboard = None,
         }
     }
@@ -653,6 +691,7 @@ impl ControlStage {
                 .send(ControlMessage::Clipboard(chunk), now)
                 .is_ok()
         });
+
         if serviced.is_err() {
             self.links.clipboard = None;
         }
@@ -669,6 +708,7 @@ impl ControlStage {
         if self.awaiting_display() || self.awaiting_source(now) {
             return Ok(());
         }
+
         self.unanswered_hello = None;
 
         self.send(
@@ -680,6 +720,7 @@ impl ControlStage {
         )?;
         self.ceiling_owed = true;
         self.announce_ceiling(now)?;
+
         if self.streaming {
             return Ok(());
         }
@@ -708,12 +749,14 @@ impl ControlStage {
                         self.links.source.source_refresh(),
                     ));
                 }
+
                 shared.negotiation.agree(negotiated);
                 self.streaming = true;
                 self.next_keepalive = now + self.timing.keepalive_interval;
                 shared.start();
                 Ok(())
             }
+
             Err(error) => {
                 self.say_goodbye();
                 Err(error)
@@ -777,6 +820,7 @@ impl ControlStage {
             if !self.send(sent, now)? {
                 break;
             }
+
             self.reports_owed.pop_front();
         }
         Ok(())
@@ -789,11 +833,13 @@ impl ControlStage {
             self.display = Some(display);
             return;
         }
+
         if self.links.virtual_output.is_none() {
             return;
         }
 
         counters.display_updates_received.increment();
+
         if self.resize.submit(display) {
             counters.display_updates_coalesced.increment();
         }
@@ -857,6 +903,7 @@ impl ControlStage {
         match self.links.source.displays().select(selection) {
             Ok(true) => counters.display_switches.increment(),
             Ok(false) => {}
+
             Err(_) => {
                 counters.display_selections_refused.increment();
                 self.displays_sent = None;
@@ -876,6 +923,7 @@ impl ControlStage {
         if self.displays_sent == Some(list) {
             return Ok(());
         }
+
         if self.send(ControlMessage::DisplayList(list), now)? {
             self.displays_sent = Some(list);
         }
@@ -892,6 +940,7 @@ impl ControlStage {
         if applied != kbps {
             counters.bitrate_hints_clamped.increment();
         }
+
         counters.set_bitrate_target(applied);
         self.links.shared.mailbox.set_bitrate(applied);
     }
@@ -900,6 +949,7 @@ impl ControlStage {
         let counters = &self.links.shared.counters;
 
         counters.resolution_requests.increment();
+
         if let Some(size) = stream_size(requested) {
             self.links.shared.mailbox.request_resize(size);
             return Ok(());
@@ -917,6 +967,7 @@ impl ControlStage {
         }
 
         self.next_keepalive = now + self.timing.keepalive_interval;
+
         if self.send(ControlMessage::Keepalive, now)? {
             self.links.shared.counters.keepalives_sent.increment();
         }
@@ -972,6 +1023,7 @@ impl ControlStage {
             {
                 return;
             }
+
             for (datagram, from) in batch.iter() {
                 if from == self.client()
                     && PacketHeader::read(datagram)
@@ -984,6 +1036,7 @@ impl ControlStage {
                         .ok();
                 }
             }
+
             self.links
                 .outbox
                 .channel()

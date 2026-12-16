@@ -73,16 +73,19 @@ fn capture(feed: &CaptureFeed, shared: &Shared, frame_rate: FrameRate) -> Result
             };
 
             cadence.arrive(Instant::now());
+
             if pending.replace(captured).is_some() {
                 shared.counters.frames_superseded.increment();
             }
         }
 
         let interval = shared.frame_rate(frame_rate).frame_interval();
+
         if pending.is_some() && cadence.admit(Instant::now(), interval) {
             let captured = pending.take().unwrap();
 
             feed.observe(&captured.picture);
+
             if let Ok(Some(_)) = shared.mailbox.put(captured) {
                 shared.counters.frames_superseded.increment();
             }
@@ -99,6 +102,7 @@ fn offer(feed: &CaptureFeed, shared: &Shared, picture: Picture) {
         picture,
         captured_micros: shared.clock.micros(),
     };
+
     if let Ok(Some(_)) = shared.mailbox.put(captured) {
         shared.counters.frames_superseded.increment();
     }
@@ -167,12 +171,14 @@ impl DisplayCapture<'_> {
             if self.poll(sources, wait)? {
                 self.shared.counters.frames_captured.increment();
                 self.cadence.arrive(Instant::now());
+
                 if let Some(picture) = self.picture() {
                     self.hold(picture);
                 }
             }
 
             let interval = self.shared.frame_rate(frame_rate).frame_interval();
+
             if self.pending.is_some() && self.cadence.admit(Instant::now(), interval) {
                 self.release();
             }
@@ -223,6 +229,7 @@ impl DisplayCapture<'_> {
         } else {
             self.shared.mailbox.put(captured)
         };
+
         if let Ok(Some(_)) = put {
             self.shared.counters.frames_superseded.increment();
         }
@@ -262,6 +269,7 @@ impl DisplayCapture<'_> {
 
     fn store(&mut self, index: usize, frame: Frame) {
         self.displays().observe(index, frame.resolution);
+
         if let Some(slot) = self.latest.get_mut(index) {
             *slot = Some(Arc::new(frame));
         }
@@ -283,6 +291,7 @@ fn picture_for(
             .cloned()
             .flatten()
             .map(Picture::Single),
+
         DisplaySelection::All => {
             let frames = latest.iter().cloned().collect::<Option<Vec<_>>>()?;
             let natives: Vec<Resolution> = frames.iter().map(|frame| frame.resolution).collect();
@@ -467,9 +476,11 @@ mod tests {
             self.release_pending_before(at);
             self.clock = at;
             self.cadence.arrive(self.start + at);
+
             if self.pending.replace(at).is_some() {
                 self.superseded += 1;
             }
+
             if self.cadence.admit(self.start + at, self.interval) {
                 self.pending = None;
                 self.released.push(Release {
@@ -483,6 +494,7 @@ mod tests {
             for at in arrivals {
                 self.arrive(at);
             }
+
             self.release_pending_before(Duration::MAX);
 
             self
@@ -632,6 +644,7 @@ mod tests {
     #[test]
     fn irregular_sources_keep_the_capped_rate_and_a_bounded_hold() {
         let frames = 20_000;
+
         for (period_nanos, spread_micros) in [
             (16_660_000, 1_000),
             (16_670_000, 1_500),

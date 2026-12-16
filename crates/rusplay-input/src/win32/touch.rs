@@ -54,11 +54,13 @@ impl TouchChange {
 
                 Self::Down { x, y }
             }
+
             TouchEvent::Motion { x, y } => {
                 let (x, y) = position(x, y);
 
                 Self::Motion { x, y }
             }
+
             TouchEvent::Up => Self::Up,
             TouchEvent::Cancel => Self::Cancel,
         }
@@ -204,6 +206,7 @@ impl TouchInjector {
             Injection::Unavailable(code) => Err(InputError::TouchInjectionUnavailable(
                 io::Error::from_raw_os_error(code),
             )),
+
             Injection::Uninitialised => {
                 let max_count = u32::try_from(MAX_TOUCHES).unwrap_or(u32::MAX);
 

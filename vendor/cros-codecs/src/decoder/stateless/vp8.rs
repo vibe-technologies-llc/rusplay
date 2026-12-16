@@ -255,6 +255,7 @@ where
                     self.awaiting_format_event.write(1).unwrap();
                     return Err(DecodeError::CheckEvents);
                 }
+
                 self.backend.new_sequence(&frame.header)?;
                 self.await_format_change(frame.header.clone());
             } else if matches!(self.decoding_state, DecodingState::Reset) {
@@ -270,6 +271,7 @@ where
             DecodingState::FlushingForDRC | DecodingState::AwaitingFormat(_) => {
                 Err(DecodeError::CheckEvents)
             }
+
             DecodingState::Decoding => {
                 let len = frame.header.frame_len();
 

@@ -233,6 +233,7 @@ impl Chromaticities {
             WhiteAdaptation::Bradford => {
                 bradford_adaptation(self.white.xyz(), target.white.xyz()) * self.rgb_to_xyz()
             }
+
             WhiteAdaptation::None => self.rgb_to_xyz(),
         };
 

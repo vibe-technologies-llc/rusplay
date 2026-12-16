@@ -142,6 +142,7 @@ impl AudioDecoder for OpusAudioDecoder {
             DecoderEngine::Single(decoder) => decoder
                 .decode(&[], self.frame_samples, pcm)
                 .map_err(AudioError::OpusDecode),
+
             DecoderEngine::Multistream(_) => {
                 let expected = self.frame_samples * self.channels;
                 let capacity = pcm.len();

@@ -495,6 +495,7 @@ mod tests {
                 Err(ConfigError::FrameThreadNiceOutOfRange(found)) if found == nice
             ));
         }
+
         for nice in [-20, 0, 19] {
             let config = NetworkConfig {
                 frame_thread_nice: nice,
@@ -730,6 +731,7 @@ mod tests {
             window.validate(),
             Err(ConfigError::ZeroAdaptiveBitrateWindow)
         ));
+
         for percent in [0, 91] {
             let backoff = NetworkConfig {
                 adaptive_bitrate_backoff_percent: percent,

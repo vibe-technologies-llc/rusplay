@@ -116,6 +116,7 @@ impl<T: ?Sized> Drop for CBox<T> {
     fn drop(&mut self) {
         match self {
             Self::Rust(_) => {} // Drop normally.
+
             Self::C { data, free, .. } => {
                 let ptr = data.pointer.as_ptr();
                 // SAFETY: See below.

@@ -173,15 +173,19 @@ fn decoded_hevc_planes_survive_vulkan_import_and_surface_reuse() {
         let packets = common::annexb_access_units(Codec::Hevc, &common::fixture(name));
         let mut decoder = match VaapiDecoder::new(Codec::Hevc, &config) {
             Ok(decoder) => decoder,
+
             Err(error @ DecodeError::CodecUnsupported { .. }) => {
                 hardware::unsupported(error);
                 continue;
             }
+
             Err(error) => panic!("opening HEVC: {error}"),
         };
+
         for (index, packet) in packets.iter().cycle().take(packets.len() * 4).enumerate() {
             let frame = match decoder.decode(packet) {
                 Ok(Some(frame)) => frame,
+
                 Err(
                     error @ (DecodeError::BitDepthUnsupported { .. }
                     | DecodeError::ChromaUnsupported { .. }
@@ -190,6 +194,7 @@ fn decoded_hevc_planes_survive_vulkan_import_and_surface_reuse() {
                     hardware::unsupported(error);
                     break;
                 }
+
                 other => panic!("{name} frame {index}: {other:?}"),
             };
             let DecodedBuffer::DmaBuf(buffer) = &frame.buffer else {
@@ -295,16 +300,20 @@ fn motion_hevc_planes_survive_vulkan_import() {
         let packets = indexed_packets(name);
         let mut decoder = match VaapiDecoder::new(Codec::Hevc, &config) {
             Ok(decoder) => decoder,
+
             Err(error @ DecodeError::CodecUnsupported { .. }) => {
                 hardware::unsupported(error);
                 return;
             }
+
             Err(error) => panic!("opening HEVC: {error}"),
         };
+
         for (index, packet) in packets.iter().enumerate() {
             let frame = match decoder.decode(packet) {
                 Ok(Some(frame)) => frame,
                 Ok(None) => continue,
+
                 Err(
                     error @ (DecodeError::BitDepthUnsupported { .. }
                     | DecodeError::ChromaUnsupported { .. }),
@@ -312,6 +321,7 @@ fn motion_hevc_planes_survive_vulkan_import() {
                     hardware::unsupported(error);
                     break;
                 }
+
                 other => panic!("{name} frame {index}: {other:?}"),
             };
             let DecodedBuffer::DmaBuf(buffer) = &frame.buffer else {
@@ -406,10 +416,12 @@ fn copied_hevc_output_matches_native_luma_and_chroma() {
         let packets = common::annexb_access_units(Codec::Hevc, &common::fixture(name));
         let mut native = match VaapiDecoder::new(Codec::Hevc, &config) {
             Ok(decoder) => decoder,
+
             Err(error @ DecodeError::CodecUnsupported { .. }) => {
                 hardware::unsupported(error);
                 continue;
             }
+
             Err(error) => panic!("opening HEVC: {error}"),
         };
         let mut copied = VaapiDecoder::new(Codec::Hevc, &copied_config).unwrap();
@@ -417,6 +429,7 @@ fn copied_hevc_output_matches_native_luma_and_chroma() {
         for packet in &packets {
             let frame = match native.decode(packet) {
                 Ok(Some(frame)) => frame,
+
                 Err(
                     error @ (DecodeError::BitDepthUnsupported { .. }
                     | DecodeError::ChromaUnsupported { .. }),
@@ -424,6 +437,7 @@ fn copied_hevc_output_matches_native_luma_and_chroma() {
                     hardware::unsupported(error);
                     break;
                 }
+
                 other => panic!("{name}: {other:?}"),
             };
             let output = copied.decode(packet).unwrap().unwrap();
@@ -442,6 +456,7 @@ fn copied_hevc_output_matches_native_luma_and_chroma() {
             assert_eq!(output.color, frame.color);
             assert_eq!(output.timestamp, frame.timestamp);
             assert_eq!(cpu.plane_count(), 3);
+
             for (index, plane) in cpu.planes().enumerate() {
                 let sample = usize::from(plane.bytes_per_sample);
                 let step = sample * if index == 0 { 1 } else { 2 };

@@ -54,9 +54,11 @@ impl PresentationCounters {
     fn presented(&self, presented: &Presented) {
         self.presented.increment();
         self.display_latency.record(presented.display_latency());
+
         if let Some(latency) = presented.capture_to_display() {
             self.capture_to_display.record(latency);
         }
+
         self.refresh_nanos
             .set(presented.refresh.map_or(0, |refresh| nanos(refresh).max(1)));
         self.flags.set(u64::from(presented.flags.bits()));

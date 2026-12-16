@@ -178,6 +178,7 @@ fn a_refused_handoff_falls_back_to_the_readback() {
     if !pipeline.hands_off() {
         return;
     }
+
     pipeline.config.video.color_mode = rusplay_config::StreamColorMode::Configured;
     pipeline.encoder = Some(OpenEncoder {
         resolution: Resolution::new(640, 360),
@@ -276,11 +277,13 @@ fn handoff_frame_times() {
             if index % 2 == 1 {
                 order.reverse();
             }
+
             for (pipeline, times) in order {
                 let frame = dmabuf_capture(fd, BENCH_RESOLUTION, index);
                 let started = Instant::now();
 
                 pipeline.encode(&frame, index == 0).unwrap();
+
                 if index >= BENCH_WARMUP_FRAMES {
                     times.push(started.elapsed());
                 }
@@ -330,11 +333,13 @@ fn handoff_depth_frame_times() {
             if index % 2 == 1 {
                 order.reverse();
             }
+
             for (pipeline, times) in order {
                 let frame = dmabuf_capture(fd, BENCH_RESOLUTION, index);
                 let started = Instant::now();
 
                 pipeline.encode(&frame, index == 0).unwrap();
+
                 if index >= BENCH_WARMUP_FRAMES {
                     times.push(started.elapsed());
                 }

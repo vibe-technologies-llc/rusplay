@@ -78,9 +78,11 @@ fn rate_problem(error: &UnitError) -> String {
         UnitError::UnknownUnit { unit } => {
             format!("{unit} is not a rate unit: use kbit/s, Mbit/s or Gbit/s")
         }
+
         UnitError::Empty | UnitError::NotANumber => {
             "expected a rate such as 80 Mbit/s or 500 kbit/s".to_owned()
         }
+
         UnitError::Negative => "a rate cannot be negative".to_owned(),
         UnitError::TooLarge => "too large for a rate".to_owned(),
     }
@@ -91,9 +93,11 @@ fn size_problem(error: &UnitError) -> String {
         UnitError::UnknownUnit { unit } => {
             format!("{unit} is not a size unit: use bytes, KiB, MiB or GiB")
         }
+
         UnitError::Empty | UnitError::NotANumber => {
             "expected a size such as 8 MiB or 512 KiB".to_owned()
         }
+
         UnitError::Negative => "a size cannot be negative".to_owned(),
         UnitError::TooLarge => "too large for a size".to_owned(),
     }
@@ -157,6 +161,7 @@ impl FormModel {
             alternative.video.encoder = encoder;
             sources.push(to_table(&alternative)?);
         }
+
         for decoder in decoder_alternatives() {
             let mut alternative = config.clone();
 
@@ -226,6 +231,7 @@ impl FormModel {
                 Some(index) => {
                     members.remove(index);
                 }
+
                 None => members.push(member.to_owned()),
             }
         }
@@ -336,6 +342,7 @@ impl FormModel {
 
         match (&self.values[index], field.kind) {
             (Value::Flag(flag), Kind::Flag) => Ok(Some(Toml::Boolean(*flag))),
+
             (Value::Set(members), Kind::MultiChoice(options)) => {
                 members
                     .iter()
@@ -344,6 +351,7 @@ impl FormModel {
                     members.iter().cloned().map(Toml::String).collect(),
                 )))
             }
+
             (Value::Pairs(pairs), Kind::Pairs) => pairs_value(pairs).map(Some),
             (Value::Text(text), _) => text_value(text.trim(), field),
             _ => Err(FieldError::WrongShape),
@@ -428,10 +436,12 @@ fn insert(table: &mut Table, path: &str, value: Toml) {
             let child = table
                 .entry(head.to_owned())
                 .or_insert_with(|| Toml::Table(Table::new()));
+
             if let Toml::Table(child) = child {
                 insert(child, rest, value);
             }
         }
+
         None => {
             table.insert(path.to_owned(), value);
         }
@@ -443,6 +453,7 @@ fn read_value(table: &Table, field: &Field) -> Value {
 
     match field.kind {
         Kind::Flag => Value::Flag(found.and_then(Toml::as_bool).unwrap_or_default()),
+
         Kind::MultiChoice(_) => {
             Value::Set(found.and_then(Toml::as_array).map_or_default(|items| {
                 items
@@ -452,6 +463,7 @@ fn read_value(table: &Table, field: &Field) -> Value {
                     .collect()
             }))
         }
+
         Kind::Pairs => Value::Pairs(found.and_then(Toml::as_table).map_or_default(|entries| {
             entries
                 .iter()
@@ -472,9 +484,11 @@ fn read_value(table: &Table, field: &Field) -> Value {
                 .and_then(Toml::as_integer)
                 .map_or_default(|value| stored_bytes_text(value, field.zero)),
         ),
+
         Kind::Choice(_) | Kind::Text | Kind::Address => {
             Value::Text(found.and_then(Toml::as_str).unwrap_or_default().to_owned())
         }
+
         Kind::Resolution => Value::Text(found.map_or_default(resolution_text)),
         Kind::FrameRate => Value::Text(found.map_or_default(frame_rate_text)),
         Kind::Primaries => Value::Text(found.map_or_default(primaries::text_of)),
@@ -578,10 +592,12 @@ fn text_value(text: &str, field: &Field) -> Result<Option<Toml>, FieldError> {
             .filter(|float| float.is_finite())
             .map(Toml::Float)
             .ok_or(FieldError::NotANumber)?,
+
         Kind::Choice(options) => {
             expect_choice(options, text)?;
             Toml::String(text.to_owned())
         }
+
         Kind::Text => Toml::String(text.to_owned()),
         Kind::Address => text
             .parse::<IpAddr>()
@@ -703,6 +719,7 @@ fn pairs_value(pairs: &[Pair]) -> Result<Toml, FieldError> {
         }
 
         let previous = table.insert(key.to_owned(), Toml::String(pair.value.trim().to_owned()));
+
         if previous.is_some() {
             return Err(FieldError::DuplicateParameter(key.to_owned()));
         }
@@ -810,6 +827,7 @@ mod tests {
 
         custom.video.color.primaries = wide;
         custom.color.target.primaries = Some(wide);
+
         if let Some(mastering) = &mut custom.video.color.hdr.mastering {
             mastering.primaries = wide;
         }
@@ -984,6 +1002,7 @@ mod tests {
                     leaf_paths(&path, child, out);
                 }
             }
+
             _ => {
                 out.insert(prefix.to_owned());
             }

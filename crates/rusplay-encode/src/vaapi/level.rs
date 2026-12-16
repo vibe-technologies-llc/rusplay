@@ -52,17 +52,20 @@ pub(super) fn select_if(
         if !admits(index) {
             continue;
         }
+
         if demand.picture_samples > level.max_picture_samples
             || demand.sample_rate > level.max_sample_rate
         {
             continue;
         }
+
         if demand.kbps <= scaled(level.max_kbps) {
             return Selected {
                 id: level.id,
                 high_tier: false,
             };
         }
+
         if level
             .max_kbps_high_tier
             .is_some_and(|high| demand.kbps <= scaled(high))

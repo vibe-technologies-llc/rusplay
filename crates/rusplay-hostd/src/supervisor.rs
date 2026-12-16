@@ -42,6 +42,7 @@ impl Supervisor {
             for event in service.poll_events() {
                 self.handle(event, service.ended_stream().as_ref())?;
             }
+
             if finished {
                 return Ok(());
             }
@@ -69,10 +70,12 @@ impl Supervisor {
                     window.as_millis() / MILLIS_PER_SECOND
                 );
             }
+
             HostEvent::PairingLocked => {
                 self.clear_pin_file();
                 eprintln!("rusplay-hostd: too many wrong pins, issuing a new one");
             }
+
             HostEvent::ClientAdmitted {
                 address, admission, ..
             } => {
@@ -87,27 +90,34 @@ impl Supervisor {
                     Admission::Paired => {
                         eprintln!("rusplay-hostd: paired and streaming to {address}");
                     }
+
                     Admission::Reconnected => eprintln!("rusplay-hostd: streaming to {address}"),
                 }
             }
+
             HostEvent::ClientLeft { address } => {
                 if let (Some(log), Some(ended)) = (self.stream.take(), ended) {
                     log.finish(&ended.stats);
                 }
+
                 eprintln!("rusplay-hostd: {address} left");
             }
+
             HostEvent::ClipboardUnavailable(error) => {
                 eprintln!("rusplay-hostd: clipboard sharing is off for this session");
                 report(&*error);
             }
+
             HostEvent::InputForwardingDisabled => {
                 eprintln!("rusplay-hostd: input forwarding is off because it was not granted");
             }
+
             HostEvent::SessionFailed(error) => {
                 self.clear_pin_file();
                 self.stream = None;
                 report(&error);
             }
+
             HostEvent::Stopped(error) => {
                 self.clear_pin_file();
                 self.stream = None;

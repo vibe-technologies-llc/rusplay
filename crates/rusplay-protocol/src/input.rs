@@ -366,6 +366,7 @@ mod tests {
             let read = InputPacket::read(&datagram[..cut]);
 
             assert_eq!(read.is_ok(), cut >= current_end);
+
             if let Ok(packet) = read {
                 for records in [packet.current_records(), packet.previous_records()] {
                     records.for_each(drop);

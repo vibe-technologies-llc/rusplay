@@ -18,9 +18,11 @@ pub fn encoder_backend(config: &VideoEncoderConfig) -> String {
         VideoEncoderConfig::Auto(_) => "automatic".to_owned(),
         VideoEncoderConfig::Vaapi(vaapi) => format!("VAAPI ({})", vaapi.device.display()),
         VideoEncoderConfig::Nvenc(nvenc) => format!("NVENC (GPU {})", nvenc.gpu_index),
+
         VideoEncoderConfig::MediaFoundation(media) => {
             format!("Media Foundation (adapter {})", media.adapter)
         }
+
         VideoEncoderConfig::X264(_) => "x264".to_owned(),
         VideoEncoderConfig::X265(_) => "x265".to_owned(),
         VideoEncoderConfig::SvtAv1(_) => "SVT-AV1".to_owned(),
@@ -30,14 +32,18 @@ pub fn encoder_backend(config: &VideoEncoderConfig) -> String {
 pub fn decoder_backend(config: &VideoDecoderConfig) -> String {
     match config {
         VideoDecoderConfig::Auto(_) => "automatic".to_owned(),
+
         VideoDecoderConfig::Vaapi(vaapi) if vaapi.copy_output => {
             format!("VAAPI ({}, CPU copy)", vaapi.device.display())
         }
+
         VideoDecoderConfig::Vaapi(vaapi) => format!("VAAPI ({})", vaapi.device.display()),
         VideoDecoderConfig::Nvdec(nvdec) => format!("NVDEC (GPU {})", nvdec.gpu_index),
+
         VideoDecoderConfig::MediaFoundation(media) => {
             format!("Media Foundation (adapter {})", media.adapter)
         }
+
         VideoDecoderConfig::Software(_) => "software".to_owned(),
     }
 }
@@ -243,6 +249,7 @@ fn join(parts: &[String]) -> String {
         [] => String::new(),
         [only] => only.clone(),
         [first, second] => format!("{first} and {second}"),
+
         _ => {
             let mut text = parts[..parts.len() - 1].join(", ");
 

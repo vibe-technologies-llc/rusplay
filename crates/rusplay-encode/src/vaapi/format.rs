@@ -179,6 +179,7 @@ fn pack_luma<S: Sample>(out: &mut [u8], luma: Row<'_>, shift: u32) {
     {
         S::store(S::load(source), shift, slot);
     }
+
     for (x, slot) in tail.chunks_exact_mut(S::SIZE).enumerate() {
         S::store(luma.at::<S>(main + x), shift, slot);
     }
@@ -197,6 +198,7 @@ fn pack_chroma_pairs<S: Sample>(out: &mut [u8], cb: Row<'_>, cr: Row<'_>, shift:
     {
         store_all::<S, 2>(slot, [S::load(u), S::load(v)], shift);
     }
+
     for (x, slot) in tail.chunks_exact_mut(unit).enumerate() {
         let x = main + x;
 
@@ -225,6 +227,7 @@ fn pack_pairs<S: Sample>(out: &mut [u8], luma: Row<'_>, cb: Row<'_>, cr: Row<'_>
 
         store_all::<S, 4>(slot, quad, shift);
     }
+
     for (pair, slot) in tail.chunks_exact_mut(unit).enumerate() {
         let pair = main + pair;
         let quad = [
@@ -260,6 +263,7 @@ fn pack_triples<S: Sample>(
     {
         store(slot, [S::load(y), S::load(u), S::load(v)]);
     }
+
     for (x, slot) in tail.chunks_exact_mut(unit).enumerate() {
         let x = main + x;
 
@@ -289,6 +293,7 @@ fn pack_rows<S: Sample>(
 
                 pack_luma::<S>(out, Row::of::<S>(luma, y), shift);
             }
+
             for y in 0..chroma_rows {
                 let start = layout.offsets[1] + y * layout.pitches[1];
                 let out = &mut data[start..start + chroma_width * 2 * S::SIZE];
@@ -297,6 +302,7 @@ fn pack_rows<S: Sample>(
                 pack_chroma_pairs::<S>(out, u, v, shift);
             }
         }
+
         ChromaSubsampling::Yuv422 => {
             for y in 0..rows {
                 let start = layout.offsets[0] + y * layout.pitches[0];
@@ -310,11 +316,13 @@ fn pack_rows<S: Sample>(
                 pack_pairs::<S>(out, l, u, v, shift);
             }
         }
+
         ChromaSubsampling::Yuv444 => {
             let unit = match depth {
                 BitDepth::Eight | BitDepth::Ten => 4,
                 BitDepth::Twelve => 8,
             };
+
             for y in 0..rows {
                 let start = layout.offsets[0] + y * layout.pitches[0];
                 let out = &mut data[start..start + width * unit];
@@ -388,12 +396,15 @@ fn unpack_rows<S: Sample>(
         ChromaSubsampling::Yuv420 => {
             for y in 0..rows {
                 let start = layout.offsets[0] + y * layout.pitches[0];
+
                 for x in 0..width {
                     out.push(0, load_at::<S>(data, start + x * S::SIZE, shift));
                 }
             }
+
             for y in 0..chroma_rows {
                 let start = layout.offsets[1] + y * layout.pitches[1];
+
                 for x in 0..chroma_width {
                     let pair = start + 2 * x * S::SIZE;
 
@@ -402,14 +413,17 @@ fn unpack_rows<S: Sample>(
                 }
             }
         }
+
         ChromaSubsampling::Yuv422 => {
             for y in 0..rows {
                 let start = layout.offsets[0] + y * layout.pitches[0];
+
                 for x in 0..width {
                     let quad = start + (x / 2) * 4 * S::SIZE;
                     let luma = quad + (x % 2) * 2 * S::SIZE;
 
                     out.push(0, load_at::<S>(data, luma, shift));
+
                     if x % 2 == 0 {
                         out.push(1, load_at::<S>(data, quad + S::SIZE, shift));
                         out.push(2, load_at::<S>(data, quad + 3 * S::SIZE, shift));
@@ -417,15 +431,18 @@ fn unpack_rows<S: Sample>(
                 }
             }
         }
+
         ChromaSubsampling::Yuv444 => {
             for y in 0..rows {
                 let start = layout.offsets[0] + y * layout.pitches[0];
+
                 for x in 0..width {
                     let [luma, u, v] = match format.depth {
                         BitDepth::Eight => {
                             let at = start + x * 4;
                             [data[at + 2], data[at + 1], data[at]].map(u16::from)
                         }
+
                         BitDepth::Ten => {
                             let at = start + x * 4;
                             let word = u32::from_le_bytes([
@@ -437,6 +454,7 @@ fn unpack_rows<S: Sample>(
                             [word >> 10, word, word >> 20]
                                 .map(|bits| u16::try_from(bits & 0x3ff).unwrap_or_default())
                         }
+
                         BitDepth::Twelve => {
                             let at = start + x * 8;
                             [at + 2, at, at + 4].map(|offset| load_at::<S>(data, offset, shift))

@@ -162,6 +162,7 @@ fn split_plane(
         let row = bytes
             .get(offset..offset.saturating_add(row_bytes))
             .ok_or_else(invalid)?;
+
         for pixel in row.chunks_exact(step) {
             if sample == 1 {
                 data.push(pixel[component]);

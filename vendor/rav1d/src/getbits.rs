@@ -60,19 +60,23 @@ impl<'a> GetBits<'a> {
         loop {
             if self.index >= self.data.len() {
                 self.error = 1;
+
                 if state != 0 {
                     break;
                 }
+
                 return;
             } else {
                 state = (state << 8) | self.data[self.index] as c_uint;
                 self.index += 1;
                 self.bits_left += 8;
+
                 if !(n > self.bits_left) {
                     break;
                 }
             }
         }
+
         self.state |= (state as u64) << 64 - self.bits_left;
     }
 
@@ -115,10 +119,12 @@ impl<'a> GetBits<'a> {
             more = (v & 0x80) as c_uint;
             val |= ((v & 0x7f) as u64) << i;
             i += 7;
+
             if !(more != 0 && i < 56) {
                 break;
             }
         }
+
         if val > u32::MAX as u64 || more != 0 {
             self.error = 1;
             return 0;
@@ -151,9 +157,11 @@ impl<'a> GetBits<'a> {
 
         loop {
             n_bits += 1;
+
             if n_bits == 32 {
                 return 0xffffffff;
             }
+
             if self.get_bit() {
                 break;
             }

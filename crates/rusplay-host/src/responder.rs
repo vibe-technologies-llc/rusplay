@@ -64,6 +64,7 @@ impl Responder {
 impl Drop for Responder {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
@@ -111,6 +112,7 @@ fn truncate_at_boundary(mut name: String, max_bytes: usize) -> String {
     while !name.is_char_boundary(end) {
         end -= 1;
     }
+
     name.truncate(end);
 
     name

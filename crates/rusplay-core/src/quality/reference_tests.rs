@@ -388,6 +388,7 @@ fn score(case: &Case, sequence: &Sequence) -> QualityScore {
 
 fn write_raw(path: &Path, pictures: &[SamplePicture], depth: BitDepth) {
     let mut file = fs::File::create(path).unwrap();
+
     for picture in pictures {
         for plane in picture.planes() {
             let bytes: Vec<u8> = plane

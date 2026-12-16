@@ -168,6 +168,7 @@ fn every_rgb_format_reads_back_in_drm_channel_order() {
         let read = testing::download(fixture.gpu, &target);
 
         assert_eq!(texture.channels(), Some(channels));
+
         for (index, texel) in read.pixels.iter().enumerate() {
             let (x, y) = (index % size.0 as usize, index / size.0 as usize);
 
@@ -181,6 +182,7 @@ fn every_rgb_format_reads_back_in_drm_channel_order() {
                     "{format:?} at {x},{y}: {texel:?} for {word:#010x}"
                 );
             }
+
             if channels.opaque {
                 assert!((texel[3] - 1.0).abs() < f32::EPSILON, "{format:?}");
             }
@@ -328,6 +330,7 @@ fn semi_planar_dmabufs_unpack_like_the_upload_buffer() {
             chroma_threshold: 2.0,
             limit: 0.5,
         };
+
         for (size, deband) in [
             ((64, 36), None),
             ((37, 23), None),
@@ -676,6 +679,7 @@ fn import_support_matches_what_the_importer_accepts() {
     let importer = DmaBufImporter::new(&plain);
 
     assert_eq!(importer.is_ok(), supports_dmabuf_import(&plain));
+
     if let Err(error) = importer {
         assert_eq!(error, ScaleError::DmaBufImportUnavailable);
     }
@@ -847,6 +851,7 @@ fn staged_semaphores_are_destroyed_once_their_submission_completes() {
         drop(staged);
         peak = peak.max(fixture.waiter.live_semaphores());
     }
+
     fixture
         .gpu
         .device

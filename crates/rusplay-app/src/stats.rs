@@ -163,12 +163,15 @@ pub fn quality_rows(snapshot: &ClientStats) -> Vec<(&'static str, String)> {
         QualityState::Off => "Off",
         QualityState::Waiting => "Waiting for a sample…",
         QualityState::Reported => "Measuring",
+
         QualityState::Unavailable(QualityUnavailableReason::EncoderUnsupported) => {
             "The host encoder cannot reconstruct"
         }
+
         QualityState::Unavailable(QualityUnavailableReason::HostDisabled) => {
             "The host has sampling off"
         }
+
         QualityState::Unavailable(QualityUnavailableReason::MeasurementFailed) => {
             "The last measurement failed"
         }
@@ -316,6 +319,7 @@ impl StreamRates {
                     .map(|time| overlay_row(" Dec", &ms(time), "ms")),
             );
         }
+
         if let Some(display) = self.display {
             lines.push(overlay_row(
                 "Display",
@@ -328,6 +332,7 @@ impl StreamRates {
                     .map(|time| overlay_row(" E2E", &ms(time), "ms")),
             );
         }
+
         if let Some(latency) = self.latency {
             lines.push(overlay_row(
                 "Client",
@@ -335,6 +340,7 @@ impl StreamRates {
                 &format!("ms peak {}", ms(latency.peak)),
             ));
         }
+
         if let Some(report) = self.quality {
             lines.push(overlay_row(
                 "PSNR",

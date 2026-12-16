@@ -72,6 +72,7 @@ pub(crate) fn run(
             Taken::Nudged => guard.guard(|| stage.retarget(&mut links)),
             Taken::Closed => break Ok(()),
         };
+
         if let Err(error) = step {
             break Err(error);
         }
@@ -102,6 +103,7 @@ impl UnpackInput {
             Self::Upload => {
                 gpu.queue.submit([encoder.finish()]);
             }
+
             #[cfg(target_os = "linux")]
             Self::Planes(planes) => {
                 let mut encoder = encoder;
@@ -111,6 +113,7 @@ impl UnpackInput {
                 gpu.queue
                     .submit(acquire.into_iter().chain([encoder.finish()]).chain(release));
             }
+
             #[cfg(windows)]
             Self::Shared(planes) => {
                 let mut encoder = encoder;
@@ -142,6 +145,7 @@ impl Scratch {
             self.resolution = Some(resolution);
             self.textures.clear();
         }
+
         while self.textures.len() < count {
             let texture = Arc::new(create_texture(device, "rusplay-client-scratch", resolution));
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -263,6 +267,7 @@ impl PresentStage {
                 &output.view,
             );
         }
+
         self.gpu.queue.submit([encoder.finish()]);
         retained.presented = target;
 
@@ -305,6 +310,7 @@ impl PresentStage {
                 drop(video.decoded);
                 None
             }
+
             #[cfg(target_os = "linux")]
             DecodedBuffer::DmaBuf(_) => Some(video.decoded),
             #[cfg(windows)]
@@ -357,6 +363,7 @@ impl PresentStage {
             &chain,
             &mut pass,
         )?;
+
         if let Some(settings) = scale {
             ensure_scaler(&self.pipelines, device, &mut self.scaler, settings)?.encode(
                 device,
@@ -365,7 +372,9 @@ impl PresentStage {
                 &output.view,
             );
         }
+
         input.submit(&self.gpu, encoder)?;
+
         if let Some(lease) = lease {
             rusplay_scale::release_after_submission(&self.gpu.queue, lease);
         }
@@ -412,6 +421,7 @@ impl Importer {
     ) -> Result<(PlaneLayout, UnpackInput), ClientError> {
         match buffer {
             DecodedBuffer::Cpu(_) => Ok((PlaneLayout::Planar, UnpackInput::Upload)),
+
             DecodedBuffer::DmaBuf(frame) => {
                 let importer = match &mut self.dmabuf {
                     Some(importer) => importer,
@@ -431,6 +441,7 @@ impl Importer {
     ) -> Result<(PlaneLayout, UnpackInput), ClientError> {
         match buffer {
             DecodedBuffer::Cpu(_) => Ok((PlaneLayout::Planar, UnpackInput::Upload)),
+
             DecodedBuffer::SharedTexture(frame) => {
                 let importer = match &mut self.shared {
                     Some(importer) => importer,
@@ -507,6 +518,7 @@ fn encode_color(
         )?;
         *pass += 1;
     }
+
     if route.map.is_some() {
         color.map(
             device,
@@ -532,31 +544,39 @@ fn unpack(
 
     match (input, &unpacker.upload, fused) {
         (UnpackInput::Upload, None, _) => Ok(()),
+
         (UnpackInput::Upload, Some(upload), None) => {
             converter.encode(device, encoder, upload, target)
         }
+
         (UnpackInput::Upload, Some(upload), Some(FusedColor::Chain(chain))) => {
             converter.encode_with_chain(device, encoder, upload, chain, target)
         }
+
         (UnpackInput::Upload, Some(upload), Some(FusedColor::Lut(lut))) => {
             converter.encode_with_lut(device, encoder, upload, lut, target)
         }
+
         #[cfg(target_os = "linux")]
         (UnpackInput::Planes(planes), _, None) => {
             converter.encode_planes(device, encoder, planes, target)
         }
+
         #[cfg(target_os = "linux")]
         (UnpackInput::Planes(planes), _, Some(FusedColor::Chain(chain))) => {
             converter.encode_planes_with_chain(device, encoder, planes, chain, target)
         }
+
         #[cfg(target_os = "linux")]
         (UnpackInput::Planes(planes), _, Some(FusedColor::Lut(lut))) => {
             converter.encode_planes_with_lut(device, encoder, planes, lut, target)
         }
+
         #[cfg(windows)]
         (UnpackInput::Shared(planes), _, None) => {
             converter.encode_normalized_planes(device, encoder, planes.planes(), target)
         }
+
         #[cfg(windows)]
         (UnpackInput::Shared(planes), _, Some(FusedColor::Chain(chain))) => converter
             .encode_normalized_planes_with_chain(device, encoder, planes.planes(), chain, target),
@@ -639,11 +659,13 @@ fn ensure_unpacker<'a>(
 ) -> Result<&'a mut Unpacker, ClientError> {
     let unpacker = match slot.take() {
         Some(unpacker) if unpacker.converter.settings() == settings => unpacker,
+
         Some(mut unpacker) => {
             unpacker.converter.configure(device, settings)?;
             unpacker.upload = None;
             unpacker
         }
+
         None => {
             let mut converter = RgbConverter::new(pipelines, device, settings)?;
 
@@ -723,6 +745,7 @@ fn upload_planes(
             expected: layout.planes.len(),
         });
     }
+
     check_planes(cpu, layout)?;
 
     let Some(size) = wgpu::BufferSize::new(layout.size) else {
@@ -770,6 +793,7 @@ fn check_planes(cpu: &CpuFrame, layout: &FrameLayout) -> Result<(), ClientError>
 
         let row_bytes = plane.width as usize * usize::from(plane.bytes_per_sample);
         let needed = (plane.height as usize).saturating_sub(1) * plane.stride + row_bytes;
+
         if plane.data.len() < needed {
             return Err(ClientError::PlaneTooShort {
                 plane: index,
@@ -1019,10 +1043,12 @@ mod tests {
         ) -> Option<Self> {
             let decoder = match rusplay_decode::open(codec, backend) {
                 Ok(decoder) => decoder,
+
                 Err(rusplay_decode::DecodeError::CodecUnsupported { .. }) => {
                     crate::hardware::unsupported(format_args!("a {codec:?} decoder"));
                     return None;
                 }
+
                 Err(error) => panic!("opening the {codec:?} decoder: {error}"),
             };
             let config = Config::default();
@@ -1185,6 +1211,7 @@ mod tests {
 
                 assert!(!hardware.is_empty(), "{clip}");
                 assert_eq!(hardware.len(), reference.len(), "{clip}");
+
                 for (index, (actual, expected)) in hardware.iter().zip(&reference).enumerate() {
                     assert!(
                         actual == expected,
@@ -1222,6 +1249,7 @@ mod tests {
             },
             |name| vec![name],
         );
+
         for target in [None, Some(Resolution::new(3072, 1728))] {
             for clip in &clips {
                 let Some(mut imported) = Playback::open(&gpu, &direct, Codec::Hevc, target) else {
@@ -1240,12 +1268,14 @@ mod tests {
                     let right = uploaded.take_presented();
 
                     assert_eq!(left.len(), right.len(), "{clip} frame {number}");
+
                     for (left, right) in left.iter().zip(&right) {
                         let difference = texel_difference(
                             &read_texture(&gpu, &left.texture),
                             &read_texture(&gpu, &right.texture),
                             left.texture.width() as usize,
                         );
+
                         if difference.count > 0 {
                             wrong_frames += 1;
                             eprintln!("{clip} frame {number}: {difference:?}");
@@ -1312,6 +1342,7 @@ mod tests {
                 drop(slot.put(video).unwrap());
             }
         }
+
         drop(slot.close());
     }
 
@@ -1351,18 +1382,22 @@ mod tests {
 
             while let Some(video) = slot.take() {
                 playback.stage.present(video, &mut playback.links).unwrap();
+
                 for frame in playback.take_presented() {
                     compared += 1;
 
                     let actual = checksum(&read_texture(&gpu, &frame.texture));
+
                     if actual != expected[frame.frame as usize] {
                         wrong += 1;
+
                         if wrong <= REPORTED_FRAMES {
                             eprintln!("{clip} frame {} differs", frame.frame);
                         }
                     }
                 }
             }
+
             feeder.join().unwrap();
 
             eprintln!("{clip}: {compared} frames through the slot, {wrong} differ");

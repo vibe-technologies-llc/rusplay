@@ -240,6 +240,7 @@ impl Transport {
             Err(NetError::Send { source, .. }) if source.kind() == io::ErrorKind::WouldBlock => {
                 Ok(false)
             }
+
             other => other.map(|()| true),
         }
     }
@@ -252,6 +253,7 @@ impl Transport {
                         return Ok(Some((len, from)));
                     }
                 }
+
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
                 Err(error) => return Err(NetError::Receive(error)),
             }
@@ -290,6 +292,7 @@ impl Transport {
                         return Ok(Some((len, from)));
                     }
                 }
+
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -298,6 +301,7 @@ impl Transport {
                 {
                     return Ok(None);
                 }
+
                 Err(error) => return Err(NetError::Receive(error)),
             }
         }

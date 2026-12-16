@@ -155,6 +155,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
                             2
                         }
                     }
+
                     DecodedFormat::I444 | DecodedFormat::I410 | DecodedFormat::I412 => 1,
                 });
             }
@@ -181,6 +182,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
                             2
                         }
                     }
+
                     DecodedFormat::I422
                     | DecodedFormat::I444
                     | DecodedFormat::I210
@@ -208,6 +210,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
                     | DecodedFormat::I212
                     | DecodedFormat::I410
                     | DecodedFormat::I412 => 2,
+
                     DecodedFormat::NV12 | DecodedFormat::MM21 => {
                         if plane_idx == 0 {
                             1
@@ -253,6 +256,7 @@ pub trait VideoFrame: Send + Sync + Sized + Debug + 'static {
                 align_up(self.resolution().height as usize, vertical_subsampling[plane])
                     / vertical_subsampling[plane]
                     * plane_pitch[plane];
+
             if plane_size[plane] < minimum_size {
                 return Err(
                     "Size of plane {plane} is insufficient to accomodate format!".to_string()

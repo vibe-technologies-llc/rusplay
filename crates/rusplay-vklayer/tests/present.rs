@@ -254,6 +254,7 @@ impl Presenter {
                 surface_fns.destroy_surface(surface, None);
                 instance.destroy_instance(None);
             }
+
             return Err(Missing::Format);
         }
 
@@ -575,6 +576,7 @@ fn capture_case(case: &Case) {
     let socket = format!("@rusplay-vklayer-test-{}", std::process::id());
 
     write_manifest(directory.path(), &library);
+
     unsafe {
         env::set_var("VK_LAYER_PATH", directory.path());
         env::set_var("VK_LOADER_LAYERS_DISABLE", "~implicit~");
@@ -603,10 +605,12 @@ fn capture_case(case: &Case) {
 
     let presenter = match unsafe { Presenter::open(case.surface) } {
         Ok(presenter) => presenter,
+
         Err(Missing::Device) => {
             hardware::missing("a Vulkan GPU with a headless surface");
             return;
         }
+
         Err(Missing::Format) => {
             hardware::unsupported(format!(
                 "the headless surface does not offer {:?} in {:?}",

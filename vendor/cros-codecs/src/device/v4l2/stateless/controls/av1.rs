@@ -78,6 +78,7 @@ impl V4l2CtrlAv1FilmGrainParams {
         }
 
         self.handle.flags = 0;
+
         if fg.apply_grain {
             self.handle.flags |= V4L2_AV1_FILM_GRAIN_FLAG_APPLY_GRAIN as u8;
         }
@@ -160,6 +161,7 @@ impl V4l2CtrlAv1FrameParams {
         if tile_info.uniform_tile_spacing_flag {
             self.handle.tile_info.flags |= V4L2_AV1_TILE_INFO_FLAG_UNIFORM_TILE_SPACING as u8;
         }
+
         self.handle.tile_info.context_update_tile_id = tile_info.context_update_tile_id as u8;
         self.handle.tile_info.tile_cols = tile_info.tile_cols as u8;
         self.handle.tile_info.tile_rows = tile_info.tile_rows as u8;
@@ -191,12 +193,15 @@ impl V4l2CtrlAv1FrameParams {
         if quant.diff_uv_delta {
             self.handle.quantization.flags |= V4L2_AV1_QUANTIZATION_FLAG_DIFF_UV_DELTA as u8;
         }
+
         if quant.using_qmatrix {
             self.handle.quantization.flags |= V4L2_AV1_QUANTIZATION_FLAG_USING_QMATRIX as u8;
         }
+
         if quant.delta_q_present {
             self.handle.quantization.flags |= V4L2_AV1_QUANTIZATION_FLAG_DELTA_Q_PRESENT as u8;
         }
+
         self.handle.quantization.base_q_idx = quant.base_q_idx as u8;
         self.handle.quantization.delta_q_y_dc = quant.delta_q_y_dc as i8;
         self.handle.quantization.delta_q_u_dc = quant.delta_q_u_dc as i8;
@@ -212,6 +217,7 @@ impl V4l2CtrlAv1FrameParams {
 
     pub fn set_segmentation_params(&mut self, seg: &SegmentationParams) -> &mut Self {
         self.handle.segmentation.last_active_seg_id = seg.last_active_seg_id;
+
         for i in 0..V4L2_AV1_MAX_SEGMENTS as usize {
             for j in 0..V4L2_AV1_SEG_LVL_MAX as usize {
                 self.handle.segmentation.feature_enabled[i] |=
@@ -219,18 +225,23 @@ impl V4l2CtrlAv1FrameParams {
                 self.handle.segmentation.feature_data[i][j] |= seg.feature_data[i][j];
             }
         }
+
         if seg.segmentation_enabled {
             self.handle.segmentation.flags |= V4L2_AV1_SEGMENTATION_FLAG_ENABLED as u8;
         }
+
         if seg.segmentation_update_map {
             self.handle.segmentation.flags |= V4L2_AV1_SEGMENTATION_FLAG_UPDATE_MAP as u8;
         }
+
         if seg.segmentation_temporal_update {
             self.handle.segmentation.flags |= V4L2_AV1_SEGMENTATION_FLAG_TEMPORAL_UPDATE as u8;
         }
+
         if seg.segmentation_update_data {
             self.handle.segmentation.flags |= V4L2_AV1_SEGMENTATION_FLAG_UPDATE_DATA as u8;
         }
+
         if seg.seg_id_pre_skip {
             self.handle.segmentation.flags |= V4L2_AV1_SEGMENTATION_FLAG_SEG_ID_PRE_SKIP as u8;
         }
@@ -241,15 +252,19 @@ impl V4l2CtrlAv1FrameParams {
         if loop_filter.loop_filter_delta_enabled {
             self.handle.loop_filter.flags |= V4L2_AV1_LOOP_FILTER_FLAG_DELTA_ENABLED as u8;
         }
+
         if loop_filter.loop_filter_delta_update {
             self.handle.loop_filter.flags |= V4L2_AV1_LOOP_FILTER_FLAG_DELTA_UPDATE as u8;
         }
+
         if loop_filter.delta_lf_present {
             self.handle.loop_filter.flags |= V4L2_AV1_LOOP_FILTER_FLAG_DELTA_LF_PRESENT as u8;
         }
+
         if loop_filter.delta_lf_multi {
             self.handle.loop_filter.flags |= V4L2_AV1_LOOP_FILTER_FLAG_DELTA_LF_MULTI as u8;
         }
+
         self.handle.loop_filter.level.copy_from_slice(&loop_filter.loop_filter_level[0..4]);
         self.handle.loop_filter.sharpness = loop_filter.loop_filter_sharpness;
         self.handle.loop_filter.ref_deltas.copy_from_slice(
@@ -266,6 +281,7 @@ impl V4l2CtrlAv1FrameParams {
     pub fn set_cdef_params(&mut self, cdef: &CdefParams) -> &mut Self {
         self.handle.cdef.damping_minus_3 = cdef.cdef_damping as u8;
         self.handle.cdef.bits = cdef.cdef_bits as u8;
+
         for i in 0..V4L2_AV1_CDEF_MAX as usize {
             self.handle.cdef.y_pri_strength[i] = cdef.cdef_y_pri_strength[i] as u8;
             self.handle.cdef.y_sec_strength[i] = cdef.cdef_y_sec_strength[i] as u8;
@@ -282,12 +298,15 @@ impl V4l2CtrlAv1FrameParams {
         if loop_restoration.uses_lr {
             self.handle.loop_restoration.flags |= V4L2_AV1_LOOP_RESTORATION_FLAG_USES_LR as u8;
         }
+
         if loop_restoration.uses_chroma_lr {
             self.handle.loop_restoration.flags |=
                 V4L2_AV1_LOOP_RESTORATION_FLAG_USES_CHROMA_LR as u8;
         }
+
         self.handle.loop_restoration.lr_unit_shift = loop_restoration.lr_unit_shift;
         self.handle.loop_restoration.lr_uv_shift = loop_restoration.lr_uv_shift;
+
         for i in 0..V4L2_AV1_NUM_PLANES_MAX as usize {
             self.handle.loop_restoration.frame_restoration_type[i] = 1;
             self.handle.loop_restoration.loop_restoration_size[i] = 1;
@@ -300,13 +319,16 @@ impl V4l2CtrlAv1FrameParams {
             if global_motion.is_global[i] {
                 self.handle.global_motion.flags[i] |= V4L2_AV1_GLOBAL_MOTION_FLAG_IS_GLOBAL as u8;
             }
+
             if global_motion.is_rot_zoom[i] {
                 self.handle.global_motion.flags[i] |= V4L2_AV1_GLOBAL_MOTION_FLAG_IS_ROT_ZOOM as u8;
             }
+
             if global_motion.is_translation[i] {
                 self.handle.global_motion.flags[i] |=
                     V4L2_AV1_GLOBAL_MOTION_FLAG_IS_TRANSLATION as u8;
             }
+
             self.handle.global_motion.type_[i] = global_motion.gm_type[i] as u32;
             self.handle.global_motion.params[i].copy_from_slice(&global_motion.gm_params[i][0..6]);
             self.handle.global_motion.invalid |= (global_motion.warp_valid[i] as u8) << i;
@@ -316,73 +338,96 @@ impl V4l2CtrlAv1FrameParams {
 
     pub fn set_frame_params(&mut self, hdr: &FrameHeaderObu) -> &mut Self {
         self.handle.superres_denom = hdr.superres_denom as u8;
+
         for i in 0..2 as usize {
             self.handle.skip_mode_frame[i] = hdr.skip_mode_frame[i] as u8;
         }
+
         self.handle.primary_ref_frame = hdr.primary_ref_frame as u8;
+
         if hdr.show_frame {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_SHOW_FRAME;
         }
+
         if hdr.showable_frame {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_SHOWABLE_FRAME;
         }
+
         if hdr.error_resilient_mode {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_ERROR_RESILIENT_MODE;
         }
+
         if hdr.disable_cdf_update {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_DISABLE_CDF_UPDATE;
         }
+
         if hdr.allow_screen_content_tools != 0 {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_ALLOW_SCREEN_CONTENT_TOOLS;
         }
+
         if hdr.force_integer_mv != 0 {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_FORCE_INTEGER_MV;
         }
+
         if hdr.allow_intrabc {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_ALLOW_INTRABC;
         }
+
         if hdr.use_superres {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_USE_SUPERRES;
         }
+
         if hdr.allow_high_precision_mv {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_ALLOW_HIGH_PRECISION_MV;
         }
+
         if hdr.is_motion_mode_switchable {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_IS_MOTION_MODE_SWITCHABLE;
         }
+
         if hdr.use_ref_frame_mvs {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_USE_REF_FRAME_MVS;
         }
+
         if hdr.disable_frame_end_update_cdf {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_DISABLE_FRAME_END_UPDATE_CDF;
         }
+
         if hdr.allow_warped_motion {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_ALLOW_WARPED_MOTION;
         }
+
         if hdr.reference_select {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_REFERENCE_SELECT;
         }
+
         if hdr.reduced_tx_set {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_REDUCED_TX_SET;
         }
+
         if hdr.skip_mode_present {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_SKIP_MODE_ALLOWED;
         }
+
         if hdr.skip_mode_present {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_SKIP_MODE_PRESENT;
         }
+
         if hdr.frame_size_override_flag {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_FRAME_SIZE_OVERRIDE;
         }
+
         if hdr.buffer_removal_time_present_flag {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_BUFFER_REMOVAL_TIME_PRESENT;
             self.handle.buffer_removal_time.copy_from_slice(
                 &hdr.buffer_removal_time[0..V4L2_AV1_MAX_OPERATING_POINTS as usize],
             );
         }
+
         if hdr.frame_refs_short_signaling {
             self.handle.flags |= V4L2_AV1_FRAME_FLAG_FRAME_REFS_SHORT_SIGNALING;
         }
+
         self.handle.frame_type = hdr.frame_type as u32;
         self.handle.order_hint = hdr.order_hint;
         self.handle.upscaled_width = hdr.upscaled_width;
@@ -414,63 +459,83 @@ impl V4l2CtrlAv1SequenceParams {
         if hdr.still_picture {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_STILL_PICTURE;
         }
+
         if hdr.use_128x128_superblock {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_USE_128X128_SUPERBLOCK;
         }
+
         if hdr.enable_filter_intra {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_FILTER_INTRA;
         }
+
         if hdr.enable_intra_edge_filter {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_INTRA_EDGE_FILTER;
         }
+
         if hdr.enable_interintra_compound {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_INTERINTRA_COMPOUND;
         }
+
         if hdr.enable_masked_compound {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_MASKED_COMPOUND;
         }
+
         if hdr.enable_warped_motion {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_WARPED_MOTION;
         }
+
         if hdr.enable_dual_filter {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_DUAL_FILTER;
         }
+
         if hdr.enable_order_hint {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_ORDER_HINT;
         }
+
         if hdr.enable_jnt_comp {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_JNT_COMP;
         }
+
         if hdr.enable_ref_frame_mvs {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_REF_FRAME_MVS;
         }
+
         if hdr.enable_superres {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_SUPERRES;
         }
+
         if hdr.enable_cdef {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_CDEF;
         }
+
         if hdr.enable_restoration {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_ENABLE_RESTORATION;
         }
+
         if hdr.color_config.mono_chrome {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_MONO_CHROME;
         }
+
         if hdr.color_config.color_range {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_COLOR_RANGE;
         }
+
         if hdr.color_config.subsampling_x {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_SUBSAMPLING_X;
         }
+
         if hdr.color_config.subsampling_y {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_SUBSAMPLING_Y;
         }
+
         if hdr.film_grain_params_present {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_FILM_GRAIN_PARAMS_PRESENT;
         }
+
         if hdr.color_config.separate_uv_delta_q {
             self.handle.flags |= V4L2_AV1_SEQUENCE_FLAG_SEPARATE_UV_DELTA_Q;
         }
+
         self.handle.seq_profile = hdr.seq_profile as u8;
         self.handle.order_hint_bits = hdr.order_hint_bits as u8;
         self.handle.bit_depth = hdr.bit_depth as u8;

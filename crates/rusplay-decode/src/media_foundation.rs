@@ -75,6 +75,7 @@ impl Runtime {
             if com {
                 unsafe { CoUninitialize() };
             }
+
             return Err(DecodeError::MediaFoundation {
                 call: MediaFoundationCall::Startup,
                 source,
@@ -87,6 +88,7 @@ impl Runtime {
 impl Drop for Runtime {
     fn drop(&mut self) {
         drop(unsafe { MFShutdown() });
+
         if self.com {
             unsafe { CoUninitialize() };
         }
@@ -143,6 +145,7 @@ impl MediaFoundationDecoder {
 
         unsafe { dxgi.GetResource(&ID3D11Texture2D::IID, &raw mut raw) }
             .map_err(media_foundation(MediaFoundationCall::TextureOfBuffer))?;
+
         if raw.is_null() {
             return Err(DecodeError::MediaFoundationOutputNotTexture { codec: self.codec });
         }
@@ -185,6 +188,7 @@ impl VideoDecoder for MediaFoundationDecoder {
         let data: &[u8] = &frame.data;
 
         self.color.read(data)?;
+
         if data.is_empty() {
             return Ok(None);
         }
@@ -194,6 +198,7 @@ impl VideoDecoder for MediaFoundationDecoder {
 
         if let Accepted::Full(_) = self.transform.push(&sample)? {
             self.pull_newest(&mut newest)?;
+
             if let Accepted::Full(source) = self.transform.push(&sample)? {
                 return Err(DecodeError::MediaFoundation {
                     call: MediaFoundationCall::ProcessInput,
@@ -201,6 +206,7 @@ impl VideoDecoder for MediaFoundationDecoder {
                 });
             }
         }
+
         self.pull_newest(&mut newest)?;
         newest.map(|output| self.present(&output)).transpose()
     }

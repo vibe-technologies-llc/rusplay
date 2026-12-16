@@ -28,6 +28,7 @@ impl Capabilities {
             for chroma in CHROMAS {
                 for depth in DEPTHS {
                     let format = PixelFormat { chroma, depth };
+
                     if supports(codec, format)? {
                         formats.push((codec, format));
                     }
@@ -75,6 +76,7 @@ pub fn capabilities(config: &VideoEncoderConfig) -> Result<Capabilities, EncodeE
         if matches!(resolved, VideoEncoderConfig::Auto(_)) {
             return Err(EncodeError::NoEncoderAvailable);
         }
+
         return capabilities(&resolved);
     }
 
@@ -178,6 +180,7 @@ mod tests {
 
         for encoder in encoders {
             let found = capabilities(&encoder).unwrap();
+
             for codec in CODECS {
                 for chroma in CHROMAS {
                     for depth in DEPTHS {

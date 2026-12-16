@@ -191,6 +191,7 @@ impl HostService {
         if let Some(input) = desktop.input {
             host = host.with_input(input);
         }
+
         if let Some(clipboard) = desktop.clipboard {
             host = host.with_clipboard(clipboard);
         }
@@ -339,9 +340,11 @@ where
         while !self.control.stopping() {
             match self.serve_next() {
                 Ok(()) => {}
+
                 Err(error) if error.is_session_failure() => {
                     self.emit(HostEvent::SessionFailed(error));
                 }
+
                 Err(error) => return Err(error),
             }
         }
@@ -368,10 +371,12 @@ where
         {
             Ok(client) => client,
             Err(HostError::AcceptTimeout(_) | HostError::AcceptCancelled) => return Ok(()),
+
             Err(HostError::Net(NetError::PairingLocked)) => {
                 self.emit(HostEvent::PairingLocked);
                 return Ok(());
             }
+
             Err(error) => return Err(error),
         };
 

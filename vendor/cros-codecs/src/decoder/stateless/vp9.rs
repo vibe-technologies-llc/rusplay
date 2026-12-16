@@ -266,6 +266,7 @@ where
                     self.awaiting_format_event.write(1).unwrap();
                     return Err(DecodeError::CheckEvents);
                 }
+
                 self.backend.new_sequence(&frame.header)?;
                 self.await_format_change(frame.header.clone());
             } else if matches!(self.decoding_state, DecodingState::Reset) {
@@ -283,6 +284,7 @@ where
                 self.awaiting_format_event.write(1).unwrap();
                 return Err(DecodeError::CheckEvents);
             }
+
             DecodingState::Decoding => {
                 // First allocate all the pictures we need for this superframe.
                 let num_required_pictures =
@@ -302,6 +304,7 @@ where
                                             num_required_pictures - i,
                                         )
                                     }
+
                                     e => DecodeError::from(e),
                                 })
                                 .map(|picture| (frame, Some(picture)))
@@ -315,6 +318,7 @@ where
                         None => {
                             self.handle_show_existing_frame(frame.header.frame_to_show_map_idx)?
                         }
+
                         Some(picture) => self.handle_frame(&frame, picture)?,
                     }
                 }

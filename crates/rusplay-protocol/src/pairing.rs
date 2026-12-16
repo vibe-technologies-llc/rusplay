@@ -99,10 +99,12 @@ impl PairingMessage {
                 datagram.push(name.len_byte());
                 datagram.extend_from_slice(name.as_bytes());
             }
+
             Self::Reply { spake, confirm, .. } => {
                 datagram.extend_from_slice(spake);
                 datagram.extend_from_slice(confirm);
             }
+
             Self::Confirm { confirm, .. } => datagram.extend_from_slice(confirm),
             Self::Done { .. } => {}
             Self::Rejected { reason, .. } => datagram.push(*reason as u8),

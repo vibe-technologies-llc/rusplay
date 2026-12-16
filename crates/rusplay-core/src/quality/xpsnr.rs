@@ -110,6 +110,7 @@ impl Activity<'_> {
             let above = plane.row(y - 1);
             let row = plane.row(y);
             let below = plane.row(y + 1);
+
             for x in columns.clone() {
                 let centre = 12 * i32::from(row[x]);
                 let cross = 2
@@ -237,6 +238,7 @@ fn block_size(ratio: f64) -> usize {
 fn smooth_minimum(weights: &mut [f64], grid: &Grid) {
     let columns = grid.columns;
     let last = weights.len().saturating_sub(1);
+
     for index in 0..weights.len() {
         let column = index % columns;
         let mut neighbour = if column == 0 {
@@ -250,11 +252,14 @@ fn smooth_minimum(weights: &mut [f64], grid: &Grid) {
         if index > columns {
             neighbour = neighbour.max(weights[index - 1 - columns]);
         }
+
         if index > 0 && weights[index - 1] > neighbour {
             weights[index - 1] = neighbour;
         }
+
         if index == last && index > columns {
             let bound = weights[index - 1].max(weights[index - columns]);
+
             if weights[index] > bound {
                 weights[index] = bound;
             }
@@ -268,6 +273,7 @@ fn block_error(source: &SamplePlane, reconstruction: &SamplePlane, block: &Block
     for y in block.rows.clone() {
         let source_row = &source.row(y)[block.columns.clone()];
         let reconstruction_row = &reconstruction.row(y)[block.columns.clone()];
+
         for (&a, &b) in source_row.iter().zip(reconstruction_row) {
             let difference = u64::from(a.abs_diff(b));
 

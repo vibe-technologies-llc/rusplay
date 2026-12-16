@@ -25,6 +25,7 @@ impl Listener {
         if let Some(parent) = path.parent() {
             private_directory(parent)?;
         }
+
         remove_stale(path)?;
 
         let bind_error = |source| ControlError::Bind {
@@ -111,9 +112,11 @@ pub fn remove_stale(path: &Path) -> Result<(), ControlError> {
         Ok(_) => Err(ControlError::AlreadyRunning {
             path: path.to_owned(),
         }),
+
         Err(source) if source.kind() == io::ErrorKind::ConnectionRefused => {
             fs::remove_file(path).map_err(io_error)
         }
+
         Err(source) => Err(io_error(source)),
     }
 }

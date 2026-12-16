@@ -28,16 +28,19 @@ impl ScalingConfig {
         if !ANTIRINGING_RANGE.contains(&self.upscale.antiringing) {
             return Err(ConfigError::AntiringingOutOfRange(self.upscale.antiringing));
         }
+
         if !ANTIRINGING_RANGE.contains(&self.upscale.chroma_antiringing) {
             return Err(ConfigError::ChromaAntiringingOutOfRange(
                 self.upscale.chroma_antiringing,
             ));
         }
+
         if !SIGMOID_CENTER_RANGE.contains(&self.upscale.sigmoid_center) {
             return Err(ConfigError::SigmoidCenterOutOfRange(
                 self.upscale.sigmoid_center,
             ));
         }
+
         if !SIGMOID_SLOPE_RANGE.contains(&self.upscale.sigmoid_slope) {
             return Err(ConfigError::SigmoidSlopeOutOfRange(
                 self.upscale.sigmoid_slope,
@@ -64,17 +67,21 @@ impl DebandConfig {
         if !DEBAND_ITERATIONS_RANGE.contains(&self.iterations) {
             return Err(ConfigError::DebandIterationsOutOfRange(self.iterations));
         }
+
         if !DEBAND_RADIUS_RANGE.contains(&self.radius) {
             return Err(ConfigError::DebandRadiusOutOfRange(self.radius));
         }
+
         if !DEBAND_THRESHOLD_RANGE.contains(&self.threshold) {
             return Err(ConfigError::DebandThresholdOutOfRange(self.threshold));
         }
+
         if !DEBAND_THRESHOLD_RANGE.contains(&self.chroma_threshold) {
             return Err(ConfigError::DebandChromaThresholdOutOfRange(
                 self.chroma_threshold,
             ));
         }
+
         if !DEBAND_LIMIT_RANGE.contains(&self.limit) {
             return Err(ConfigError::DebandLimitOutOfRange(self.limit));
         }

@@ -75,6 +75,7 @@ fn bt2390_is_smooth_at_the_knee_and_monotonic() {
     assert!((above - 1.0).abs() < 1e-4);
 
     let mut previous = 0.0;
+
     for index in 0..=1000 {
         let mapped = eetf.bt2390(f64::from(index) / 1000.0);
 
@@ -228,6 +229,7 @@ fn tone_mapping_holds_hue_and_scales_chroma_with_intensity() {
         let ratio = (after[0] / before[0]).min(before[0] / after[0]);
 
         assert!((after[0] - curve.map_pq(before[0])).abs() < 1e-9);
+
         if chroma_before > 1e-6 {
             assert!(hue_difference_degrees(hue_before, hue_after) < 1e-6);
             assert!((chroma_after - chroma_before * ratio).abs() < 1e-9);
@@ -265,6 +267,7 @@ fn hdr_bt2020_reaches_an_sdr_p3_display_in_range_with_hue_held() {
     }
 
     let mut previous = 0.0;
+
     for step in 0..=50 {
         let grey = reference::map(&plan, [f64::from(step) / 10.0; 3]);
 
@@ -419,6 +422,7 @@ fn dynamic_peak_follows_frames_smooths_and_resets_on_scene_cuts() {
     ];
 
     let mut expected = PeakState::default();
+
     for (index, image) in frames.iter().enumerate() {
         let output = map_on_gpu(gpu, &mut mapper, image);
         let bins = reference::histogram(mapper.plan(), &image.pixels);
@@ -442,6 +446,7 @@ fn dynamic_peak_follows_frames_smooths_and_resets_on_scene_cuts() {
         } else {
             assert!(follows_frame, "frame {index} did not reset to its own peak");
         }
+
         expected = next;
     }
 }

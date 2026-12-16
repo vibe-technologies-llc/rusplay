@@ -193,9 +193,11 @@ impl DmaBufFormat {
     pub const fn channels(self) -> Option<SourceChannels> {
         Some(match self {
             Self::Xrgb8888 | Self::Xbgr8888 | Self::Xbgr2101010 => SourceChannels::RGBX,
+
             Self::Argb8888 | Self::Abgr8888 | Self::Abgr2101010 | Self::Abgr16161616f => {
                 SourceChannels::RGBA
             }
+
             Self::Xrgb2101010 => SourceChannels::float(ChannelOrder::Bgra, true),
             Self::Argb2101010 => SourceChannels::float(ChannelOrder::Bgra, false),
             Self::Bgrx8888 => SourceChannels::float(ChannelOrder::Argb, true),
@@ -210,9 +212,11 @@ impl DmaBufFormat {
         match self {
             Self::Xrgb8888 | Self::Argb8888 => &[BGRA8],
             Self::Xbgr8888 | Self::Abgr8888 => &[RGBA8],
+
             Self::Xbgr2101010 | Self::Abgr2101010 | Self::Xrgb2101010 | Self::Argb2101010 => {
                 &[RGB10A2]
             }
+
             Self::Bgrx8888 | Self::Rgbx8888 => &[RGBA8_PLAIN],
             Self::Rgbx1010102 | Self::Bgrx1010102 => &[PACKED32],
             Self::Abgr16161616f => &[RGBA16F],
@@ -463,6 +467,7 @@ impl DmaBufImporter {
         if self.cache.len() == IMPORT_CACHE_ENTRIES {
             self.cache.pop_front();
         }
+
         self.cache.push_back((key, texture.clone()));
         Ok(texture)
     }
@@ -625,6 +630,7 @@ fn plane_groups(
         {
             return Err(ScaleError::DmaBufPlanesSplit { plane: split });
         }
+
         return Ok(vec![PlaneGroup {
             first: 0,
             count: found,

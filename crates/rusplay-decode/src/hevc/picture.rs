@@ -80,9 +80,11 @@ fn scan_tiles(bits: &mut Bits, sequence: &SequenceParameters) -> Result<Tiles, S
     if columns_minus1 > MAX_STORED_TILE_COUNT_MINUS1 || rows_minus1 > MAX_STORED_TILE_COUNT_MINUS1 {
         return Err(Stop::ParserRejects);
     }
+
     if columns_minus1 > MAX_TILE_COLUMNS_MINUS1 {
         return Err(Stop::TileColumnCount);
     }
+
     if rows_minus1 > MAX_TILE_ROWS_MINUS1 {
         return Err(Stop::TileRowCount);
     }
@@ -103,6 +105,7 @@ fn scan_tiles(bits: &mut Bits, sequence: &SequenceParameters) -> Result<Tiles, S
             Stop::TileRowHeight,
         )?;
     }
+
     bits.skip(1)?;
 
     Ok(Tiles {
@@ -115,6 +118,7 @@ fn scan_range_extension(bits: &mut Bits, transform_skip_enabled: bool) -> Result
     if transform_skip_enabled {
         bits.unsigned()?;
     }
+
     bits.skip(1)?;
 
     let chroma_qp_offset_list_enabled = bits.bit()?;
@@ -123,6 +127,7 @@ fn scan_range_extension(bits: &mut Bits, transform_skip_enabled: bool) -> Result
         bits.unsigned()?;
 
         let entries = bits.unsigned_max(MAX_CHROMA_QP_OFFSETS_MINUS1)? + 1;
+
         for _ in 0..entries {
             bits.signed()?;
             bits.signed()?;
@@ -144,6 +149,7 @@ fn scan_screen_content_extension(
 
     if bits.bit()? {
         slice_act_qp_offsets_present = bits.bit()?;
+
         for _ in 0..3 {
             bits.signed()?;
         }
@@ -151,6 +157,7 @@ fn scan_screen_content_extension(
 
     if bits.bit()? {
         let initializers = bits.unsigned_max(sequence.palette_predictor_size)?;
+
         if initializers > 0 {
             let monochrome = bits.bit()?;
             let luma = bits.unsigned()?;
@@ -167,8 +174,10 @@ fn scan_screen_content_extension(
                 if chroma != sequence.bit_depth_chroma_minus8 {
                     return Err(Stop::ParserRejects);
                 }
+
                 depths.extend([chroma, chroma]);
             }
+
             for depth in depths {
                 for _ in 0..initializers {
                     bits.skip(count(depth) + 8)?;
@@ -213,6 +222,7 @@ pub(super) fn scan_picture_parameter_set(
     if bits.bit()? {
         bits.unsigned()?;
     }
+
     bits.signed()?;
     bits.signed()?;
 
@@ -241,6 +251,7 @@ pub(super) fn scan_picture_parameter_set(
     if bits.bit()? {
         deblocking_filter_override_enabled = bits.bit()?;
         deblocking_filter_disabled = bits.bit()?;
+
         if !deblocking_filter_disabled {
             bits.signed()?;
             bits.signed()?;
@@ -266,12 +277,15 @@ pub(super) fn scan_picture_parameter_set(
         if bits.bit()? {
             chroma_qp_offset_list_enabled = scan_range_extension(bits, transform_skip_enabled)?;
         }
+
         if bits.bit()? || bits.bit()? {
             return Err(Stop::ParserRejects);
         }
+
         if bits.bit()? {
             screen_content = scan_screen_content_extension(bits, &sequence)?;
         }
+
         bits.skip(EXTENSION_FOUR_BITS)?;
     }
 

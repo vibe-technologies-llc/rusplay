@@ -35,6 +35,7 @@ impl VaStreamInfo for &StreamInfo {
         match self.seq_header.seq_profile {
             Profile::Profile0 => Ok(libva::VAProfile::VAProfileAV1Profile0),
             Profile::Profile1 => Ok(libva::VAProfile::VAProfileAV1Profile1),
+
             Profile::Profile2 => {
                 Err(anyhow!("Profile {:?} is not supported by VAAPI", self.seq_header.seq_profile))
             }
@@ -57,6 +58,7 @@ impl VaStreamInfo for &StreamInfo {
                     ))
                 }
             }
+
             Profile::Profile1 => {
                 if self.seq_header.bit_depth == BitDepth::Depth8 {
                     Ok(libva::VA_RT_FORMAT_YUV444)
@@ -70,6 +72,7 @@ impl VaStreamInfo for &StreamInfo {
                     ))
                 }
             }
+
             Profile::Profile2 => {
                 Err(anyhow!("Profile {:?} is not supported by VAAPI", self.seq_header.seq_profile))
             }
@@ -285,6 +288,7 @@ fn build_pic_param<V: VideoFrame>(
                     mask |= 1 << j;
                 }
             }
+
             seg_feature_mask[i] = mask;
         }
         seg_feature_mask
@@ -385,6 +389,7 @@ fn build_pic_param<V: VideoFrame>(
             if sec_strength == 4 {
                 sec_strength -= 1;
             }
+
             cdef_y_strengths[i] =
                 u8::try_from(((cdef.cdef_y_pri_strength[i] & 0xf) << 2) | (sec_strength & 0x3))
                     .context("Failed to merge primary and secondary strengths")?;
@@ -397,6 +402,7 @@ fn build_pic_param<V: VideoFrame>(
             if sec_strength == 4 {
                 sec_strength -= 1;
             }
+
             cdef_uv_strengths[i] =
                 u8::try_from(((cdef.cdef_uv_pri_strength[i] & 0xf) << 2) | (sec_strength & 0x3))
                     .context("Failed to merge primary and secondary strengths")?;

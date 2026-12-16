@@ -52,6 +52,7 @@ impl Apartment {
                 _thread_bound: PhantomData,
             });
         }
+
         result.ok().map_err(EncodeError::ComApartment)?;
 
         Ok(Self {
@@ -240,6 +241,7 @@ fn prepare(transform: &IMFTransform) -> Result<Interfaces, EncodeError> {
     if unsafe { attributes.GetUINT32(&MF_TRANSFORM_ASYNC) }.unwrap_or(0) == 0 {
         return Err(EncodeError::MftNotAsync);
     }
+
     unsafe { attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1) }
         .map_err(EncodeError::MftAttributes)?;
     unsafe { attributes.SetUINT32(&MF_LOW_LATENCY, 1) }.map_err(EncodeError::MftAttributes)?;
@@ -278,6 +280,7 @@ impl Transform {
                 input_stream,
                 output_stream,
             }),
+
             Err(error) => {
                 drop(transform);
 
@@ -380,9 +383,11 @@ impl Transform {
         match result {
             Ok(()) => Ok(sample.map_or(Output::NeedMoreInput, Output::Sample)),
             Err(error) if error.code() == MF_E_TRANSFORM_STREAM_CHANGE => Ok(Output::StreamChange),
+
             Err(error) if error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => {
                 Ok(Output::NeedMoreInput)
             }
+
             Err(error) => Err(error),
         }
     }
@@ -468,6 +473,7 @@ pub(super) fn input_sample(
 
         fill(target);
     }
+
     unsafe { buffer.SetCurrentLength(length) }?;
 
     let sample = unsafe { MFCreateSample() }?;

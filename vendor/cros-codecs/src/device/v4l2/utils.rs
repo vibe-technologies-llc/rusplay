@@ -34,6 +34,7 @@ pub fn enumerate_devices() -> Option<(PathBuf, PathBuf)> {
         }
 
         let caps = device.caps();
+
         if let Some(media_device_path) = find_media_device(caps) {
             log::info!(
                 "Using video device {:?} with media device {:?}",

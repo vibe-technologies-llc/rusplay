@@ -105,9 +105,11 @@ pub(super) fn parse(
             if let Some(length) = presentation_time_length {
                 r.bits(length)?;
             }
+
             if let Some(lengths) = sequence.frame_id_lengths {
                 r.bits(lengths.frame_id)?;
             }
+
             return Ok(Header::ShowExisting {
                 slot: u8::try_from(slot).unwrap_or_default(),
             });
@@ -115,9 +117,11 @@ pub(super) fn parse(
 
         frame_type = r.bits(2)?;
         show_frame = r.bit()?;
+
         if show_frame && let Some(length) = presentation_time_length {
             r.bits(length)?;
         }
+
         showable_frame = if show_frame {
             frame_type != KEY_FRAME
         } else {
@@ -152,6 +156,7 @@ pub(super) fn parse(
         && r.bit()?
     {
         let layer = unit.layer.unwrap_or_default();
+
         for point in &sequence.operating_points {
             if point.decoder_model_present && in_layer(point.idc, layer) {
                 r.bits(model.buffer_removal_time_length)?;
@@ -187,6 +192,7 @@ pub(super) fn parse(
     if intra {
         size = frame_size(r, sequence, frame_size_override)?;
         render_size(r)?;
+
         if allow_screen_content_tools && size.upscaled_width == size.frame_width {
             allow_intrabc = r.bit()?;
         }
@@ -199,10 +205,12 @@ pub(super) fn parse(
 
             ref_frame_idx = context.short_signalled_refs(last, golden, order_hint)?;
         }
+
         for index in &mut ref_frame_idx {
             if !short_signaling {
                 *index = u8::try_from(r.bits(3)?).unwrap_or_default();
             }
+
             if let Some(lengths) = sequence.frame_id_lengths {
                 r.bits(lengths.delta)?;
             }
@@ -220,10 +228,13 @@ pub(super) fn parse(
         if !force_integer_mv {
             allow_high_precision_mv = r.bit()?;
         }
+
         if !r.bit()? {
             r.bits(2)?;
         }
+
         r.bit()?;
+
         if !error_resilient_mode && sequence.enable_ref_frame_mvs {
             r.bit()?;
         }
@@ -241,6 +252,7 @@ pub(super) fn parse(
 
     if delta_q_present {
         r.bits(2)?;
+
         if !allow_intrabc && r.bit()? {
             r.bits(2)?;
             r.bit()?;
@@ -256,12 +268,15 @@ pub(super) fn parse(
     if !coded_lossless && !allow_intrabc {
         loop_filter_params(r, sequence)?;
     }
+
     if !coded_lossless && !allow_intrabc && sequence.enable_cdef {
         cdef_params(r, sequence)?;
     }
+
     if !all_lossless && !allow_intrabc && sequence.enable_restoration {
         loop_restoration_params(r, sequence)?;
     }
+
     if !coded_lossless {
         r.bit()?;
     }
@@ -274,14 +289,17 @@ pub(super) fn parse(
     {
         r.bit()?;
     }
+
     if !intra && !error_resilient_mode && sequence.enable_warped_motion {
         r.bit()?;
     }
+
     r.bit()?;
 
     if !intra {
         global_motion_params(r, allow_high_precision_mv)?;
     }
+
     if sequence.film_grain_params_present && (show_frame || showable_frame) {
         film_grain_params(r, sequence, frame_type)?;
     }
@@ -443,6 +461,7 @@ impl Context<'_> {
                 };
                 let better =
                     chosen.is_none_or(|(_, best)| if latest { hint >= best } else { hint < best });
+
                 if !used[index] && side && better {
                     chosen = Some((index, hint));
                 }
@@ -456,6 +475,7 @@ impl Context<'_> {
                 used[index] = true;
             }
         }
+
         for target in FORWARD_FILL_ORDER {
             if refs[target].is_none()
                 && let Some(index) = pick(&used, false, true)
@@ -517,6 +537,7 @@ impl Context<'_> {
                         .unwrap_or(limit)
                         .clamp(0, limit)
                 };
+
                 if feature == ALT_Q {
                     *segment = Some(value);
                 }
@@ -586,6 +607,7 @@ fn quantization_params(
 
         deltas_zero &= delta_q(r)? == 0;
         deltas_zero &= delta_q(r)? == 0;
+
         if separate {
             deltas_zero &= delta_q(r)? == 0;
             deltas_zero &= delta_q(r)? == 0;
@@ -595,6 +617,7 @@ fn quantization_params(
     if r.bit()? {
         r.bits(4)?;
         r.bits(4)?;
+
         if sequence.separate_uv_delta_q {
             r.bits(4)?;
         }
@@ -627,6 +650,7 @@ fn loop_filter_params(r: &mut BitReader<'_>, sequence: &Sequence) -> Result<(), 
         r.bits(6)?;
         r.bits(6)?;
     }
+
     r.bits(3)?;
 
     if r.bit()? && r.bit()? {
@@ -675,6 +699,7 @@ fn loop_restoration_params(
     if unit_shift && !sequence.use_128x128_superblock {
         r.bit()?;
     }
+
     if sequence.subsampling_x && sequence.subsampling_y && uses_chroma_lr {
         r.bit()?;
     }
@@ -690,16 +715,19 @@ fn global_motion_params(
 
         if kind >= ROTZOOM {
             let params = if kind == AFFINE { 4 } else { 2 };
+
             for _ in 0..params {
                 subexp(r, 2 * (1 << GM_ABS_ALPHA_BITS) + 1)?;
             }
         }
+
         if kind >= TRANSLATION {
             let abs_bits = if kind == TRANSLATION {
                 GM_ABS_TRANS_ONLY_BITS - u32::from(!allow_high_precision_mv)
             } else {
                 GM_ABS_TRANS_BITS
             };
+
             for _ in 0..2 {
                 subexp(r, 2 * (1 << abs_bits) + 1)?;
             }
@@ -741,10 +769,12 @@ fn subexp(r: &mut BitReader<'_>, symbols: u32) -> Result<(), Av1SyntaxError> {
             r.non_symmetric(symbols - covered)?;
             return Ok(());
         }
+
         if !r.bit()? {
             r.bits(bits)?;
             return Ok(());
         }
+
         index += 1;
         covered += span;
     }
@@ -818,6 +848,7 @@ fn film_grain_params(
 
     r.bits(2)?;
     r.bits(2)?;
+
     for points in [blue_points, red_points] {
         if points > 0 {
             r.bits(8)?;
@@ -825,6 +856,7 @@ fn film_grain_params(
             r.bits(9)?;
         }
     }
+
     r.bit()?;
     r.bit()?;
     Ok(())

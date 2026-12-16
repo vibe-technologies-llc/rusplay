@@ -408,6 +408,7 @@ mod tests {
             ControlMessage::decode(&buf[..=len]),
             Err(ProtocolError::TrailingBytes { extra: 1 })
         );
+
         for cut in 0..len {
             assert!(matches!(
                 ControlMessage::decode(&buf[..cut]),

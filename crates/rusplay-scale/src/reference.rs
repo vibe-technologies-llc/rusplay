@@ -48,6 +48,7 @@ pub(crate) fn resample_separable(
             for (total, value) in sum.iter_mut().zip(texel) {
                 *total += weight * value;
             }
+
             if (0..=1).contains(&(position - anchor)) {
                 for channel in 0..4 {
                     nearest_low[channel] = nearest_low[channel].min(texel[channel]);
@@ -79,6 +80,7 @@ pub(crate) fn resample_polar(source: &Image, settings: &ScaleSettings) -> Image 
             for (accumulated, value) in sum.iter_mut().zip(texel) {
                 *accumulated += weight * f64::from(value);
             }
+
             total += weight;
 
             if (0..=1).contains(&(column - footprint.anchor.0))
@@ -167,6 +169,7 @@ pub(crate) fn linearise_texel(settings: &LineariseSettings, rgb: [f64; 3]) -> [f
         (OutputLight::Linear, TransferFunction::Gamma22) => code.map(|value| value.powf(2.2)),
         (OutputLight::Linear, TransferFunction::Pq) => code
             .map(|value| rusplay_core::pq_to_nits(value) / f64::from(HdrLevels::MAX_NITS) * scale),
+
         (OutputLight::Linear, TransferFunction::Hlg) => {
             let scene = code.map(hlg_inverse_oetf);
             let luminance = dot(settings.matrix.rows()[0], scene);
@@ -218,10 +221,13 @@ fn encode_texel(settings: &ConvertSettings, texel: [f32; 4]) -> [f64; 3] {
             (InputLight::Linear, TransferFunction::Srgb) if linear > 0.003_130_8 => {
                 1.055 * linear.powf(1.0 / 2.4) - 0.055
             }
+
             (InputLight::Linear, TransferFunction::Srgb) => 12.92 * linear,
+
             (InputLight::Linear, TransferFunction::Bt709) if linear >= 0.018 => {
                 1.099 * linear.powf(0.45) - 0.099
             }
+
             (InputLight::Linear, TransferFunction::Bt709) => 4.5 * linear,
             (InputLight::Linear, TransferFunction::Pq) => pq_oetf(display[channel]),
             (InputLight::Linear, TransferFunction::Hlg) => hlg_oetf(hlg_scene[channel]),
@@ -433,9 +439,11 @@ pub(crate) fn unpack_rgb(bytes: &[u8], settings: &RgbConvertSettings) -> Image {
             (OutputLight::Linear, TransferFunction::Srgb) if x <= 0.040_45 => x / 12.92,
             (OutputLight::Linear, TransferFunction::Srgb) => ((x + 0.055) / 1.055).powf(2.4),
             (OutputLight::Linear, TransferFunction::Bt709) if x < 0.081 => x / 4.5,
+
             (OutputLight::Linear, TransferFunction::Bt709) => {
                 ((x + 0.099) / 1.099).powf(1.0 / 0.45)
             }
+
             (OutputLight::Linear, TransferFunction::Gamma22) => x.powf(2.2),
             _ => x,
         }
@@ -517,6 +525,7 @@ fn dequantized_planes(
                 ),
             )
         }
+
         None => (luma_plane, chroma_plane),
     }
 }
@@ -547,6 +556,7 @@ fn filter_antiringed(
         for (total, component) in sum.iter_mut().zip(value) {
             *total += f64::from(weight) * component;
         }
+
         if (0..=1).contains(&(position - anchor)) {
             for channel in 0..2 {
                 nearest_low[channel] = nearest_low[channel].min(value[channel]);
@@ -593,6 +603,7 @@ fn polar_upsampled_chroma(
                         for (accumulated, component) in sum.iter_mut().zip(value) {
                             *accumulated += weight * component / total;
                         }
+
                         if (0..=1).contains(&(column - footprint.anchor.0))
                             && (0..=1).contains(&(row - footprint.anchor.1))
                         {
@@ -669,6 +680,7 @@ pub(crate) fn deband_plane<const CHANNELS: usize>(
                             for channel in 0..CHANNELS {
                                 sum[channel] += weight * (ahead[channel] + behind[channel]);
                             }
+
                             total += 2.0 * weight;
                         }
                     }

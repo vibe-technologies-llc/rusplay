@@ -76,6 +76,7 @@ pub(super) fn parse(payload: &[u8]) -> Result<Sequence, Av1SyntaxError> {
     if profile > HIGHEST_PROFILE {
         return Err(Av1SyntaxError::ReservedProfile(profile));
     }
+
     r.bit()?;
 
     let reduced_still_picture_header = r.bit()?;
@@ -120,18 +121,22 @@ pub(super) fn parse(payload: &[u8]) -> Result<Sequence, Av1SyntaxError> {
         enable_warped_motion = r.bit()?;
         r.bit()?;
         enable_order_hint = r.bit()?;
+
         if enable_order_hint {
             r.bit()?;
             enable_ref_frame_mvs = r.bit()?;
         }
+
         if !r.bit()? {
             force_screen_content_tools = u8::from(r.bit()?);
         }
+
         force_integer_mv = if force_screen_content_tools > 0 && !r.bit()? {
             u8::from(r.bit()?)
         } else {
             SELECT
         };
+
         if enable_order_hint {
             order_hint_bits = r.bits(3)? + 1;
         }
@@ -195,9 +200,11 @@ fn operation(r: &mut BitReader<'_>, reduced: bool) -> Result<Operation, Av1Synta
             r.bits(32)?;
             r.bits(32)?;
             equal_picture_interval = r.bit()?;
+
             if equal_picture_interval {
                 r.uvlc()?;
             }
+
             if r.bit()? {
                 buffer_delay_length = r.bits(5)? + 1;
                 r.bits(32)?;
@@ -210,6 +217,7 @@ fn operation(r: &mut BitReader<'_>, reduced: bool) -> Result<Operation, Av1Synta
 
         let initial_display_delay_present = r.bit()?;
         let count = r.bits(5)? + 1;
+
         for _ in 0..count {
             let idc = r.bits(12)?;
 
@@ -224,9 +232,11 @@ fn operation(r: &mut BitReader<'_>, reduced: bool) -> Result<Operation, Av1Synta
                 r.bits(buffer_delay_length)?;
                 r.bit()?;
             }
+
             if initial_display_delay_present && r.bit()? {
                 r.bits(4)?;
             }
+
             operating_points.push(OperatingPoint {
                 idc,
                 decoder_model_present,
@@ -279,10 +289,12 @@ fn color_config(r: &mut BitReader<'_>, profile: u32) -> Result<ColorConfig, Av1S
             let subsampling = match profile {
                 0 => (true, true),
                 PROFILE_HIGH => (false, false),
+
                 _ if twelve_bit => {
                     let x = r.bit()?;
                     (x, x && r.bit()?)
                 }
+
                 _ => (true, false),
             };
 

@@ -56,6 +56,7 @@ fn hevc_mastering_sei_holds_until_the_next_irap() {
     ] {
         sei.extend_from_slice(&value.to_be_bytes());
     }
+
     sei.extend_from_slice(&10_000_000_u32.to_be_bytes());
     sei.extend_from_slice(&50_u32.to_be_bytes());
     sei.push(0x80);

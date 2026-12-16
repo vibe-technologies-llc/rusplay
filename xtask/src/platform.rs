@@ -99,6 +99,7 @@ impl Platform {
         for package in self.excluded_packages() {
             args.extend(["--exclude".to_owned(), package.to_owned()]);
         }
+
         args.extend(["--features".to_owned(), self.features().join(",")]);
 
         args

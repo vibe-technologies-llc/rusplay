@@ -29,6 +29,7 @@ pub(crate) fn picture(
             SamplePlane::read(cb, chroma_width, chroma_height)?,
             SamplePlane::read(cr, chroma_width, chroma_height)?,
         ],
+
         ReconPlanes::SemiPlanar { luma, chroma } => {
             let (cb, cr) = SamplePlane::read_interleaved(chroma, chroma_width, chroma_height)?;
             [SamplePlane::read(luma, luma_size.0, luma_size.1)?, cb, cr]

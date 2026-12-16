@@ -54,6 +54,7 @@ impl CursorSources<'_> {
                     updates.push((index, update));
                     false
                 }
+
                 Received::Empty => false,
                 Received::Closed => true,
             };
@@ -73,6 +74,7 @@ impl CursorSources<'_> {
                     updates.push((index, update));
                     open = true;
                 }
+
                 Received::Empty => open = true,
                 Received::Closed => {}
             }
@@ -104,6 +106,7 @@ fn shown_cursor(
                 offset: (0, 0),
             })
         }
+
         DisplaySelection::All => {
             let visible = |display: usize| {
                 states
@@ -189,6 +192,7 @@ fn serve(
         if sources.receive(POLL, &mut updates) {
             thread::sleep(POLL);
         }
+
         for (display, update) in updates.drain(..) {
             let state = &mut states[display];
 
@@ -196,9 +200,11 @@ fn serve(
                 image_pending |= update.bitmap.is_some();
                 changed = true;
             }
+
             if update.visible {
                 recent = Some(display);
             }
+
             *state = Some(match state.take() {
                 Some(previous) => update.absorb(previous),
                 None => update,
@@ -219,6 +225,7 @@ fn serve(
         if shown_sent.is_some_and(|sent| sent.display != shown.display) {
             image_pending = true;
         }
+
         changed |= space_sent != Some(space) || shown_sent != Some(shown);
 
         let now = Instant::now();
@@ -245,6 +252,7 @@ fn serve(
         space_sent = Some(space);
         shown_sent = Some(shown);
         counters.cursor_messages_sent.increment();
+
         if with_image {
             image_pending = false;
             image_sent_at = Some(now);

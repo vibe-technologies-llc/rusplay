@@ -220,6 +220,7 @@ impl H264Stream {
         rbsp.bits(u64::from(self.profile.constraint_flags()), 8);
         rbsp.bits(u64::from(self.level_idc), 8);
         rbsp.ue(0);
+
         if self.profile.high() {
             rbsp.ue(1);
             rbsp.ue(0);
@@ -227,6 +228,7 @@ impl H264Stream {
             rbsp.flag(false);
             rbsp.flag(false);
         }
+
         rbsp.ue(LOG2_MAX_FRAME_NUM - 4);
         rbsp.ue(2);
         rbsp.ue(self.max_reference_frames());
@@ -236,6 +238,7 @@ impl H264Stream {
         rbsp.flag(true);
         rbsp.flag(true);
         rbsp.flag(self.cropped());
+
         if self.cropped() {
             rbsp.ue(0);
             rbsp.ue(self.crop_right);
@@ -298,11 +301,13 @@ impl H264Stream {
         rbsp.flag(true);
         rbsp.flag(false);
         rbsp.flag(false);
+
         if self.profile.high() {
             rbsp.flag(true);
             rbsp.flag(false);
             rbsp.se(0);
         }
+
         rbsp.trailing_bits();
 
         packed(nal_unit(&[(NAL_REF_IDC_HIGHEST << 5) | NAL_PPS], rbsp))
@@ -317,22 +322,26 @@ impl H264Stream {
         rbsp.ue(u32::from(slice_type) + ALL_SLICES_TYPE_OFFSET);
         rbsp.ue(0);
         rbsp.bits(u64::from(self.frame_num), LOG2_MAX_FRAME_NUM);
+
         if keyframe {
             rbsp.ue(u32::from(self.idr_pic_id));
         } else {
             rbsp.flag(false);
             rbsp.flag(plan.referenced_slot().is_some());
+
             if let Some(slot) = plan.referenced_slot() {
                 rbsp.ue(MODIFICATION_LONG_TERM);
                 rbsp.ue(Self::long_term_frame_idx(slot));
                 rbsp.ue(MODIFICATION_END);
             }
         }
+
         if keyframe {
             rbsp.flag(false);
             rbsp.flag(plan.mark_long_term.is_some());
         } else {
             rbsp.flag(plan.mark_long_term.is_some());
+
             if let Some(slot) = plan.mark_long_term {
                 rbsp.ue(MARKING_MAX_LONG_TERM_IDX);
                 rbsp.ue(LONG_TERM_SLOT_COUNT);
@@ -341,9 +350,11 @@ impl H264Stream {
                 rbsp.ue(MARKING_END);
             }
         }
+
         if self.profile.cabac() && !keyframe {
             rbsp.ue(0);
         }
+
         rbsp.se(0);
         rbsp.ue(0);
         rbsp.se(0);
@@ -546,6 +557,7 @@ impl H264Stream {
         if picture.keyframe {
             self.frame_num = 0;
         }
+
         self.references.begin(picture.keyframe);
     }
 
@@ -556,6 +568,7 @@ impl H264Stream {
     pub(super) fn commit(&mut self, picture: &Picture, order: i32) {
         self.references.commit(picture.recon, order);
         self.frame_num = (self.frame_num + 1) % (1 << LOG2_MAX_FRAME_NUM);
+
         if picture.keyframe {
             self.idr_pic_id = self.idr_pic_id.wrapping_add(1);
         }

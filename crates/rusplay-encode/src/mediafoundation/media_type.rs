@@ -167,6 +167,7 @@ fn hdr(color: &ColorSpace) -> Attributes {
             AttributeValue::U32(mastering.min_nits.units()),
         ));
     }
+
     if let Some(light) = color.hdr.content_light {
         attributes.push((
             MF_MT_MAX_LUMINANCE_LEVEL,
@@ -192,9 +193,11 @@ pub(super) fn output(settings: &Settings, resolution: Resolution) -> Attributes 
         MF_MT_AVG_BITRATE,
         AttributeValue::U32(bitrate_bps(settings.bitrate_kbps).unwrap_or(u32::MAX)),
     ));
+
     if let Some(profile) = profile(settings.codec, settings.format.depth) {
         attributes.push((MF_MT_MPEG2_PROFILE, code(profile)));
     }
+
     attributes.extend(color(&settings.color, settings.siting));
     attributes.extend(hdr(&settings.color));
 

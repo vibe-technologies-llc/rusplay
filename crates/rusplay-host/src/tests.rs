@@ -644,6 +644,7 @@ impl TestClient {
             {
                 self.route(&buf[..len], &mut events, &mut control_events);
             }
+
             self.control.poll(Instant::now(), &mut control_events);
 
             for event in events.drain(..) {
@@ -659,17 +660,21 @@ impl TestClient {
                     });
                 }
             }
+
             for event in control_events.drain(..) {
                 if let ControlEvent::Received(message) = event {
                     if matches!(message, ControlMessage::Hello { .. }) {
                         self.stream_started.store(true, Ordering::Release);
                     }
+
                     if let ControlMessage::StreamFormat(description) = message {
                         self.formats.push((self.frames.len(), description));
                     }
+
                     self.messages.push(message);
                 }
             }
+
             self.control.flush(&self.transport, self.host).unwrap();
         }
 
@@ -692,14 +697,17 @@ impl TestClient {
                     .handle_datagram(datagram, Instant::now(), control_events)
                     .ok();
             }
+
             StreamKind::Video => {
                 self.video.push(datagram, Instant::now(), events).ok();
             }
+
             StreamKind::Audio => {
                 let packets = complete(&mut self.audio, datagram);
 
                 self.audio_packets.extend(packets);
             }
+
             StreamKind::Cursor => {
                 let messages = complete(&mut self.cursor, datagram);
 
@@ -709,12 +717,14 @@ impl TestClient {
                         .map(|frame| CursorMessage::decode(&frame.data).unwrap()),
                 );
             }
+
             StreamKind::Fec
                 if FecHeader::parse(payload)
                     .is_ok_and(|(fec, _)| fec.protects == StreamKind::Video) =>
             {
                 self.video.push(datagram, Instant::now(), events).ok();
             }
+
             _ => {}
         }
     }

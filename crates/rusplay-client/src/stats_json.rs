@@ -188,6 +188,7 @@ mod tests {
             .collect();
 
         assert!(counters.len() > 40);
+
         for counter in counters {
             let name = match counter {
                 "rtt" => "rtt_us".to_owned(),

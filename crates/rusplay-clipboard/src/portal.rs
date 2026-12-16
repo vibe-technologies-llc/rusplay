@@ -189,6 +189,7 @@ impl ClipboardBackend for PortalLink {
 impl Drop for PortalLink {
     fn drop(&mut self) {
         let mut subscriber = self.shared.subscriber.lock();
+
         if subscriber
             .as_ref()
             .is_some_and(|current| current.token == self.token)
@@ -210,6 +211,7 @@ fn serve_commands(
         let options = SetSelectionOptions::default().set_mime_types(&[TEXT_MIME]);
         let result = pollster::block_on(clipboard.set_selection(session.session(), options))
             .map_err(portal(PortalStep::SetSelection));
+
         if result.is_err() {
             shared.alive.store(false, Ordering::Relaxed);
             return;
@@ -253,6 +255,7 @@ async fn listen(
             Signal::Owner { is_ours, mimes } => {
                 read_selection(shared, session, clipboard, is_ours, &mimes).await;
             }
+
             Signal::Transfer { mime, serial } => {
                 write_selection(shared, session, clipboard, &mime, serial).await;
             }
@@ -309,6 +312,7 @@ fn read_to_end(fd: OwnedFd, max_bytes: usize) -> Option<String> {
         match job.advance(Instant::now()) {
             ReadStep::Done => return job.into_text(),
             ReadStep::Abandoned => return None,
+
             ReadStep::Pending => {
                 let mut fds = [PollFd::new(job.fd(), PollFlags::IN)];
 

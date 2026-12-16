@@ -258,6 +258,7 @@ pub(crate) fn touch_point(contact: Option<Contact>) -> [u8; 4] {
                 (y_low >> 4) | ((y_high & 0x0f) << 4),
             ]
         }
+
         None => [TOUCH_INACTIVE, 0, 0, 0],
     }
 }

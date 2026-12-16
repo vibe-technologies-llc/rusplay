@@ -56,6 +56,7 @@ impl PadModel {
                 dualsense::input_report(state, sequence, dualsense::sensor_timestamp(elapsed))
                     .to_vec()
             }
+
             Self::DualShock4 => {
                 dualshock4::input_report(state, sequence, dualshock4::sensor_timestamp(elapsed))
                     .to_vec()

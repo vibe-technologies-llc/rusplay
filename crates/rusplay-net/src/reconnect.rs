@@ -272,9 +272,11 @@ impl ReconnectInitiator {
             (InitiatorStage::AwaitChallenge, ReconnectMessage::Challenge { cookie, proof, .. }) => {
                 self.accept_challenge(&cookie, &proof)
             }
+
             (InitiatorStage::AwaitAccepted { keys, .. }, ReconnectMessage::Accepted { .. }) => {
                 Ok(ReconnectStep::Complete(keys))
             }
+
             (stage, _) => {
                 self.stage = stage;
                 Ok(ReconnectStep::Pending)
@@ -544,6 +546,7 @@ impl ReconnectResponder {
         if self.acceptances.len() >= MAX_REMEMBERED_ACCEPTANCES {
             self.acceptances.pop_front();
         }
+
         self.acceptances.push_back(Acceptance {
             attempt,
             cookie: presented.cookie,

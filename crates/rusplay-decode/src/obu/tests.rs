@@ -13,6 +13,7 @@ fn feed(parser: &mut ObuParser, mut data: &[u8]) -> Result<(), DecodeError> {
     while !data.is_empty() {
         let obu = match parser.read_obu(data)? {
             ObuAction::Process(obu) => obu,
+
             ObuAction::Drop(length) => {
                 data = &data[usize::try_from(length).unwrap()..];
                 continue;
@@ -25,6 +26,7 @@ fn feed(parser: &mut ObuParser, mut data: &[u8]) -> Result<(), DecodeError> {
             ParsedObu::Frame(frame) => parser.ref_frame_update(&frame.header)?,
             _ => {}
         }
+
         data = &data[length..];
     }
     Ok(())

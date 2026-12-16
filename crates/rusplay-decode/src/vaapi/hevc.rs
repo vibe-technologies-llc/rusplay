@@ -37,9 +37,11 @@ const fn up_right_diagonal<const N: usize, const SIDE: usize>() -> [usize; N] {
                 scan[index] = x.unsigned_abs() + SIDE * y.unsigned_abs();
                 index += 1;
             }
+
             y -= 1;
             x += 1;
         }
+
         y = x;
         x = 0;
     }
@@ -139,6 +141,7 @@ impl HevcDecoder {
                         .parse_vps(&nalu)
                         .map_err(malformed(BitstreamUnit::VideoParameterSet))?;
                 }
+
                 NaluType::SpsNut => {
                     let checked = hevc::check_sequence_parameter_set(nalu.as_ref())?;
 
@@ -147,6 +150,7 @@ impl HevcDecoder {
                         .map_err(malformed(BitstreamUnit::SequenceParameterSet))?;
                     self.checks.keep_sequence_parameter_set(checked);
                 }
+
                 NaluType::PpsNut => {
                     let checked = self.checks.check_picture_parameter_set(nalu.as_ref())?;
 
@@ -155,14 +159,17 @@ impl HevcDecoder {
                         .map_err(malformed(BitstreamUnit::PictureParameterSet))?;
                     self.checks.keep_picture_parameter_set(checked);
                 }
+
                 NaluType::PrefixSeiNut => {
                     if let Some(payload) = nalu.as_ref().get(NAL_HEADER_LEN..) {
                         self.hdr.read_sei(payload);
                     }
                 }
+
                 NaluType::EosNut | NaluType::EobNut => {
                     self.awaiting_random_access = true;
                 }
+
                 NaluType::TrailN
                 | NaluType::TrailR
                 | NaluType::TsaN
@@ -213,6 +220,7 @@ impl HevcDecoder {
 
                     slices.push(slice);
                 }
+
                 _ => {}
             }
         }
@@ -249,6 +257,7 @@ impl HevcDecoder {
         if reopened {
             self.references.clear();
         }
+
         self.reorder.configure(reorder_depth(&sps));
 
         let irap = nalu_type.is_irap();
@@ -321,6 +330,7 @@ impl HevcDecoder {
         if no_rasl_output {
             self.reorder.flush();
         }
+
         if let Some(output) = output {
             self.reorder.push(poc, output);
         }
@@ -373,6 +383,7 @@ fn va_references(
         if reference.long_term {
             flags |= ffi::VA_PICTURE_HEVC_LONG_TERM_REFERENCE;
         }
+
         *slot = ffi::VAPictureHEVC {
             picture_id: reference.surface.id,
             pic_order_cnt: reference.poc,
@@ -477,6 +488,7 @@ pub(super) fn reference_order_counts(
             counts.following.push(target);
         }
     }
+
     for index in 0..usize::from(short_term.num_positive_pics) {
         let target = poc.wrapping_add(short_term.delta_poc_s1[index]);
         if short_term.used_by_curr_pic_s1[index] {
@@ -602,6 +614,7 @@ fn retain_references(references: &mut Vec<Reference>, keep: &[usize]) -> Vec<Opt
             kept.push(reference);
         }
     }
+
     *references = kept;
 
     remap
@@ -632,9 +645,11 @@ pub(super) fn profile_for(format: PixelFormat) -> Profile {
         (ChromaSubsampling::Yuv420, BitDepth::Eight) => ffi::VAProfile_VAProfileHEVCMain,
         (ChromaSubsampling::Yuv420, BitDepth::Ten) => ffi::VAProfile_VAProfileHEVCMain10,
         (ChromaSubsampling::Yuv420, BitDepth::Twelve) => ffi::VAProfile_VAProfileHEVCMain12,
+
         (ChromaSubsampling::Yuv422, BitDepth::Eight | BitDepth::Ten) => {
             ffi::VAProfile_VAProfileHEVCMain422_10
         }
+
         (ChromaSubsampling::Yuv422, BitDepth::Twelve) => ffi::VAProfile_VAProfileHEVCMain422_12,
         (ChromaSubsampling::Yuv444, BitDepth::Eight) => ffi::VAProfile_VAProfileHEVCMain444,
         (ChromaSubsampling::Yuv444, BitDepth::Ten) => ffi::VAProfile_VAProfileHEVCMain444_10,
@@ -667,6 +682,7 @@ pub(super) fn stream_format(sps: &Sps) -> Result<StreamFormat, DecodeError> {
         1 => ChromaSubsampling::Yuv420,
         2 => ChromaSubsampling::Yuv422,
         3 => ChromaSubsampling::Yuv444,
+
         _ => {
             return Err(DecodeError::Monochrome {
                 backend: Backend::Vaapi,
@@ -679,6 +695,7 @@ pub(super) fn stream_format(sps: &Sps) -> Result<StreamFormat, DecodeError> {
         8 => BitDepth::Eight,
         10 => BitDepth::Ten,
         12 => BitDepth::Twelve,
+
         other => {
             return Err(DecodeError::BitDepthUnsupported {
                 backend: Backend::Vaapi,
@@ -775,6 +792,7 @@ fn picture_parameters(
     {
         *target = u16::try_from(width).unwrap_or(u16::MAX);
     }
+
     for (target, &height) in parameters
         .row_height_minus1
         .iter_mut()
@@ -881,6 +899,7 @@ fn picture_range_extension(sps: &Sps, pps: &Pps) -> ffi::VAPictureParameterBuffe
     {
         *target = i8::try_from(offset).unwrap_or(0);
     }
+
     for (target, &offset) in extension
         .cr_qp_offset_list
         .iter_mut()
@@ -944,6 +963,7 @@ fn iq_matrix(lists: &ScalingLists) -> ffi::VAIQMatrixBufferHEVC {
             raster[position] = diagonal[index];
         }
     }
+
     for (raster, diagonal) in matrix
         .ScalingList8x8
         .iter_mut()
@@ -953,6 +973,7 @@ fn iq_matrix(lists: &ScalingLists) -> ffi::VAIQMatrixBufferHEVC {
             raster[position] = diagonal[index];
         }
     }
+
     for (raster, diagonal) in matrix
         .ScalingList16x16
         .iter_mut()
@@ -962,13 +983,16 @@ fn iq_matrix(lists: &ScalingLists) -> ffi::VAIQMatrixBufferHEVC {
             raster[position] = diagonal[index];
         }
     }
+
     for (list, source) in [0, 3].into_iter().enumerate() {
         for (index, &position) in DIAGONAL_8X8.iter().enumerate() {
             matrix.ScalingList32x32[list][position] = lists.scaling_list_32x32[source][index];
         }
+
         matrix.ScalingListDC32x32[list] =
             u8::try_from(lists.scaling_list_dc_coef_minus8_32x32[source] + 8).unwrap_or(16);
     }
+
     for (target, &coefficient) in matrix
         .ScalingListDC16x16
         .iter_mut()
@@ -1096,6 +1120,7 @@ fn slice_parameters(
     for index in 0..MAX_REFERENCE_FRAMES {
         parameters.delta_luma_weight_l0[index] = table.delta_luma_weight_l0[index];
         parameters.luma_offset_l0[index] = table.luma_offset_l0[index];
+
         for component in 0..2 {
             parameters.delta_chroma_weight_l0[index][component] =
                 table.delta_chroma_weight_l0[index][component];
@@ -1110,6 +1135,7 @@ fn slice_parameters(
         if header.type_ == SliceType::B {
             parameters.delta_luma_weight_l1[index] = table.delta_luma_weight_l1[index];
             parameters.luma_offset_l1[index] = table.luma_offset_l1[index];
+
             for component in 0..2 {
                 parameters.delta_chroma_weight_l1[index][component] =
                     table.delta_chroma_weight_l1[index][component];
@@ -1159,6 +1185,7 @@ fn slice_range_extension(
     for index in 0..MAX_REFERENCE_FRAMES {
         extension.luma_offset_l0[index] = i16::from(base.luma_offset_l0[index]);
         extension.luma_offset_l1[index] = i16::from(base.luma_offset_l1[index]);
+
         for component in 0..2 {
             extension.ChromaOffsetL0[index][component] =
                 i16::from(base.ChromaOffsetL0[index][component]);

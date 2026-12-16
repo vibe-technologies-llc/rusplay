@@ -108,6 +108,7 @@ fn run_playback(
                     let _ = startup.send(Err(AudioError::PipeWireStream { reason }));
                 }
             }
+
             StreamState::Paused | StreamState::Streaming => {
                 if let Some(format) = state.fixed_format
                     && let Some(startup) = state.startup.take()
@@ -115,6 +116,7 @@ fn run_playback(
                     let _ = startup.send(Ok(format));
                 }
             }
+
             _ => {}
         })
         .process(|stream, state| {
@@ -154,6 +156,7 @@ fn run_playback(
         PlaybackTarget::Device => {
             StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS
         }
+
         PlaybackTarget::VirtualSource => StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS,
     };
 
@@ -334,6 +337,7 @@ mod live_tests {
                 frame[index * channels + 1] = 0.5 * phase.sin();
                 sent += 1;
             }
+
             playback.submit(&frame).unwrap();
 
             if capture

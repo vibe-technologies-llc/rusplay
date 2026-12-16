@@ -245,6 +245,7 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
 
         if matches!(bl, BlockLevel::Bl16x16) {
             let mut n = 0;
+
             while n < B as u8 {
                 let (tip, next) = indices.tip.pop_front();
 
@@ -258,6 +259,7 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
             }
         } else {
             let mut n = 0;
+
             while n < B as u8 {
                 let (child_branch, next) = indices.branch[bl as usize].pop_front();
 
@@ -276,6 +278,7 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
                 n += 1;
             }
         };
+
         self.branch[branch_index.index as usize] = branch;
         (self, indices)
     }
@@ -317,6 +320,7 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
             if index != 0 {
                 assert!(index == level_index(1 + bl + sb128));
             }
+
             bl += 1;
         }
 
@@ -340,8 +344,10 @@ impl<const SB128: bool, const N_BRANCH: usize, const N_TIP: usize>
                     EdgeKind::Branch => assert!(index < self.branch.len()),
                     EdgeKind::Tip => assert!(index < self.tip.len()),
                 }
+
                 j += 1;
             }
+
             i += 1;
         }
 

@@ -77,15 +77,18 @@ fn self_delimit(packet: &[u8], out: &mut Vec<u8>) -> Option<()> {
             push_length(packet.len() - 1, out)?;
             out.extend_from_slice(&packet[1..]);
         }
+
         1 => {
             let frames = &packet[1..];
 
             if !frames.len().is_multiple_of(2) {
                 return None;
             }
+
             push_length(frames.len() / 2, out)?;
             out.extend_from_slice(frames);
         }
+
         2 => {
             let (first, length_bytes) = read_length(&packet[1..])?;
             let frames = &packet[1 + length_bytes..];
@@ -96,6 +99,7 @@ fn self_delimit(packet: &[u8], out: &mut Vec<u8>) -> Option<()> {
             push_length(second, out)?;
             out.extend_from_slice(frames);
         }
+
         _ => self_delimit_counted(packet, out)?,
     }
 
@@ -109,6 +113,7 @@ fn self_delimit_counted(packet: &[u8], out: &mut Vec<u8>) -> Option<()> {
     if frame_count == 0 {
         return None;
     }
+
     out.push(flags);
 
     let mut cursor = 2;
@@ -151,6 +156,7 @@ fn self_delimit_counted(packet: &[u8], out: &mut Vec<u8>) -> Option<()> {
         if !frames.is_multiple_of(frame_count) {
             return None;
         }
+
         push_length(frames / frame_count, out)?;
     }
 
@@ -229,6 +235,7 @@ impl MultistreamEncoder {
             let sources = &self.sources[decoded_offset..decoded_offset + stream_channels];
 
             self.stream_input.clear();
+
             for frame in pcm.chunks_exact(self.channels) {
                 self.stream_input
                     .extend(sources.iter().map(|&source| frame[source]));
@@ -249,6 +256,7 @@ impl MultistreamEncoder {
                 self_delimit(packet, &mut self.assembled)
                     .ok_or(AudioError::OpusSubPacketMalformed { stream })?;
             }
+
             decoded_offset += stream_channels;
         }
 

@@ -2280,6 +2280,7 @@ impl Parser {
         // vps_max_sub_layers_minus1 ] apply to all sub-layers
         if !vps.sub_layer_ordering_info_present_flag {
             let max_num_sublayers = usize::from(vps.max_sub_layers_minus1);
+
             for i in 0..max_num_sublayers {
                 vps.max_dec_pic_buffering_minus1[i] =
                     vps.max_dec_pic_buffering_minus1[max_num_sublayers];
@@ -2292,6 +2293,7 @@ impl Parser {
         }
 
         vps.max_layer_id = r.read_bits(6)?;
+
         if vps.max_layer_id > 62 {
             return Err(format!("Invalid max_layer_id {}", vps.max_layer_id));
         }
@@ -2315,6 +2317,7 @@ impl Parser {
             vps.time_scale |= r.read_bits::<u32>(1)?;
 
             vps.poc_proportional_to_timing_flag = r.read_bit()?;
+
             if vps.poc_proportional_to_timing_flag {
                 vps.num_ticks_poc_diff_one_minus1 = r.read_ue()?;
             }
@@ -2323,6 +2326,7 @@ impl Parser {
 
             for i in 0..vps.num_hrd_parameters as usize {
                 vps.hrd_layer_set_idx.push(r.read_ue()?);
+
                 if i > 0 {
                     vps.cprms_present_flag.push(r.read_bit()?);
                 }
@@ -2470,9 +2474,11 @@ impl Parser {
                 ptl.sub_layer_profile_space[i] = r.read_bits(2)?;
                 ptl.sub_layer_tier_flag[i] = r.read_bit()?;
                 ptl.sub_layer_profile_idc[i] = r.read_bits(5)?;
+
                 for j in 0..32 {
                     ptl.sub_layer_profile_compatibility_flag[i][j] = r.read_bit()?;
                 }
+
                 ptl.sub_layer_progressive_source_flag[i] = r.read_bit()?;
                 ptl.sub_layer_interlaced_source_flag[i] = r.read_bit()?;
                 ptl.sub_layer_non_packed_constraint_flag[i] = r.read_bit()?;
@@ -2602,6 +2608,7 @@ impl Parser {
         // 7.4.5
         for size_id in 0..4 {
             let mut matrix_id = 0;
+
             while matrix_id < 6 {
                 let scaling_list_pred_mode_flag = r.read_bit()?;
                 // If `scaling_list_pred_matrix_id_delta[ sizeId ]`[ matrixId ] is
@@ -2726,6 +2733,7 @@ impl Parser {
 
             for j in 0..=ref_st.num_delta_pocs as usize {
                 used_by_curr_pic_flag[j] = r.read_bit()?;
+
                 if !used_by_curr_pic_flag[j] {
                     use_delta_flag[j] = r.read_bit()?;
                 }
@@ -2742,6 +2750,7 @@ impl Parser {
                 .map(|j| j as usize)
             {
                 let d_poc = ref_st.delta_poc_s1[j] + delta_rps;
+
                 if d_poc < 0 && use_delta_flag[usize::from(ref_st.num_negative_pics) + j] {
                     st.delta_poc_s0[i] = d_poc;
                     st.used_by_curr_pic_s0[i] =
@@ -2762,6 +2771,7 @@ impl Parser {
             #[allow(clippy::needless_range_loop)]
             for j in 0..ref_st.num_negative_pics as usize {
                 let d_poc = ref_st.delta_poc_s0[j] + delta_rps;
+
                 if d_poc < 0 && use_delta_flag[j] {
                     st.delta_poc_s0[i] = d_poc;
                     st.used_by_curr_pic_s0[i] = used_by_curr_pic_flag[j];
@@ -2783,6 +2793,7 @@ impl Parser {
                 .map(|j| j as usize)
             {
                 let d_poc = ref_st.delta_poc_s0[j] + delta_rps;
+
                 if d_poc > 0 && use_delta_flag[j] {
                     st.delta_poc_s1[i] = d_poc;
                     st.used_by_curr_pic_s1[i] = used_by_curr_pic_flag[j];
@@ -2800,6 +2811,7 @@ impl Parser {
 
             for j in 0..usize::from(ref_st.num_positive_pics) {
                 let d_poc = ref_st.delta_poc_s1[j] + delta_rps;
+
                 if d_poc > 0 && use_delta_flag[ref_st.num_negative_pics as usize + j] {
                     st.delta_poc_s1[i] = d_poc;
                     st.used_by_curr_pic_s1[i] =
@@ -2859,6 +2871,7 @@ impl Parser {
         for i in 0..cpb_cnt as usize {
             h.bit_rate_value_minus1[i] = r.read_ue_max((2u64.pow(32) - 2) as u32)?;
             h.cpb_size_value_minus1[i] = r.read_ue_max((2u64.pow(32) - 2) as u32)?;
+
             if sub_pic_hrd_params_present_flag {
                 h.cpb_size_du_value_minus1[i] = r.read_ue_max((2u64.pow(32) - 2) as u32)?;
                 h.bit_rate_du_value_minus1[i] = r.read_ue_max((2u64.pow(32) - 2) as u32)?;
@@ -2879,19 +2892,24 @@ impl Parser {
         if common_inf_present_flag {
             hrd.nal_hrd_parameters_present_flag = r.read_bit()?;
             hrd.vcl_hrd_parameters_present_flag = r.read_bit()?;
+
             if hrd.nal_hrd_parameters_present_flag || hrd.vcl_hrd_parameters_present_flag {
                 hrd.sub_pic_hrd_params_present_flag = r.read_bit()?;
+
                 if hrd.sub_pic_hrd_params_present_flag {
                     hrd.tick_divisor_minus2 = r.read_bits(8)?;
                     hrd.du_cpb_removal_delay_increment_length_minus1 = r.read_bits(5)?;
                     hrd.sub_pic_cpb_params_in_pic_timing_sei_flag = r.read_bit()?;
                     hrd.dpb_output_delay_du_length_minus1 = r.read_bits(5)?;
                 }
+
                 hrd.bit_rate_scale = r.read_bits(4)?;
                 hrd.cpb_size_scale = r.read_bits(4)?;
+
                 if hrd.sub_pic_hrd_params_present_flag {
                     hrd.cpb_size_du_scale = r.read_bits(4)?;
                 }
+
                 hrd.initial_cpb_removal_delay_length_minus1 = r.read_bits(5)?;
                 hrd.au_cpb_removal_delay_length_minus1 = r.read_bits(5)?;
                 hrd.dpb_output_delay_length_minus1 = r.read_bits(5)?;
@@ -2900,9 +2918,11 @@ impl Parser {
 
         for i in 0..=max_num_sublayers_minus1 as usize {
             hrd.fixed_pic_rate_general_flag[i] = r.read_bit()?;
+
             if !hrd.fixed_pic_rate_general_flag[i] {
                 hrd.fixed_pic_rate_within_cvs_flag[i] = r.read_bit()?;
             }
+
             if hrd.fixed_pic_rate_within_cvs_flag[i] {
                 hrd.elemental_duration_in_tc_minus1[i] = r.read_ue_max(2047)?;
             } else {
@@ -2939,10 +2959,12 @@ impl Parser {
         let vui = &mut sps.vui_parameters;
 
         vui.aspect_ratio_info_present_flag = r.read_bit()?;
+
         if vui.aspect_ratio_info_present_flag {
             vui.aspect_ratio_idc = r.read_bits(8)?;
 
             const EXTENDED_SAR: u32 = 255;
+
             if vui.aspect_ratio_idc == EXTENDED_SAR {
                 vui.sar_width = r.read_bits(16)?;
                 vui.sar_height = r.read_bits(16)?;
@@ -2950,15 +2972,18 @@ impl Parser {
         }
 
         vui.overscan_info_present_flag = r.read_bit()?;
+
         if vui.overscan_info_present_flag {
             vui.overscan_appropriate_flag = r.read_bit()?;
         }
 
         vui.video_signal_type_present_flag = r.read_bit()?;
+
         if vui.video_signal_type_present_flag {
             vui.video_format = r.read_bits(3)?;
             vui.video_full_range_flag = r.read_bit()?;
             vui.colour_description_present_flag = r.read_bit()?;
+
             if vui.colour_description_present_flag {
                 vui.colour_primaries = r.read_bits(8)?;
                 vui.transfer_characteristics = r.read_bits(8)?;
@@ -2967,6 +2992,7 @@ impl Parser {
         }
 
         vui.chroma_loc_info_present_flag = r.read_bit()?;
+
         if vui.chroma_loc_info_present_flag {
             vui.chroma_sample_loc_type_top_field = r.read_ue_max(5)?;
             vui.chroma_sample_loc_type_bottom_field = r.read_ue_max(5)?;
@@ -2985,6 +3011,7 @@ impl Parser {
         }
 
         vui.timing_info_present_flag = r.read_bit()?;
+
         if vui.timing_info_present_flag {
             vui.num_units_in_tick = r.read_bits::<u32>(31)? << 1;
             vui.num_units_in_tick |= r.read_bits::<u32>(1)?;
@@ -3001,11 +3028,13 @@ impl Parser {
             }
 
             vui.poc_proportional_to_timing_flag = r.read_bit()?;
+
             if vui.poc_proportional_to_timing_flag {
                 vui.num_ticks_poc_diff_one_minus1 = r.read_ue_max((2u64.pow(32) - 2) as u32)?;
             }
 
             vui.hrd_parameters_present_flag = r.read_bit()?;
+
             if vui.hrd_parameters_present_flag {
                 let sps_max_sub_layers_minus1 = sps.max_sub_layers_minus1;
 
@@ -3014,6 +3043,7 @@ impl Parser {
         }
 
         vui.bitstream_restriction_flag = r.read_bit()?;
+
         if vui.bitstream_restriction_flag {
             vui.tiles_fixed_structure_flag = r.read_bit()?;
             vui.motion_vectors_over_pic_boundaries_flag = r.read_bit()?;
@@ -3034,11 +3064,13 @@ impl Parser {
 
         scc.curr_pic_ref_enabled_flag = r.read_bit()?;
         scc.palette_mode_enabled_flag = r.read_bit()?;
+
         if scc.palette_mode_enabled_flag {
             scc.palette_max_size = r.read_ue_max(64)?;
             scc.delta_palette_max_predictor_size =
                 r.read_ue_max(128 - u32::from(scc.palette_max_size))?;
             scc.palette_predictor_initializers_present_flag = r.read_bit()?;
+
             if scc.palette_predictor_initializers_present_flag {
                 let max =
                     u32::from(scc.palette_max_size + scc.delta_palette_max_predictor_size - 1);
@@ -3046,6 +3078,7 @@ impl Parser {
                 scc.num_palette_predictor_initializer_minus1 = r.read_ue_max(max)?;
 
                 let num_comps = if sps.chroma_format_idc == 0 { 1 } else { 3 };
+
                 for comp in 0..num_comps {
                     for i in 0..=usize::from(scc.num_palette_predictor_initializer_minus1) {
                         let num_bits = if comp == 0 {
@@ -3133,6 +3166,7 @@ impl Parser {
         sps.pic_height_in_luma_samples = r.read_ue_bounded(1, 16888)?;
 
         sps.conformance_window_flag = r.read_bit()?;
+
         if sps.conformance_window_flag {
             sps.conf_win_left_offset = r.read_ue()?;
             sps.conf_win_right_offset = r.read_ue()?;
@@ -3198,8 +3232,10 @@ impl Parser {
         sps.max_transform_hierarchy_depth_intra = r.read_ue_max(4)?;
 
         sps.scaling_list_enabled_flag = r.read_bit()?;
+
         if sps.scaling_list_enabled_flag {
             sps.scaling_list_data_present_flag = r.read_bit()?;
+
             if sps.scaling_list_data_present_flag {
                 Self::parse_scaling_list_data(&mut sps.scaling_list, &mut r)?;
             }
@@ -3209,6 +3245,7 @@ impl Parser {
         sps.sample_adaptive_offset_enabled_flag = r.read_bit()?;
 
         sps.pcm_enabled_flag = r.read_bit()?;
+
         if sps.pcm_enabled_flag {
             sps.pcm_sample_bit_depth_luma_minus1 = r.read_bits(4)?;
             sps.pcm_sample_bit_depth_chroma_minus1 = r.read_bits(4)?;
@@ -3227,8 +3264,10 @@ impl Parser {
         }
 
         sps.long_term_ref_pics_present_flag = r.read_bit()?;
+
         if sps.long_term_ref_pics_present_flag {
             sps.num_long_term_ref_pics_sps = r.read_ue_max(32)?;
+
             for i in 0..usize::from(sps.num_long_term_ref_pics_sps) {
                 sps.lt_ref_pic_poc_lsb_sps[i] =
                     r.read_bits(usize::from(sps.log2_max_pic_order_cnt_lsb_minus4) + 4)?;
@@ -3240,13 +3279,16 @@ impl Parser {
         sps.strong_intra_smoothing_enabled_flag = r.read_bit()?;
 
         sps.vui_parameters_present_flag = r.read_bit()?;
+
         if sps.vui_parameters_present_flag {
             Self::parse_vui_parameters(&mut sps, &mut r)?;
         }
 
         sps.extension_present_flag = r.read_bit()?;
+
         if sps.extension_present_flag {
             sps.range_extension_flag = r.read_bit()?;
+
             if sps.range_extension_flag {
                 Self::parse_sps_range_extension(&mut sps, &mut r)?;
             }
@@ -3264,6 +3306,7 @@ impl Parser {
             }
 
             sps.scc_extension_flag = r.read_bit()?;
+
             if sps.scc_extension_flag {
                 Self::parse_sps_scc_extension(&mut sps, &mut r)?;
             }
@@ -3309,6 +3352,7 @@ impl Parser {
 
         scc.curr_pic_ref_enabled_flag = r.read_bit()?;
         scc.residual_adaptive_colour_transform_enabled_flag = r.read_bit()?;
+
         if scc.residual_adaptive_colour_transform_enabled_flag {
             scc.slice_act_qp_offsets_present_flag = r.read_bit()?;
             scc.act_y_qp_offset_plus5 = r.read_se_bounded(-7, 17)?;
@@ -3317,17 +3361,20 @@ impl Parser {
         }
 
         scc.palette_predictor_initializers_present_flag = r.read_bit()?;
+
         if scc.palette_predictor_initializers_present_flag {
             let max = sps.scc_extension.palette_max_size
                 + sps.scc_extension.delta_palette_max_predictor_size;
 
             scc.num_palette_predictor_initializers = r.read_ue_max(max.into())?;
+
             if scc.num_palette_predictor_initializers > 0 {
                 scc.monochrome_palette_flag = r.read_bit()?;
                 scc.luma_bit_depth_entry_minus8 = r.read_ue_bounded(
                     sps.bit_depth_luma_minus8.into(),
                     sps.bit_depth_luma_minus8.into(),
                 )?;
+
                 if !scc.monochrome_palette_flag {
                     scc.chroma_bit_depth_entry_minus8 = r.read_ue_bounded(
                         sps.bit_depth_chroma_minus8.into(),
@@ -3336,12 +3383,14 @@ impl Parser {
                 }
 
                 let num_comps = if scc.monochrome_palette_flag { 1 } else { 3 };
+
                 for comp in 0..num_comps {
                     let num_bits = if comp == 0 {
                         scc.luma_bit_depth_entry_minus8 + 8
                     } else {
                         scc.chroma_bit_depth_entry_minus8 + 8
                     };
+
                     for i in 0..usize::from(scc.num_palette_predictor_initializers) {
                         scc.palette_predictor_initializer[comp][i] =
                             r.read_bits(num_bits.into())?;
@@ -3366,9 +3415,11 @@ impl Parser {
 
         rext.cross_component_prediction_enabled_flag = r.read_bit()?;
         rext.chroma_qp_offset_list_enabled_flag = r.read_bit()?;
+
         if rext.chroma_qp_offset_list_enabled_flag {
             rext.diff_cu_chroma_qp_offset_depth = r.read_ue()?;
             rext.chroma_qp_offset_list_len_minus1 = r.read_ue_max(5)?;
+
             for i in 0..=rext.chroma_qp_offset_list_len_minus1 as usize {
                 rext.cb_qp_offset_list[i] = r.read_se_bounded(-12, 12)?;
                 rext.cr_qp_offset_list[i] = r.read_se_bounded(-12, 12)?;
@@ -3496,6 +3547,7 @@ impl Parser {
             pps.num_tile_columns_minus1 = r.read_ue_max(sps.pic_width_in_ctbs_y - 1)?;
             pps.num_tile_rows_minus1 = r.read_ue_max(sps.pic_height_in_ctbs_y - 1)?;
             pps.uniform_spacing_flag = r.read_bit()?;
+
             if !pps.uniform_spacing_flag {
                 pps.column_width_minus1[usize::from(pps.num_tile_columns_minus1)] =
                     sps.pic_width_in_ctbs_y - 1;
@@ -3546,6 +3598,7 @@ impl Parser {
         if pps.deblocking_filter_control_present_flag {
             pps.deblocking_filter_override_enabled_flag = r.read_bit()?;
             pps.deblocking_filter_disabled_flag = r.read_bit()?;
+
             if !pps.deblocking_filter_disabled_flag {
                 pps.beta_offset_div2 = r.read_se_bounded(-6, 6)?;
                 pps.tc_offset_div2 = r.read_se_bounded(-6, 6)?;
@@ -3559,6 +3612,7 @@ impl Parser {
         } else {
             for size_id in 0..4 {
                 let mut matrix_id = 0;
+
                 while matrix_id < 6 {
                     Self::fill_default_scaling_list(&mut pps.scaling_list, size_id, matrix_id);
 
@@ -3574,6 +3628,7 @@ impl Parser {
         pps.slice_segment_header_extension_present_flag = r.read_bit()?;
 
         pps.extension_present_flag = r.read_bit()?;
+
         if pps.extension_present_flag {
             pps.range_extension_flag = r.read_bit()?;
 
@@ -3594,6 +3649,7 @@ impl Parser {
             }
 
             pps.scc_extension_flag = r.read_bit()?;
+
             if pps.scc_extension_flag {
                 Self::parse_pps_scc_extension(&mut pps, sps, &mut r)?;
             }
@@ -3622,6 +3678,7 @@ impl Parser {
         let pwt = &mut hdr.pred_weight_table;
 
         pwt.luma_log2_weight_denom = r.read_ue_max(7)?;
+
         if sps.chroma_array_type != 0 {
             pwt.delta_chroma_log2_weight_denom = r.read_se()?;
             pwt.chroma_log2_weight_denom = (pwt.luma_log2_weight_denom as i32
@@ -3698,6 +3755,7 @@ impl Parser {
         let rplm = &mut hdr.ref_pic_list_modification;
 
         rplm.ref_pic_list_modification_flag_l0 = r.read_bit()?;
+
         if rplm.ref_pic_list_modification_flag_l0 {
             for _ in 0..=hdr.num_ref_idx_l0_active_minus1 {
                 let num_bits = (hdr.num_pic_total_curr as f64).log2().ceil() as _;
@@ -3718,6 +3776,7 @@ impl Parser {
 
         if hdr.type_.is_b() {
             rplm.ref_pic_list_modification_flag_l1 = r.read_bit()?;
+
             if rplm.ref_pic_list_modification_flag_l1 {
                 for _ in 0..=hdr.num_ref_idx_l1_active_minus1 {
                     let num_bits = (hdr.num_pic_total_curr as f64).log2().ceil() as _;
@@ -3885,6 +3944,7 @@ impl Parser {
                     )?;
 
                     let num_lt = hdr.num_long_term_sps + hdr.num_long_term_pics;
+
                     for i in 0..usize::from(num_lt) {
                         // The variables `PocLsbLt[ i ]` and `UsedByCurrPicLt[ i ]` are derived as follows:
                         //
@@ -3922,6 +3982,7 @@ impl Parser {
                         }
 
                         hdr.delta_poc_msb_present_flag[i] = r.read_bit()?;
+
                         if hdr.delta_poc_msb_present_flag[i] {
                             // The value of `delta_poc_msb_cycle_lt[ i ]` shall be
                             // in the range of 0 to 2(32 −
@@ -3947,6 +4008,7 @@ impl Parser {
 
             if sps.sample_adaptive_offset_enabled_flag {
                 hdr.sao_luma_flag = r.read_bit()?;
+
                 if sps.chroma_array_type != 0 {
                     hdr.sao_chroma_flag = r.read_bit()?;
                 }
@@ -3954,8 +4016,10 @@ impl Parser {
 
             if hdr.type_.is_p() || hdr.type_.is_b() {
                 hdr.num_ref_idx_active_override_flag = r.read_bit()?;
+
                 if hdr.num_ref_idx_active_override_flag {
                     hdr.num_ref_idx_l0_active_minus1 = r.read_ue_max(MAX_REF_IDX_ACTIVE - 1)?;
+
                     if hdr.type_.is_b() {
                         hdr.num_ref_idx_l1_active_minus1 = r.read_ue_max(MAX_REF_IDX_ACTIVE - 1)?;
                     }
@@ -4070,6 +4134,7 @@ impl Parser {
                 hdr.cr_qp_offset = r.read_se_bounded(-12, 12)?;
 
                 let qp_offset = pps.cr_qp_offset + hdr.cr_qp_offset;
+
                 if !(-12..=12).contains(&qp_offset) {
                     return Err(format!(
                         "Invalid value for slice_cr_qp_offset: {}",
@@ -4094,6 +4159,7 @@ impl Parser {
 
             if hdr.deblocking_filter_override_flag {
                 hdr.deblocking_filter_disabled_flag = r.read_bit()?;
+
                 if !hdr.deblocking_filter_disabled_flag {
                     hdr.beta_offset_div2 = r.read_se_bounded(-6, 6)?;
                     hdr.tc_offset_div2 = r.read_se_bounded(-6, 6)?;
@@ -4119,8 +4185,10 @@ impl Parser {
             };
 
             hdr.num_entry_point_offsets = r.read_ue_max(max)?;
+
             if hdr.num_entry_point_offsets > 0 {
                 hdr.offset_len_minus1 = r.read_ue_max(31)?;
+
                 for _ in 0..hdr.num_entry_point_offsets {
                     let num_bits = usize::from(hdr.offset_len_minus1 + 1);
 
@@ -4131,6 +4199,7 @@ impl Parser {
 
         if pps.slice_segment_header_extension_present_flag {
             let segment_header_extension_length = r.read_ue_max(256)?;
+
             for _ in 0..segment_header_extension_length {
                 r.skip_bits(8)?; // slice_segment_header_extension_data_byte[i]
             }
@@ -4213,15 +4282,19 @@ mod tests {
             | NaluType::CraNut => {
                 parser.parse_slice_header(nalu).unwrap();
             }
+
             NaluType::VpsNut => {
                 parser.parse_vps(&nalu).unwrap();
             }
+
             NaluType::SpsNut => {
                 parser.parse_sps(&nalu).unwrap();
             }
+
             NaluType::PpsNut => {
                 parser.parse_pps(&nalu).unwrap();
             }
+
             _ => { /* ignore */ }
         }
         Ok(())

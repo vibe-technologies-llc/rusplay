@@ -104,6 +104,7 @@ impl From<NewPictureError> for DecodeError {
     fn from(err: NewPictureError) -> Self {
         match err {
             NewPictureError::OutOfOutputBuffers => DecodeError::NotEnoughOutputBuffers(1),
+
             NewPictureError::BackendError(e) => {
                 DecodeError::BackendError(StatelessBackendError::Other(e))
             }
@@ -267,6 +268,7 @@ where
             DecoderEvent::FrameReady(h) => {
                 DecoderEvent::FrameReady(Box::new(h) as DynDecodedHandle<_>)
             }
+
             DecoderEvent::FormatChanged => DecoderEvent::FormatChanged,
         })
     }

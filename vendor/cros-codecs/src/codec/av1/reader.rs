@@ -128,6 +128,7 @@ impl<'a> Reader<'a> {
 
         if annexb_state.temporal_unit_size == 0 {
             annexb_state.temporal_unit_size = self.read_leb128()?;
+
             if annexb_state.temporal_unit_size == 0 {
                 return Ok(None);
             }
@@ -147,9 +148,11 @@ impl<'a> Reader<'a> {
 
         if annexb_state.frame_unit_size == 0 {
             annexb_state.frame_unit_size = self.read_leb128()?;
+
             if annexb_state.frame_unit_size == 0 {
                 return Ok(None);
             }
+
             annexb_state.temporal_unit_consumed += self.consumed(start_pos);
         }
 
@@ -179,6 +182,7 @@ impl<'a> Reader<'a> {
             if trailing_zero_bit {
                 return Err("bad padding: trailing_zero_bit is set".into());
             }
+
             num_bits -= 1;
         }
 

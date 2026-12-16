@@ -125,7 +125,9 @@ fn serve(
         if !source.read_frame(&mut pcm, READ_TIMEOUT)? {
             continue;
         }
+
         counters.audio_overruns.set(source.overruns());
+
         if !links.shared.streaming() {
             continue;
         }

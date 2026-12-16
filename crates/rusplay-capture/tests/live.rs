@@ -300,6 +300,7 @@ impl TestSource {
 impl Drop for TestSource {
     fn drop(&mut self) {
         let _ = self.stop.send(());
+
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -354,6 +355,7 @@ fn source_format(memory: SourceMemory, colorimetry: Option<Colorimetry>) -> Vec<
             Value::Id(Id(colorimetry.primaries)),
         ));
     }
+
     if memory == SourceMemory::DmaBuf {
         let modifiers = vec![DRM_FORMAT_MOD_LINEAR.cast_signed(), AMD_TILED.cast_signed()];
 

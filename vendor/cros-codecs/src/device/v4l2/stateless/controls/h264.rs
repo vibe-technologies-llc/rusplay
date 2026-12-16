@@ -49,18 +49,23 @@ impl From<&Sps> for v4l2_ctrl_h264_sps {
         if sps.constraint_set0_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET0_FLAG;
         }
+
         if sps.constraint_set1_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET1_FLAG;
         }
+
         if sps.constraint_set2_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET2_FLAG;
         }
+
         if sps.constraint_set3_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET3_FLAG;
         }
+
         if sps.constraint_set4_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET4_FLAG;
         }
+
         if sps.constraint_set5_flag {
             constraint_set_flags |= V4L2_H264_SPS_CONSTRAINT_SET5_FLAG;
         }
@@ -70,21 +75,27 @@ impl From<&Sps> for v4l2_ctrl_h264_sps {
         if sps.separate_colour_plane_flag {
             flags |= V4L2_H264_SPS_FLAG_SEPARATE_COLOUR_PLANE;
         }
+
         if sps.qpprime_y_zero_transform_bypass_flag {
             flags |= V4L2_H264_SPS_FLAG_QPPRIME_Y_ZERO_TRANSFORM_BYPASS;
         }
+
         if sps.delta_pic_order_always_zero_flag {
             flags |= V4L2_H264_SPS_FLAG_DELTA_PIC_ORDER_ALWAYS_ZERO;
         }
+
         if sps.gaps_in_frame_num_value_allowed_flag {
             flags |= V4L2_H264_SPS_FLAG_GAPS_IN_FRAME_NUM_VALUE_ALLOWED;
         }
+
         if sps.frame_mbs_only_flag {
             flags |= V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY;
         }
+
         if sps.mb_adaptive_frame_field_flag {
             flags |= V4L2_H264_SPS_FLAG_MB_ADAPTIVE_FRAME_FIELD;
         }
+
         if sps.direct_8x8_inference_flag {
             flags |= V4L2_H264_SPS_FLAG_DIRECT_8X8_INFERENCE;
         }
@@ -119,24 +130,31 @@ impl From<&Pps> for v4l2_ctrl_h264_pps {
         if pps.entropy_coding_mode_flag {
             flags |= V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE;
         }
+
         if pps.bottom_field_pic_order_in_frame_present_flag {
             flags |= V4L2_H264_PPS_FLAG_BOTTOM_FIELD_PIC_ORDER_IN_FRAME_PRESENT;
         }
+
         if pps.weighted_pred_flag {
             flags |= V4L2_H264_PPS_FLAG_WEIGHTED_PRED;
         }
+
         if pps.deblocking_filter_control_present_flag {
             flags |= V4L2_H264_PPS_FLAG_DEBLOCKING_FILTER_CONTROL_PRESENT;
         }
+
         if pps.constrained_intra_pred_flag {
             flags |= V4L2_H264_PPS_FLAG_CONSTRAINED_INTRA_PRED;
         }
+
         if pps.redundant_pic_cnt_present_flag {
             flags |= V4L2_H264_PPS_FLAG_REDUNDANT_PIC_CNT_PRESENT;
         }
+
         if pps.transform_8x8_mode_flag {
             flags |= V4L2_H264_PPS_FLAG_TRANSFORM_8X8_MODE;
         }
+
         if pps.pic_scaling_matrix_present_flag {
             flags |= V4L2_H264_PPS_FLAG_SCALING_MATRIX_PRESENT;
         }
@@ -195,6 +213,7 @@ impl From<&V4l2CtrlH264DpbEntry> for v4l2_h264_dpb_entry {
         if matches!(pic.reference(), Reference::LongTerm | Reference::ShortTerm) {
             flags |= V4L2_H264_DPB_ENTRY_FLAG_ACTIVE;
         }
+
         if matches!(pic.reference(), Reference::LongTerm) {
             flags |= V4L2_H264_DPB_ENTRY_FLAG_LONG_TERM;
         }
@@ -226,9 +245,11 @@ impl V4l2CtrlH264DecodeParams {
         self.handle.bottom_field_order_cnt = pic.bottom_field_order_cnt;
         self.handle.flags |= match pic.field {
             Field::Top => V4L2_H264_DECODE_PARAM_FLAG_FIELD_PIC,
+
             Field::Bottom => {
                 V4L2_H264_DECODE_PARAM_FLAG_FIELD_PIC | V4L2_H264_DECODE_PARAM_FLAG_BOTTOM_FIELD
             }
+
             _ => 0,
         };
         self.handle.flags |= match pic.is_idr {

@@ -47,6 +47,7 @@ impl OutputChoice {
         let intended = self.staged.unwrap_or(self.active);
 
         self.display = display;
+
         if output == intended {
             return None;
         }

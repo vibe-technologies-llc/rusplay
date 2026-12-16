@@ -151,6 +151,7 @@ impl TextField {
         if self.selected_range.is_empty() {
             self.select_to(self.previous_boundary(self.cursor_offset()), window, cx);
         }
+
         self.replace_text_in_range(None, "", window, cx);
     }
 
@@ -158,6 +159,7 @@ impl TextField {
         if self.selected_range.is_empty() {
             self.select_to(self.next_boundary(self.cursor_offset()), window, cx);
         }
+
         self.replace_text_in_range(None, "", window, cx);
     }
 
@@ -244,6 +246,7 @@ impl TextField {
         if position.y < bounds.top() {
             return 0;
         }
+
         if position.y > bounds.bottom() {
             return self.content.len();
         }
@@ -275,6 +278,7 @@ impl TextField {
             if utf16_count >= offset {
                 break;
             }
+
             utf16_count += ch.len_utf16();
             utf8_offset += ch.len_utf8();
         }
@@ -290,6 +294,7 @@ impl TextField {
             if utf8_count >= offset {
                 break;
             }
+
             utf8_count += ch.len_utf8();
             utf16_offset += ch.len_utf16();
         }

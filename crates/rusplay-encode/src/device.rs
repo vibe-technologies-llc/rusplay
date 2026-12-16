@@ -83,32 +83,41 @@ const fn device_layout(backend: Backend, format: PixelFormat) -> Option<DeviceIn
         (Backend::Vaapi, ChromaSubsampling::Yuv420, BitDepth::Eight) => {
             Some(DeviceInput::new(DmaBuf, SemiPlanar, *b"NV12"))
         }
+
         #[cfg(unix)]
         (Backend::Vaapi, ChromaSubsampling::Yuv420, BitDepth::Ten) => {
             Some(DeviceInput::new(DmaBuf, SemiPlanar, *b"P010"))
         }
+
         #[cfg(unix)]
         (Backend::Vaapi, ChromaSubsampling::Yuv420, BitDepth::Twelve) => {
             Some(DeviceInput::new(DmaBuf, SemiPlanar, *b"P012"))
         }
+
         (Backend::Nvenc, ChromaSubsampling::Yuv420, BitDepth::Eight) => {
             Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"NV12"))
         }
+
         (Backend::Nvenc, ChromaSubsampling::Yuv420, BitDepth::Ten) => {
             Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"P010"))
         }
+
         (Backend::Nvenc, ChromaSubsampling::Yuv422, BitDepth::Eight) => {
             Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"NV16"))
         }
+
         (Backend::Nvenc, ChromaSubsampling::Yuv422, BitDepth::Ten) => {
             Some(DeviceInput::new(NVENC_MEMORY, SemiPlanar, *b"P210"))
         }
+
         (Backend::Nvenc, ChromaSubsampling::Yuv444, BitDepth::Eight) => {
             Some(DeviceInput::new(NVENC_MEMORY, Planar, *b"YU24"))
         }
+
         (Backend::Nvenc, ChromaSubsampling::Yuv444, BitDepth::Ten) => {
             Some(DeviceInput::new(NVENC_MEMORY, Planar, *b"Q410"))
         }
+
         _ => None,
     }
 }
@@ -126,6 +135,7 @@ pub fn check_device_layout(
     if backend == Backend::Nvenc {
         return check_nvenc_layout(format, resolution, planes);
     }
+
     if planes.len() != input.plane_count() {
         return Err(EncodeError::DmaBufPlaneCount {
             fourcc: input.fourcc,

@@ -201,6 +201,7 @@ impl fmt::Display for ParseUncompressedChunkError {
             ParseUncompressedChunkError::InvalidStartCode(x) => {
                 write!(f, "invalid start code {}", x)
             }
+
             ParseUncompressedChunkError::IoError(x) => write!(f, "I/O error: {}", x),
         }
     }
@@ -216,6 +217,7 @@ impl fmt::Display for ComputePartitionSizesError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             ComputePartitionSizesError::EndOfHeader => write!(f, "unexpected end of header"),
+
             ComputePartitionSizesError::PartitionTooLarge => {
                 write!(f, "partition size not fitting in a u32")
             }
@@ -373,15 +375,19 @@ impl fmt::Display for ParseFrameError {
             ParseFrameError::ParseUncompressedChunk(x) => {
                 write!(f, "error while parsing uncompressed chunk of frame: {}", x)
             }
+
             ParseFrameError::InvalidPartitionSize(x, y) => {
                 write!(f, "partition end {} is bigger than bitstream length {}", x, y)
             }
+
             ParseFrameError::ParseFrameHeader(x) => {
                 write!(f, "error while parsing frame header: {}", x)
             }
+
             ParseFrameError::ComputePartitionSizes(x) => {
                 write!(f, "error while computing frames partitions sizes: {}", x)
             }
+
             ParseFrameError::BitstreamTooShort(x, y) => {
                 write!(f, "bitstream is shorter ({} bytes) than computed length of frame {}", x, y)
             }
@@ -431,6 +437,7 @@ impl Parser {
         seg.update_segment_feature_data = false;
 
         seg.segmentation_enabled = bd.read_bool()?;
+
         if !seg.segmentation_enabled {
             return Ok(());
         }
@@ -487,17 +494,20 @@ impl Parser {
         adj.mode_ref_lf_delta_update = false;
 
         adj.loop_filter_adj_enable = bd.read_bool()?;
+
         if !adj.loop_filter_adj_enable {
             return Ok(());
         }
 
         adj.mode_ref_lf_delta_update = bd.read_bool()?;
+
         if !adj.mode_ref_lf_delta_update {
             return Ok(());
         }
 
         for value in adj.ref_frame_delta.iter_mut() {
             let update = bd.read_bool()?;
+
             if update {
                 *value = bd.read_sint(6)?;
             }
@@ -505,6 +515,7 @@ impl Parser {
 
         for value in adj.mb_mode_delta.iter_mut() {
             let update = bd.read_bool()?;
+
             if update {
                 *value = bd.read_sint(6)?;
             }
@@ -568,6 +579,7 @@ impl Parser {
                 for (k, vk) in vj.iter_mut().enumerate() {
                     for (l, prob) in vk.iter_mut().enumerate() {
                         let update = bd.read_bool_with_prob(COEFF_UPDATE_PROBS[i][j][k][l])?;
+
                         if update {
                             *prob = bd.read_uint(8)?;
                         }
@@ -586,6 +598,7 @@ impl Parser {
         for (i, vi) in mv_probs.iter_mut().enumerate() {
             for (j, prob) in vi.iter_mut().enumerate() {
                 let update = bd.read_bool_with_prob(MV_UPDATE_PROBS[i][j])?;
+
                 if update {
                     let mv_prob_update = bd.read_uint::<u8>(7)?;
 
@@ -660,6 +673,7 @@ impl Parser {
         Parser::parse_token_prob_update(&mut bd, &mut frame.coeff_prob)?;
 
         frame.mb_no_coeff_skip = bd.read_bool()?;
+
         if frame.mb_no_coeff_skip {
             frame.prob_skip_false = bd.read_uint(8)?;
         }

@@ -281,6 +281,7 @@ mod tests {
 
             {
                 let mut writer = NaluWriter::new(&mut buf, true);
+
                 for byte in input {
                     writer.write_f(8, *byte).unwrap();
                 }
@@ -289,6 +290,7 @@ mod tests {
             assert_eq!(buf, bitstream);
             {
                 let mut reader = BitReader::new(&buf, true);
+
                 for byte in input {
                     assert_eq!(*byte, reader.read_bits::<u8>(8).unwrap());
                 }

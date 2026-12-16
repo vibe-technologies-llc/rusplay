@@ -50,6 +50,7 @@ impl DiscoveryOptions {
 
         for broadcast in links.iter().filter_map(|link| link.broadcast) {
             let target = SocketAddr::new(IpAddr::V4(broadcast), self.port);
+
             if !targets.contains(&target) {
                 targets.push(target);
             }
@@ -215,6 +216,7 @@ fn join_on_every_link(
     for link in links {
         joined |= socket.join_multicast_v4(&group, &link.address).is_ok();
     }
+
     if joined {
         return Ok(());
     }
@@ -308,6 +310,7 @@ impl DiscoveryBrowser {
             }
 
             let address = SocketAddr::new(from.ip(), port);
+
             if !hosts.iter().any(|host| host.address == address) {
                 hosts.push(DiscoveredHost {
                     address,
@@ -346,6 +349,7 @@ impl DiscoveryBrowser {
                 }
             }
         }
+
         if !self.links.is_empty() {
             socket2::SockRef::from(&self.socket)
                 .set_multicast_if_v4(&Ipv4Addr::UNSPECIFIED)
@@ -392,6 +396,7 @@ mod tests {
         let responder = Arc::clone(responder);
         thread::spawn(move || {
             let mut answered = 0;
+
             while answered < answers {
                 if responder.handle_next(Duration::from_secs(5)).unwrap() {
                     answered += 1;
@@ -443,6 +448,7 @@ mod tests {
         for server in servers {
             server.join().unwrap();
         }
+
         found.sort_by_key(|host| host.address.port());
 
         let states: Vec<(&str, bool)> = found
@@ -489,6 +495,7 @@ mod tests {
         for server in servers {
             server.join().unwrap();
         }
+
         found.sort_by_key(|host| host.address.port());
 
         let names: Vec<&str> = found.iter().map(|host| host.name.as_str()).collect();
@@ -622,6 +629,7 @@ mod tests {
         let links = ipv4_links();
 
         assert!(links.iter().all(|link| !link.address.is_loopback()));
+
         for (index, link) in links.iter().enumerate() {
             assert!(!links[index + 1..].contains(link));
         }

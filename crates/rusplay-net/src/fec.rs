@@ -118,6 +118,7 @@ impl FecEncoder {
                 engine.reset(data_shards, parity_shards, shard_len)?;
                 engine
             }
+
             empty => empty.insert(ReedSolomonEncoder::new(
                 data_shards,
                 parity_shards,

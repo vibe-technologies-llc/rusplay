@@ -92,6 +92,7 @@ impl StreamFormat {
             ffi::CHROMA_FORMAT_420 => ChromaSubsampling::Yuv420,
             ffi::CHROMA_FORMAT_422 => ChromaSubsampling::Yuv422,
             ffi::CHROMA_FORMAT_444 => ChromaSubsampling::Yuv444,
+
             _ => {
                 return Err(DecodeError::Monochrome {
                     backend: BACKEND,
@@ -107,6 +108,7 @@ impl StreamFormat {
             8 => BitDepth::Eight,
             10 => BitDepth::Ten,
             12 => BitDepth::Twelve,
+
             other => {
                 return Err(DecodeError::BitDepthUnsupported {
                     backend: BACKEND,

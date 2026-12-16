@@ -96,8 +96,10 @@ impl StreamLog {
             self.format_reported = true;
             eprintln!("rusplay-hostd: {}", format_line(format));
         }
+
         if self.schedule.take_due(now) {
             eprintln!("rusplay-hostd: stats {}", summary(&snapshot.stats));
+
             if self.json {
                 emit_json(StatsPhase::Interval, &snapshot.stats);
             }
@@ -106,6 +108,7 @@ impl StreamLog {
 
     pub fn finish(&self, stats: &HostStats) {
         eprintln!("rusplay-hostd: session summary {}", summary(stats));
+
         if self.json {
             emit_json(StatsPhase::Final, stats);
         }

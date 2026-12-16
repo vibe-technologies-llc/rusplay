@@ -82,6 +82,7 @@ impl ConcealingPlayer {
             self.stats.late += 1;
             return Ok(());
         }
+
         self.expected = Some(number.wrapping_add(1));
 
         let lost = gap.cast_unsigned();
@@ -116,6 +117,7 @@ impl ConcealingPlayer {
         }
 
         self.stats.decode_errors += 1;
+
         if let Ok(samples) = self.decoder.conceal(&mut self.pcm) {
             self.stats.concealed += 1;
             self.emit(samples)?;

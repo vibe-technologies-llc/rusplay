@@ -48,6 +48,7 @@ fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
 
         let delta = dy * ((0x10000 + (dx >> 1)) / dx) as isize;
         let mut d = 0x8000;
+
         for x in 0..dx {
             scaling[bx + x << shift_x] = (by + (d >> 16)) as u8;
             d += delta;
@@ -62,6 +63,7 @@ fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
     if BD::BPC != BPC::BPC8 {
         let pad = 1 << shift_x;
         let rnd = pad >> 1;
+
         for ps in points.windows(2) {
             // TODO(kkysen) use array_windows when stabilized
             let [p0, p1] = ps.try_into().unwrap();
@@ -69,9 +71,11 @@ fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
             let ex = (p1[0] as usize) << shift_x;
 
             let dx = ex - bx;
+
             for x in (0..dx).step_by(pad) {
                 let range = scaling[bx + x + pad] as isize - scaling[(bx + x) as usize] as isize;
                 let mut r = rnd as isize;
+
                 for n in 1..pad {
                     r += range;
                     scaling[bx + x + n] = (scaling[bx + x] as isize + (r >> shift_x)) as u8;
@@ -100,9 +104,11 @@ pub(crate) fn rav1d_prep_grain<BD: BitDepth>(
     let [grain_lut_0, grain_lut_1, grain_lut_2] = &mut grain_lut.0;
 
     dsp.generate_grain_y.call(grain_lut_0, data, bd);
+
     if data.num_uv_points[0] != 0 || data.chroma_scaling_from_luma {
         dsp.generate_grain_uv[layout()].call(grain_lut_1, grain_lut_0, data, false, bd);
     }
+
     if data.num_uv_points[1] != 0 || data.chroma_scaling_from_luma {
         dsp.generate_grain_uv[layout()].call(grain_lut_2, grain_lut_0, data, true, bd);
     }
@@ -130,6 +136,7 @@ pub(crate) fn rav1d_prep_grain<BD: BitDepth>(
         data.num_uv_points[1],
     ];
     let [in_data, out_data] = [r#in, out].map(|p| &p.data.as_ref().unwrap().data);
+
     for i in 0..3 {
         if (i == 0 || has_chroma) && num_points[i] == 0 {
             out_data[i].copy_from(&in_data[i]);
@@ -188,6 +195,7 @@ pub(crate) fn rav1d_apply_grain_row<BD: BitDepth>(
     if out.p.w as usize & ss_x != 0 {
         let luma = in_data[0].with_offset::<BD>();
         let luma = luma + (row * FG_BLOCK_SIZE) as isize * luma.pixel_stride::<BD>();
+
         for y in 0..bh {
             let luma = luma + (y as isize * (luma.pixel_stride::<BD>() << ss_y));
             let padding = &mut *(luma + (out.p.w as usize - 1)).slice_mut::<BD>(2);
@@ -247,6 +255,7 @@ pub(crate) fn rav1d_apply_grain<BD: BitDepth>(
     let rows = (out.p.h as usize + FG_BLOCK_SIZE - 1) / FG_BLOCK_SIZE;
 
     rav1d_prep_grain::<BD>(dsp, out, r#in, &mut grain);
+
     for row in 0..rows {
         rav1d_apply_grain_row::<BD>(dsp, out, r#in, &grain, row);
     }

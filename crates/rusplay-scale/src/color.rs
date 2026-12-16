@@ -123,9 +123,11 @@ impl ColorVolume {
                 self.reference_white_nits,
             ));
         }
+
         if !in_range(self.peak_nits) {
             return Err(ScaleError::PeakNitsOutOfRange(self.peak_nits));
         }
+
         if !(0.0..self.peak_nits).contains(&self.black_nits) {
             return Err(ScaleError::BlackNitsOutOfRange {
                 black_nits: self.black_nits,
@@ -277,6 +279,7 @@ impl ColorPlan {
         source.validate()?;
         target.validate()?;
         gamut.validate()?;
+
         if let Some(dynamic_peak) = tone.dynamic_peak {
             dynamic_peak.validate()?;
         }
@@ -315,6 +318,7 @@ impl ColorPlan {
             GamutMapMode::Perceptual if !contained || tone_stage.is_some() => {
                 (MappingPath::Perceptual, relative)
             }
+
             GamutMapMode::Relative if !contained => (MappingPath::Clip, relative),
             GamutMapMode::Desaturate if !contained => (MappingPath::Desaturate, relative),
             GamutMapMode::Highlight if !contained => (MappingPath::Highlight, relative),
@@ -397,6 +401,7 @@ impl ColorPlan {
 
         for face in 0..6 {
             let fixed = if face < 3 { 0.0 } else { peak };
+
             for row in 0..=CHROMA_LIMIT_SAMPLES {
                 for column in 0..=CHROMA_LIMIT_SAMPLES {
                     let (u, v) = (
@@ -467,6 +472,7 @@ impl ColorPlan {
                 words.push(0);
             }
         }
+
         words.extend(self.target_luma.map(float));
         words.push(0);
         words.extend([
@@ -782,6 +788,7 @@ impl ColorMapper {
         let size = target.texture().size();
 
         self.buffers.encode_boundary(pipelines, encoder);
+
         if self
             .plan
             .tone
@@ -802,6 +809,7 @@ impl ColorMapper {
                 (1, 1),
             );
         }
+
         gpu::dispatch(
             encoder,
             "rusplay-color-map",

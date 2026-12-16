@@ -69,6 +69,7 @@ impl DisplaySet {
             for listener in self.listeners.lock().iter() {
                 listener(selection);
             }
+
             self.signal.raise();
         }
         Ok(changed)

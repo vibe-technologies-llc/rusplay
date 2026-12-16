@@ -44,6 +44,7 @@ impl RestoreTokenStore {
                 let token = contents.trim();
                 Ok((!token.is_empty()).then(|| token.to_owned()))
             }
+
             Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(source) => Err(CaptureError::RestoreTokenRead {
                 path: self.path.clone(),
@@ -69,6 +70,7 @@ impl RestoreTokenStore {
                     source,
                 })
             }
+
             _ => Ok(()),
         }
     }

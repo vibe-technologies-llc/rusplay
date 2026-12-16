@@ -88,6 +88,7 @@ mod asm {
         if matches!(arch, Arch::X86(..)) {
             define(Define::new("private_prefix", "dav1d"));
         }
+
         if matches!(arch, Arch::Arm(..)) {
             define(Define::new("PRIVATE_PREFIX", "dav1d_"));
         }
@@ -96,6 +97,7 @@ mod asm {
             define(Define::bool("ARCH_X86_32", arch == ArchX86::X86_32));
             define(Define::bool("ARCH_X86_64", arch == ArchX86::X86_64));
         }
+
         if let Arch::Arm(arch) = arch {
             define(Define::bool("ARCH_ARM", arch == ArchArm::Arm32));
             define(Define::bool("ARCH_AARCH64", arch == ArchArm::Arm64));
@@ -312,6 +314,7 @@ mod asm {
             for o in obj {
                 cc.object(o);
             }
+
             cc.compile(rav1dasm);
         } else {
             let mut cc = cc::Build::new();
@@ -323,6 +326,7 @@ mod asm {
                     cc.flag("-march=armv8.6-a")
                 };
             }
+
             cc.files(asm_file_paths)
                 .include(".")
                 .include(&out_dir)

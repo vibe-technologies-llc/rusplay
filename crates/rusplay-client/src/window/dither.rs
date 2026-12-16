@@ -61,6 +61,7 @@ impl Field {
             if one != among_ones {
                 continue;
             }
+
             if chosen.is_none_or(|(_, best)| better(energy, best)) {
                 chosen = Some((cell, energy));
             }
@@ -112,6 +113,7 @@ fn initial_pattern() -> Field {
         let void = field.largest_void();
 
         field.toggle(void);
+
         if void == cluster {
             return field;
         }

@@ -37,6 +37,7 @@ fn get_rt_format(
 ) -> anyhow::Result<u32> {
     match profile {
         Profile::Profile0 => Ok(libva::VA_RT_FORMAT_YUV420),
+
         Profile::Profile1 => {
             if subsampling_x && !subsampling_y {
                 Ok(libva::VA_RT_FORMAT_YUV422)
@@ -50,13 +51,16 @@ fn get_rt_format(
                 ))
             }
         }
+
         Profile::Profile2 => match bit_depth {
             BitDepth::Depth8 => {
                 Err(anyhow!("Unsupported bit depth for profile 2: {:?}", bit_depth))
             }
+
             BitDepth::Depth10 => Ok(libva::VA_RT_FORMAT_YUV420_10),
             BitDepth::Depth12 => Ok(libva::VA_RT_FORMAT_YUV420_12),
         },
+
         Profile::Profile3 => {
             if subsampling_x && !subsampling_y {
                 match bit_depth {

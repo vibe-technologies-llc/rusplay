@@ -308,9 +308,11 @@ impl CaptureCore {
 
     pub fn set_relative_available(&mut self, available: bool) {
         self.relative_available = available;
+
         if !available && self.active == ActivePointer::Relative {
             self.active = ActivePointer::Absolute;
         }
+
         if !available && self.mode == PointerMode::Relative {
             self.mode = PointerMode::Absolute;
         }
@@ -323,9 +325,11 @@ impl CaptureCore {
 
         self.mode = mode;
         self.pending = None;
+
         match mode {
             PointerMode::Absolute => self.active = ActivePointer::Absolute,
             PointerMode::Relative => self.active = ActivePointer::Relative,
+
             PointerMode::Auto => {
                 if let Some(visible) = self.host_cursor_visible {
                     self.active = self.pointer_for_host_cursor(visible);
@@ -348,6 +352,7 @@ impl CaptureCore {
 
     pub fn observe_host_cursor(&mut self, visible: bool, now: Instant) {
         self.host_cursor_visible = Some(visible);
+
         if self.mode != PointerMode::Auto {
             return;
         }
@@ -459,6 +464,7 @@ impl CaptureCore {
         });
 
         self.escape = EscapeState::Tapping { since: None };
+
         if self.options.escape_tap.is_zero() {
             self.end_escape_tap(out);
         }
@@ -470,6 +476,7 @@ impl CaptureCore {
         }
 
         self.escape = EscapeState::Free;
+
         if self.held_keys.remove(&KEY_ESC) {
             out.push(InputEvent::Key {
                 keycode: KEY_ESC,
@@ -523,12 +530,14 @@ impl CaptureCore {
         }
 
         self.engaged = false;
+
         if matches!(
             self.escape,
             EscapeState::Withheld | EscapeState::Tapping { .. }
         ) {
             self.escape = EscapeState::Free;
         }
+
         out.extend(
             std::mem::take(&mut self.held_keys)
                 .into_iter()
@@ -582,11 +591,14 @@ impl CaptureCore {
         } else {
             self.down.remove(&keycode);
         }
+
         if keycode == KEY_ESC {
             self.escape_since = None;
+
             if pressed {
                 self.end_escape_tap(out);
             }
+
             if self.escape == EscapeState::Spent {
                 self.escape = EscapeState::Free;
             }
@@ -619,6 +631,7 @@ impl CaptureCore {
                 self.escape = EscapeState::Withheld;
                 return Transition::Unchanged;
             }
+
             if !pressed && self.escape == EscapeState::Withheld {
                 self.replay_withheld_escape_tap(out);
                 return Transition::Unchanged;
@@ -725,6 +738,7 @@ impl CaptureCore {
                 self.touches.insert(id, slot);
                 out.push(touch_event(slot, TouchEvent::Down { x, y }));
             }
+
             _ => {
                 self.suppressed_touches.insert(id);
             }
@@ -747,6 +761,7 @@ impl CaptureCore {
 
     pub fn touch_up(&mut self, id: i32, out: &mut Vec<InputEvent>) {
         self.suppressed_touches.remove(&id);
+
         if let Some(slot) = self.touches.remove(&id) {
             out.push(touch_event(slot, TouchEvent::Up));
         }
@@ -782,6 +797,7 @@ impl CaptureCore {
             key if key == hotkeys.fullscreen => {
                 Some(Hotkey::Client(ClientAction::ToggleFullscreen))
             }
+
             key if key == hotkeys.stats => Some(Hotkey::Client(ClientAction::ToggleStats)),
             key if key == hotkeys.disconnect => Some(Hotkey::Client(ClientAction::Disconnect)),
             key if key == hotkeys.pointer_mode => Some(Hotkey::CyclePointerMode),
@@ -797,6 +813,7 @@ impl CaptureCore {
                     self.actions.push(action);
                 }
             }
+
             Hotkey::CyclePointerMode => self.cycle_mode(),
         }
     }

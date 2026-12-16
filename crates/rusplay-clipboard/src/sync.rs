@@ -73,12 +73,15 @@ impl ClipboardSync {
         if !self.policy.send {
             return Disposition::SendDisabled;
         }
+
         if text.is_empty() {
             return Disposition::Empty;
         }
+
         if text.len() > self.policy.max_bytes {
             return Disposition::TooLarge;
         }
+
         if self.last_synced.as_deref() == Some(text.as_str()) {
             return Disposition::AlreadySynced;
         }

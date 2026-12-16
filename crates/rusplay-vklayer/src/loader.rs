@@ -78,6 +78,7 @@ unsafe fn find<T>(mut next: *const c_void, s_type: vk::StructureType, function: 
         if found_type == s_type && found_function == function {
             return next.cast::<T>().cast_mut();
         }
+
         next = following;
     }
 

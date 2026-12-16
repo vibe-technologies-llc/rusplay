@@ -164,6 +164,7 @@ fn blend(coverage: &mut [u8], size: [u32; 2], origin: [i32; 2], glyph: [u32; 2],
         if !(0..height).contains(&y) {
             continue;
         }
+
         for column in 0..glyph_width {
             let x = i64::from(origin[0]) + column;
 

@@ -35,6 +35,7 @@ impl XusbState {
             | GamepadEvent::TouchpadDown { .. }
             | GamepadEvent::TouchpadMotion { .. }
             | GamepadEvent::TouchpadUp { .. } => {}
+
             GamepadEvent::Button { button, pressed } => {
                 let bit = button_bit(button)?;
 
@@ -44,6 +45,7 @@ impl XusbState {
                     self.report.buttons &= !bit;
                 }
             }
+
             GamepadEvent::Axis { axis, value } => self.set_axis(axis, value)?,
         }
 

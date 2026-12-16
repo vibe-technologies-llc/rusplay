@@ -87,9 +87,11 @@ fn scan_profile_tier_level(bits: &mut Bits, sub_layers: usize) -> Result<(), Sto
         bits.bit()?;
         level_present.push(bits.bit()?);
     }
+
     if sub_layers > 0 {
         bits.skip((SUB_LAYER_SLOTS - sub_layers) * 2)?;
     }
+
     for present in level_present {
         if present {
             bits.skip(PROFILE_BITS + LEVEL_BITS)?;
@@ -103,10 +105,12 @@ fn scan_sub_layer_hrd(bits: &mut Bits, cpb_count: u32, sub_picture: bool) -> Res
     for _ in 0..cpb_count {
         bits.signed()?;
         bits.signed()?;
+
         if sub_picture {
             bits.signed()?;
             bits.signed()?;
         }
+
         bits.bit()?;
     }
 
@@ -125,15 +129,20 @@ fn scan_hrd_parameters(
     if common_information {
         nal = bits.bit()?;
         vcl = bits.bit()?;
+
         if nal || vcl {
             sub_picture = bits.bit()?;
+
             if sub_picture {
                 bits.skip(8 + 5 + 1 + 5)?;
             }
+
             bits.skip(4 + 4)?;
+
             if sub_picture {
                 bits.skip(4)?;
             }
+
             bits.skip(5 + 5 + 5)?;
         }
     }
@@ -158,6 +167,7 @@ fn scan_hrd_parameters(
         if nal {
             scan_sub_layer_hrd(bits, cpb_count_minus1 + 1, sub_picture)?;
         }
+
         if vcl {
             scan_sub_layer_hrd(bits, cpb_count_minus1 + 1, sub_picture)?;
         }
@@ -170,21 +180,26 @@ fn scan_video_usability(bits: &mut Bits, sub_layers: usize) -> Result<(), Stop> 
     if bits.bit()? && bits.bits(8)? == EXTENDED_ASPECT_RATIO {
         bits.skip(16 + 16)?;
     }
+
     if bits.bit()? {
         bits.skip(1)?;
     }
+
     if bits.bit()? {
         bits.skip(3 + 1)?;
+
         if bits.bit()? {
             bits.skip(8 + 8 + 8)?;
         }
     }
+
     if bits.bit()? {
         bits.unsigned_max(MAX_CHROMA_SAMPLE_LOCATION)?;
         bits.unsigned_max(MAX_CHROMA_SAMPLE_LOCATION)?;
     }
 
     bits.skip(3)?;
+
     if bits.bit()? {
         for _ in 0..4 {
             bits.unsigned()?;
@@ -193,9 +208,11 @@ fn scan_video_usability(bits: &mut Bits, sub_layers: usize) -> Result<(), Stop> 
 
     if bits.bit()? {
         bits.skip(2 * TIMING_WORD_BITS)?;
+
         if bits.bit()? {
             bits.unsigned()?;
         }
+
         if bits.bit()? {
             scan_hrd_parameters(bits, true, sub_layers)?;
         }
@@ -247,12 +264,14 @@ fn scan_screen_content_extension(
             }
 
             let components = if chroma_format_idc == 0 { 1 } else { 3 };
+
             for component in 0..components {
                 let depth = if component == 0 {
                     bit_depth_luma_minus8
                 } else {
                     bit_depth_chroma_minus8
                 };
+
                 for _ in 0..initializers {
                     bits.skip(count(depth) + 8)?;
                 }
@@ -400,9 +419,11 @@ fn scan_extensions(bits: &mut Bits, format: &Format) -> Result<SccExtension, Sto
         if bits.bit()? {
             bits.skip(RANGE_EXTENSION_FLAGS)?;
         }
+
         if bits.bit()? || bits.bit()? {
             return Err(Stop::ParserRejects);
         }
+
         if bits.bit()? {
             screen_content = scan_screen_content_extension(
                 bits,

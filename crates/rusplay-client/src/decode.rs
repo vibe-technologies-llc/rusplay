@@ -95,12 +95,15 @@ fn decode_with_active(
     loop {
         let input = match links.queue.recv_timeout(STOP_POLL) {
             Ok(input) => input,
+
             Err(RecvTimeoutError::Timeout) => {
                 if links.stop.load(Ordering::Relaxed) {
                     break;
                 }
+
                 continue;
             }
+
             Err(RecvTimeoutError::Disconnected) => break,
         };
 
@@ -113,6 +116,7 @@ fn decode_with_active(
                 decoder_for(&mut active, codec, config)?;
                 continue;
             }
+
             DecodeInput::Video(video) => video,
         };
 
@@ -171,12 +175,15 @@ fn decode_with_active(
                         links.counters.frames_superseded.increment();
                         drop(superseded);
                     }
+
                     Ok(None) => {}
                     Err(_) => break,
                 }
             }
+
             Ok(None) => {}
             Err(error) if video.frame.keyframe => return Err(error.into()),
+
             Err(_) => {
                 links.counters.decode_errors.increment();
                 skipping = true;
@@ -340,6 +347,7 @@ mod tests {
                 }))
                 .unwrap();
         }
+
         drop(queue);
 
         let config = VideoDecoderConfig::Software(SoftwareDecoderConfig::default());

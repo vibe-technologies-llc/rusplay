@@ -25,6 +25,7 @@ impl Sigmoid {
         if !CENTER_RANGE.contains(&self.center) {
             return Err(ScaleError::SigmoidCenterOutOfRange(self.center));
         }
+
         if !SLOPE_RANGE.contains(&self.slope) {
             return Err(ScaleError::SigmoidSlopeOutOfRange(self.slope));
         }

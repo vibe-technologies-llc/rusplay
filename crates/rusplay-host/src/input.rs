@@ -80,6 +80,7 @@ impl InputFeed {
                         ready_sender.send(Ok(())).ok();
                         serve_requests(target, &request_queue, &reply_sender);
                     }
+
                     Err(error) => {
                         ready_sender.send(Err(error)).ok();
                     }
@@ -169,6 +170,7 @@ impl InputTarget for RemoteTarget {
         results.clear();
         match self.call(Request::Inject(events.to_vec())) {
             Ok(Reply::Injected(injected)) => results.extend(injected),
+
             Ok(Reply::Serviced { .. }) | Err(_) => {
                 results.extend(events.iter().map(|_| Err(InputError::SinkClosed)));
             }
@@ -184,6 +186,7 @@ impl InputTarget for RemoteTarget {
                 feedback.extend(commands);
                 result
             }
+
             Reply::Injected(_) => Err(InputError::SinkClosed),
         }
     }
@@ -237,6 +240,7 @@ fn serve_requests(
                 target.inject_batch(&events, &mut results);
                 replies.send((id, Reply::Injected(results))).ok();
             }
+
             Ok((id, Request::Service)) => {
                 let mut feedback = Vec::new();
 
@@ -246,10 +250,12 @@ fn serve_requests(
                     .send((id, Reply::Serviced { feedback, result }))
                     .ok();
             }
+
             Err(RecvTimeoutError::Timeout) => {
                 idle.clear();
                 target.service(&mut idle).ok();
             }
+
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
@@ -336,11 +342,13 @@ impl<'a> InputStage<'a> {
                     self.admit_queued(target, datagrams, cadence);
                     self.flush(target);
                 }
+
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
             }
 
             let now = Instant::now();
+
             if cadence.is_due(now) {
                 self.service(target)?;
                 cadence.serviced(now);
@@ -398,6 +406,7 @@ impl<'a> InputStage<'a> {
         match self.sequence.admit(packet.sequence) {
             InputAdmission::Stale => counters.input_packets_stale.increment(),
             InputAdmission::Current => self.queue_section(target, packet.current_records()),
+
             InputAdmission::PreviousAndCurrent => {
                 self.queue_section(target, packet.previous_records());
                 self.queue_section(target, packet.current_records());
@@ -411,10 +420,12 @@ impl<'a> InputStage<'a> {
 
             match decoded {
                 Some(InputRecord::Event(event)) => self.pending.push(event),
+
                 Some(InputRecord::State(state)) => {
                     self.flush(target);
                     self.reconcile(target, &state);
                 }
+
                 None => self.shared.counters.malformed_datagrams.increment(),
             }
         }
@@ -466,10 +477,12 @@ impl<'a> InputStage<'a> {
                     counters.input_events.increment();
                     injected += 1;
                 }
+
                 Err(error) if error.is_device_access_denied() && !self.access_reported => {
                     self.access_reported = true;
                     eprintln!("rusplay-host: input: {error}");
                 }
+
                 Err(_) => {}
             }
         }
@@ -485,9 +498,11 @@ impl<'a> InputStage<'a> {
         let counters = &self.shared.counters;
 
         self.commands.clear();
+
         if target.service(&mut self.commands).is_err() {
             counters.input_failures.increment();
         }
+
         if self.commands.is_empty() {
             return Ok(());
         }
@@ -604,6 +619,7 @@ mod tests {
             if self.failing {
                 return Err(InputError::SinkClosed);
             }
+
             self.events.push(event);
             Ok(())
         }
@@ -1268,6 +1284,7 @@ mod tests {
             if Instant::now() >= deadline {
                 return false;
             }
+
             thread::sleep(POLL);
         }
 
@@ -1491,6 +1508,7 @@ mod tests {
             let shared = Arc::clone(&rig.shared);
             thread::spawn(move || {
                 let mut sequence = 0;
+
                 while !shared.stopped() {
                     if sender.try_send(motion(epoch, sequence)).is_ok() {
                         sequence += 1;

@@ -21,6 +21,7 @@ pub(crate) fn probe(config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeErro
         let Some(profile) = profile_for(format) else {
             continue;
         };
+
         if display.has_decoder(profile)?
             && display.rt_formats(profile)? & rt_format(format.format) != 0
         {
@@ -38,9 +39,11 @@ fn profile_for(format: CodecFormat) -> Option<Profile> {
         Codec::H264 => match (pixel.chroma, pixel.depth) {
             (ChromaSubsampling::Yuv420, BitDepth::Eight) => Some(ffi::VAProfile_VAProfileH264High),
             (ChromaSubsampling::Yuv420, BitDepth::Ten) => Some(ffi::VAProfile_VAProfileH264High10),
+
             (ChromaSubsampling::Yuv422, BitDepth::Eight | BitDepth::Ten) => {
                 Some(ffi::VAProfile_VAProfileH264High422)
             }
+
             _ => None,
         },
         Codec::Hevc => Some(hevc::profile_for(pixel)),
@@ -48,9 +51,11 @@ fn profile_for(format: CodecFormat) -> Option<Profile> {
             (ChromaSubsampling::Yuv420, BitDepth::Eight | BitDepth::Ten) => {
                 ffi::VAProfile_VAProfileAV1Profile0
             }
+
             (ChromaSubsampling::Yuv444, BitDepth::Eight | BitDepth::Ten) => {
                 ffi::VAProfile_VAProfileAV1Profile1
             }
+
             _ => ffi::VAProfile_VAProfileAV1Profile2,
         }),
     }

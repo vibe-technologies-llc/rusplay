@@ -36,6 +36,7 @@ fn glyphs_are_antialiased_and_stay_inside_the_padding() {
             assert_eq!(ink_at(&mask, x, y), 0, "({x}, {y})");
         }
     }
+
     for y in 0..mask.height {
         for x in (0..10).chain(mask.width - 10..mask.width) {
             assert_eq!(ink_at(&mask, x, y), 0, "({x}, {y})");

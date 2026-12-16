@@ -64,6 +64,7 @@ impl Transport {
                     };
                     batch.filled += 1;
                 }
+
                 Received::Skipped => {}
                 Received::Drained => break,
             }
@@ -76,6 +77,7 @@ impl Transport {
 fn receive_one(socket: &UdpSocket, buffer: &mut [u8]) -> Result<Received, NetError> {
     match socket.recv_from(buffer) {
         Ok((length, source)) => Ok(Received::Datagram { length, source }),
+
         Err(error)
             if matches!(
                 error.kind(),
@@ -84,6 +86,7 @@ fn receive_one(socket: &UdpSocket, buffer: &mut [u8]) -> Result<Received, NetErr
         {
             Ok(Received::Drained)
         }
+
         Err(error) if is_skippable(&error) => Ok(Received::Skipped),
         Err(error) => Err(NetError::Receive(error)),
     }

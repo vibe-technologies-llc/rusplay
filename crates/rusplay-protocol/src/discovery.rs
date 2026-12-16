@@ -85,6 +85,7 @@ impl DiscoveryMessage {
                 payload.push(TAG_QUERY);
                 payload.extend_from_slice(&nonce.to_be_bytes());
             }
+
             Self::Announce {
                 nonce,
                 port,
@@ -155,6 +156,7 @@ impl DiscoveryMessage {
                 expect_exact(body, 4)?;
                 Ok(Self::Query { nonce })
             }
+
             TAG_ANNOUNCE => Self::read_announce(body),
             unknown => Err(ProtocolError::UnknownDiscoveryTag(unknown)),
         }

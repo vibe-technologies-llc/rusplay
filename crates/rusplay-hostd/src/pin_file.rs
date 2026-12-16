@@ -52,11 +52,13 @@ pub fn resolve(peers: &PeersConfig, runtime_dir: Option<&Path>) -> Result<PathBu
 pub fn read(path: &Path) -> Result<String, PinFileError> {
     match rusplay_core::read_regular(path) {
         Ok(text) => Ok(text.trim().to_owned()),
+
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
             Err(PinFileError::NoWindowOpen {
                 path: path.to_owned(),
             })
         }
+
         Err(source) => Err(PinFileError::Read {
             path: path.to_owned(),
             source,

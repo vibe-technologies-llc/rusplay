@@ -155,6 +155,7 @@ struct WorkerThread {
 impl WorkerThread {
     fn shutdown(&self) {
         let _ = self.control.send(Command::Stop);
+
         if let Some(worker) = self.worker.lock().take() {
             let _ = worker.join();
         }
@@ -277,10 +278,12 @@ impl PipeWireCapture {
                     },
                 )
                 .collect()),
+
             Ok(Err(error)) => {
                 thread.shutdown();
                 Err(error)
             }
+
             Err(mpsc::RecvError) => {
                 thread.shutdown();
                 Err(CaptureError::ThreadExited)
@@ -457,6 +460,7 @@ impl Worker {
     fn stop(&mut self) {
         self.publisher.close();
         self.cursor_publisher.close();
+
         if std::mem::replace(&mut self.stopped, true) {
             return;
         }
@@ -464,6 +468,7 @@ impl Worker {
         let live = self.live.get().saturating_sub(1);
 
         self.live.set(live);
+
         if live == 0
             && let Some(mainloop) = self.mainloop.upgrade()
         {
@@ -487,6 +492,7 @@ impl Worker {
         if id != ParamType::Format.as_raw() {
             return;
         }
+
         self.format = None;
 
         let Some(param) = param else {
@@ -526,6 +532,7 @@ impl Worker {
                 }
                 params
             }
+
             FormatDecision::Fixate { fourcc, modifier } => {
                 let fixated = dmabuf_enum_format(
                     fourcc,
@@ -537,6 +544,7 @@ impl Worker {
                     .chain(self.options.enum_formats()?)
                     .collect()
             }
+
             FormatDecision::FallBackToShm => {
                 enum_formats(&self.options.formats, None, self.options.request())?
             }
@@ -590,6 +598,7 @@ impl Worker {
         let mut frame = match self.convert(&mut buffer) {
             Ok(Some(frame)) => frame,
             Ok(None) => return,
+
             Err(error) => {
                 drop(buffer);
                 self.fail(error);
@@ -600,6 +609,7 @@ impl Worker {
         if let FrameBuffer::DmaBuf { lease, .. } = &mut frame.buffer {
             *lease = self.lease(buffer);
         }
+
         drop(self.publisher.replace(frame));
     }
 
@@ -654,6 +664,7 @@ impl Worker {
 
             return dmabuf_frame(format, &planes, timestamp).map(Some);
         }
+
         if data_type != DataType::MemPtr && data_type != DataType::MemFd {
             return Err(CaptureError::UnsupportedBufferData {
                 data_type: data_type.as_raw(),
@@ -820,17 +831,21 @@ fn run_worker(
                         .release(handle, &connected.stream);
                 }
             }
+
             Command::Offer(stream) => {
                 let Some(connected) = connected.get(stream) else {
                     return;
                 };
+
                 if let Err(error) = connected.offer() {
                     connected.failure.lock().get_or_insert(error);
+
                     if let Some(mainloop) = mainloop.upgrade() {
                         mainloop.quit();
                     }
                 }
             }
+
             Command::Stop => {
                 if let Some(mainloop) = mainloop.upgrade() {
                     mainloop.quit();
@@ -939,6 +954,7 @@ mod tests {
         let offered = offered_size_and_rate(&options.offering(request));
 
         assert!(offered.len() > 1);
+
         for (size, rate) in offered {
             assert_eq!((size.width, size.height), (3440, 1440));
             assert_eq!((rate.num, rate.denom), (2997, 50));

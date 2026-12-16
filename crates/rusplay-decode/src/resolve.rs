@@ -198,11 +198,14 @@ mod tests {
                 VideoDecoderConfig::Vaapi(vaapi) if vaapi.copy_output => {
                     format!("vaapi {} copy", vaapi.device.display())
                 }
+
                 VideoDecoderConfig::Vaapi(vaapi) => format!("vaapi {}", vaapi.device.display()),
                 VideoDecoderConfig::Nvdec(nvdec) => format!("nvdec {}", nvdec.gpu_index),
+
                 VideoDecoderConfig::MediaFoundation(media_foundation) => {
                     format!("media-foundation {}", media_foundation.adapter)
                 }
+
                 VideoDecoderConfig::Software(_) => "software".to_owned(),
                 VideoDecoderConfig::Auto(_) => "auto".to_owned(),
             })

@@ -254,6 +254,7 @@ impl Exports {
 
         match built {
             Ok(()) => Ok(exports),
+
             Err(error) => {
                 unsafe { exports.destroy(device, &capture.fns) };
                 Err(error)
@@ -499,6 +500,7 @@ impl Exports {
         let sent = match fence {
             SyncFile::Pending(fd) => link.send(&frame, Some(fd.as_fd())),
             SyncFile::Signalled => link.send(&frame, None),
+
             SyncFile::Failed => {
                 self.broken = true;
                 Err(rusplay_gamecap::GamecapError::ChannelFull)
@@ -607,12 +609,14 @@ unsafe fn build_slot_image(
     check("vkGetMemoryFdKHR", unsafe {
         (fns.get_memory_fd)(device, &raw const fd_info, &raw mut raw_fd)
     })?;
+
     if raw_fd < 0 {
         return Err(layer_failure(
             "vkGetMemoryFdKHR",
             vk::Result::ERROR_INVALID_EXTERNAL_HANDLE,
         ));
     }
+
     slot.fd = Some(unsafe { OwnedFd::from_raw_fd(raw_fd) });
 
     let mut properties = vk::ImageDrmFormatModifierPropertiesEXT::default();
@@ -810,6 +814,7 @@ unsafe fn export_sync_file(
     {
         return SyncFile::Failed;
     }
+
     if raw_fd < 0 {
         return SyncFile::Signalled;
     }

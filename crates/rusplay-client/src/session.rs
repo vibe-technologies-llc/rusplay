@@ -296,6 +296,7 @@ impl ClientSession {
                 if self.config.input.gamepads {
                     stream.spawn_gamepads(&self.config.input, pad_feedback_commands)?;
                 }
+
                 if self.config.audio.microphone.enabled
                     && let Some(source) = open_microphone(&self.config.audio)?
                 {
@@ -306,13 +307,16 @@ impl ClientSession {
                         host,
                     )?;
                 }
+
                 stream.spawn_input(&self.config.input, transport, host, input_events)?;
                 Ok(stream)
             }
+
             Err(RecvTimeoutError::Timeout) => {
                 stream.stop().ok();
                 Err(ClientError::HandshakeTimeout(timeout))
             }
+
             Err(RecvTimeoutError::Disconnected) => {
                 Err(stream.wait().err().unwrap_or(ClientError::HandshakeAborted))
             }
@@ -349,6 +353,7 @@ pub(crate) fn authenticate(
             transport.install_session(&outcome.keys);
             Ok(Some(outcome.secret))
         }
+
         Credentials::Peer(record) => {
             let keys =
                 reconnect_as_client(transport, host, record, ReconnectTiming::from(network))?;
@@ -364,6 +369,7 @@ const fn thread_role(stage: Stage) -> Option<ThreadRole> {
         Stage::Receive | Stage::Audio | Stage::Microphone | Stage::Input | Stage::Gamepad => {
             Some(ThreadRole::TimerDriven)
         }
+
         Stage::Decode | Stage::Present => Some(ThreadRole::Frame),
         Stage::Window => None,
     }
@@ -525,6 +531,7 @@ impl ClientStream {
                 .unwrap_or(Err(ClientError::StagePanicked { stage }));
 
             self.stop.store(true, Ordering::Relaxed);
+
             if let Err(error) = result {
                 first_error.get_or_insert(error);
             }
@@ -683,11 +690,13 @@ impl ClientStream {
 
         match ready_received.recv() {
             Ok(Ok(())) => Ok(()),
+
             Ok(Err(error)) => {
                 self.stop.store(true, Ordering::Relaxed);
                 self.join().ok();
                 Err(error)
             }
+
             Err(_) => {
                 self.stop.store(true, Ordering::Relaxed);
                 Err(self.join().err().unwrap_or(ClientError::StageNotReady {
@@ -719,11 +728,13 @@ impl ClientStream {
 
         match ready_received.recv() {
             Ok(Ok(())) => Ok(queue),
+
             Ok(Err(error)) => {
                 self.stop.store(true, Ordering::Relaxed);
                 self.join().ok();
                 Err(error)
             }
+
             Err(_) => {
                 self.stop.store(true, Ordering::Relaxed);
                 Err(self.join().err().unwrap_or(ClientError::StageNotReady {

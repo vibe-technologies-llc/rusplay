@@ -40,6 +40,7 @@ fn reference_pack(view: &YuvFrame<'_>, data: &mut [u8], layout: ImageLayout, pad
         ChromaSubsampling::Yuv420 => {
             for y in 0..rows {
                 let row = layout.offsets[0] + y * layout.pitches[0];
+
                 for x in 0..width {
                     let value = get(&luma, x, y);
                     if wide {
@@ -49,8 +50,10 @@ fn reference_pack(view: &YuvFrame<'_>, data: &mut [u8], layout: ImageLayout, pad
                     }
                 }
             }
+
             for y in 0..chroma_rows {
                 let row = layout.offsets[1] + y * layout.pitches[1];
+
                 for x in 0..chroma_width {
                     let (u, v) = (get(&cb, x, y), get(&cr, x, y));
                     if wide {
@@ -63,14 +66,17 @@ fn reference_pack(view: &YuvFrame<'_>, data: &mut [u8], layout: ImageLayout, pad
                 }
             }
         }
+
         ChromaSubsampling::Yuv422 => {
             for y in 0..rows {
                 let row = layout.offsets[0] + y * layout.pitches[0];
+
                 for pair in 0..chroma_width {
                     let left = get(&luma, 2 * pair, y);
                     let right = get(&luma, 2 * pair + 1, y);
 
                     let quad = [left, get(&cb, pair, y), right, get(&cr, pair, y)];
+
                     for (index, value) in quad.into_iter().enumerate() {
                         if wide {
                             put_u16(data, row + 8 * pair + 2 * index, value << shift);
@@ -81,9 +87,11 @@ fn reference_pack(view: &YuvFrame<'_>, data: &mut [u8], layout: ImageLayout, pad
                 }
             }
         }
+
         ChromaSubsampling::Yuv444 => {
             for y in 0..rows {
                 let row = layout.offsets[0] + y * layout.pitches[0];
+
                 for x in 0..width {
                     let (luma, u, v) = (get(&luma, x, y), get(&cb, x, y), get(&cr, x, y));
                     match format.depth {
@@ -93,6 +101,7 @@ fn reference_pack(view: &YuvFrame<'_>, data: &mut [u8], layout: ImageLayout, pad
 
                             data[row + 4 * x..row + 4 * x + 4].copy_from_slice(&bytes);
                         }
+
                         BitDepth::Ten => {
                             let word = (3_u32 << 30)
                                 | (u32::from(v) << 20)
@@ -101,6 +110,7 @@ fn reference_pack(view: &YuvFrame<'_>, data: &mut [u8], layout: ImageLayout, pad
 
                             data[row + 4 * x..row + 4 * x + 4].copy_from_slice(&word.to_le_bytes());
                         }
+
                         BitDepth::Twelve => {
                             for (index, value) in [u, luma, v, 0x0fff].into_iter().enumerate() {
                                 put_u16(data, row + 8 * x + 2 * index, value << shift);
@@ -205,6 +215,7 @@ fn image_layout(format: PixelFormat, padded: Resolution, slack: usize) -> (Image
             };
             (layout, second + chroma_pitch * chroma_rows + 5)
         }
+
         ChromaSubsampling::Yuv422 => {
             let pitch = chroma_width * 4 * sample + slack;
             let layout = ImageLayout {
@@ -213,6 +224,7 @@ fn image_layout(format: PixelFormat, padded: Resolution, slack: usize) -> (Image
             };
             (layout, base + pitch * rows + 5)
         }
+
         ChromaSubsampling::Yuv444 => {
             let unit = if format.depth == BitDepth::Twelve {
                 8

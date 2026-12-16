@@ -115,10 +115,12 @@ where
                         job.output = Some(frame.video_frame());
                         (*self.work_done_cb.lock().unwrap())(job);
                     }
+
                     Some(DecoderEvent::FormatChanged) => match stream_info {
                         Some(stream_info) => {
                             (*self.framepool_hint_cb.lock().unwrap())(stream_info.clone());
                         }
+
                         None => {
                             log::debug!("Could not get stream info after format change!");
                             *self.state.lock().unwrap() = C2State::C2Error;
@@ -141,14 +143,17 @@ where
                             *self.state.lock().unwrap() = C2State::C2Error;
                             (*self.error_cb.lock().unwrap())(C2Status::C2BadValue);
                         }
+
                         job.output = Some(Arc::new(dst_frame));
                         (*self.work_done_cb.lock().unwrap())(job);
                     }
+
                     Some(DecoderEvent::FormatChanged) => match stream_info {
                         Some(stream_info) => {
                             (*self.framepool_hint_cb.lock().unwrap())(stream_info.clone());
                             self.auxiliary_frame_pool.as_mut().unwrap().resize(&stream_info);
                         }
+
                         None => {
                             log::debug!("Could not get stream info after format change!");
                             *self.state.lock().unwrap() = C2State::C2Error;
@@ -301,8 +306,10 @@ where
                         if job.get_drain() == DrainMode::EOSDrain {
                             *self.state.lock().unwrap() = C2State::C2Stopped;
                         }
+
                         self.check_events();
                     }
+
                     break;
                 } else {
                     let bitstream = job.input.as_slice();
@@ -312,6 +319,7 @@ where
                             bitstream,
                             &mut *self.alloc_cb.lock().unwrap(),
                         ),
+
                         C2Decoder::ConvertingDecoder(decoder) => {
                             decoder.decode(self.frame_num, bitstream, &mut || {
                                 self.auxiliary_frame_pool.as_mut().unwrap().alloc()
@@ -321,15 +329,18 @@ where
                     match decode_result {
                         Ok(num_bytes) => {
                             self.frame_num += 1;
+
                             if num_bytes != job.input.len() {
                                 job.input = (&job.input[num_bytes..]).to_vec();
                                 (*self.work_queue.lock().unwrap()).push_front(job);
                             }
                         }
+
                         Err(DecodeError::NotEnoughOutputBuffers(_) | DecodeError::CheckEvents) => {
                             (*self.work_queue.lock().unwrap()).push_front(job);
                             break;
                         }
+
                         Err(e) => {
                             log::debug!("Unhandled error message from decoder {e:?}");
                             *self.state.lock().unwrap() = C2State::C2Error;
@@ -338,8 +349,10 @@ where
                         }
                     }
                 }
+
                 possible_job = (*self.work_queue.lock().unwrap()).pop_front();
             }
+
             self.check_events();
         }
     }

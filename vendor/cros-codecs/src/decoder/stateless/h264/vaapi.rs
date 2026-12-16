@@ -48,7 +48,9 @@ impl VaStreamInfo for &Rc<Sps> {
                     ))
                 }
             }
+
             Profile::Main => Ok(libva::VAProfile::VAProfileH264Main),
+
             Profile::Extended => {
                 if self.constraint_set1_flag {
                     Ok(libva::VAProfile::VAProfileH264Main)
@@ -58,6 +60,7 @@ impl VaStreamInfo for &Rc<Sps> {
                     ))
                 }
             }
+
             Profile::High | Profile::High422P | Profile::High10 => {
                 Ok(libva::VAProfile::VAProfileH264High)
             }
@@ -128,11 +131,13 @@ fn fill_va_h264_pic(
             top_field_order_cnt = h264_pic.top_field_order_cnt;
             bottom_field_order_cnt = h264_pic.bottom_field_order_cnt;
         }
+
         Field::Top => {
             match (merge_other_field, h264_pic.other_field()) {
                 (true, Some(other_field)) => {
                     bottom_field_order_cnt = other_field.borrow().bottom_field_order_cnt
                 }
+
                 (_, _) => {
                     flags |= libva::VA_PICTURE_H264_TOP_FIELD;
                     bottom_field_order_cnt = 0;
@@ -141,11 +146,13 @@ fn fill_va_h264_pic(
 
             top_field_order_cnt = h264_pic.top_field_order_cnt;
         }
+
         Field::Bottom => {
             match (merge_other_field, h264_pic.other_field()) {
                 (true, Some(other_field)) => {
                     top_field_order_cnt = other_field.borrow().top_field_order_cnt
                 }
+
                 (_, _) => {
                     flags |= libva::VA_PICTURE_H264_BOTTOM_FIELD;
                     top_field_order_cnt = 0;
@@ -274,6 +281,7 @@ fn build_pic_param<V: VideoFrame>(
     let va_refs = va_refs.try_into();
     let va_refs = match va_refs {
         Ok(va_refs) => va_refs,
+
         Err(_) => {
             panic!("Bug: wrong number of references, expected 16");
         }
@@ -374,6 +382,7 @@ fn build_slice_param<V: VideoFrame>(
         }
 
         chroma_weight_l0_flag = sps.chroma_array_type() != 0;
+
         if chroma_weight_l0_flag {
             for i in 0..=hdr.num_ref_idx_l0_active_minus1 as usize {
                 for j in 0..2 {
@@ -395,6 +404,7 @@ fn build_slice_param<V: VideoFrame>(
         );
 
         chroma_weight_l1_flag = sps.chroma_array_type() != 0;
+
         if chroma_weight_l1_flag {
             for i in 0..=hdr.num_ref_idx_l1_active_minus1 as usize {
                 for j in 0..2 {

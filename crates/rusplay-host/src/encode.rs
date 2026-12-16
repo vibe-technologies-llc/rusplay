@@ -96,6 +96,7 @@ pub(crate) fn run(factory: Box<dyn PipelineFactory>, links: &EncodeLinks) -> Res
                 links,
             )
         }
+
         None => Ok(()),
     });
 
@@ -121,11 +122,14 @@ fn open_negotiated(
         if links.shared.stopped() {
             return Ok(None);
         }
+
         if let Some(negotiated) = negotiation.wait_agreed(IDLE_WAKE) {
             factory.use_frame_rate(links.shared.frame_rate(links.quality.frame_rate));
+
             if let Some(request) = links.shared.output() {
                 factory.use_output(request);
             }
+
             return Ok(Some(NegotiatedPipeline {
                 pipeline: factory.build(negotiated.chosen)?,
                 negotiated,
@@ -152,6 +156,7 @@ impl References {
         if self.sent.len() == REFERENCE_HISTORY {
             self.sent.pop_front();
         }
+
         self.sent.push_back((number, output));
     }
 
@@ -206,6 +211,7 @@ impl FirstFrameHold {
         if self.released {
             return Held::Encode;
         }
+
         if self.wanted == Some(resolution) {
             self.released = true;
             return Held::Encode;
@@ -274,9 +280,11 @@ impl EncodeStage {
             let delivery = match links.shared.mailbox.wait(self.wait_timeout(Instant::now())) {
                 Waited::Delivered(delivery) => delivery,
                 Waited::Idle if links.shared.stopped() => return Ok(()),
+
                 Waited::Idle if self.held.is_some() => {
                     Delivery::idle(links.shared.mailbox.suspensions())
                 }
+
                 Waited::Idle => continue,
                 Waited::Closed => return Ok(()),
             };
@@ -295,15 +303,19 @@ impl EncodeStage {
                 pipeline.set_bitrate(kbps)?;
                 counters.bitrate_changes.increment();
             }
+
             if keyframe_forced {
                 self.force_keyframe = true;
             }
+
             if let Some(frame) = keyframe_for {
                 self.request_keyframe(frame, counters);
             }
+
             if let Some(frame) = acknowledged {
                 self.acknowledge(pipeline, frame, counters);
             }
+
             if let Some(request) = recovery_for {
                 self.recover(pipeline, request, counters);
             }
@@ -311,6 +323,7 @@ impl EncodeStage {
             if frame.is_some() {
                 self.held = frame;
             }
+
             if let Some(size) = resize {
                 self.resize(pipeline, size, links);
             }
@@ -322,12 +335,14 @@ impl EncodeStage {
                         .judge(captured.picture.resolution(), Instant::now())
                     {
                         Held::Encode => Some(captured),
+
                         Held::Wait => {
                             self.held = Some(captured);
                             continue;
                         }
                     }
                 }
+
                 None => None,
             };
 
@@ -345,6 +360,7 @@ impl EncodeStage {
                     links.feed.retain(picture);
                     (encoded, captured_micros)
                 }
+
                 None if self.force_keyframe || self.recovering.is_some() => {
                     counters.frames_repeated.increment();
                     sampler.interrupt();
@@ -356,6 +372,7 @@ impl EncodeStage {
                     let encoded = encoded?;
                     (encoded, links.shared.clock.micros())
                 }
+
                 None => continue,
             };
 
@@ -397,10 +414,13 @@ impl EncodeStage {
         let proven = *self.proven_size.get_or_insert(self.size);
 
         self.size = size;
+
         if proven == size {
             self.proven_size = None;
         }
+
         self.force_keyframe = true;
+
         if self.held.is_none() {
             self.held = links.feed.take_retained().map(|picture| Captured {
                 picture,
@@ -425,6 +445,7 @@ impl EncodeStage {
                 self.proven_size = None;
                 return Ok(Some(encoded));
             }
+
             Ok(None) => return Ok(None),
             Err(error) => self.proven_size.take().ok_or(error)?,
         };
@@ -432,9 +453,11 @@ impl EncodeStage {
 
         pipeline.resize(proven);
         counters.resolution_rejections.increment();
+
         if let StreamSize::Requested(requested) = refused {
             links.outbox.reject_resolution(requested)?;
         }
+
         self.force_keyframe = true;
 
         let encoded = encode_picture(pipeline, picture, true);
@@ -462,6 +485,7 @@ impl EncodeStage {
 
     fn acknowledge(&self, pipeline: &mut dyn VideoPipeline, frame: u32, counters: &Counters) {
         counters.frame_acks.increment();
+
         if let Some(output) = self.references.output_of(frame) {
             pipeline.acknowledge(output);
         }
@@ -474,10 +498,12 @@ impl EncodeStage {
         counters: &Counters,
     ) {
         counters.recovery_requests.increment();
+
         if self.refresh_follows(request.frame) {
             counters.recovery_requests_ignored.increment();
             return;
         }
+
         if self.force_keyframe || self.recovering.is_some() {
             return;
         }
@@ -534,27 +560,34 @@ impl EncodeStage {
                 self.next_number = number.wrapping_add(1);
                 self.force_keyframe = false;
                 self.recovering = None;
+
                 if keyframe {
                     self.last_keyframe = Some(number);
                 }
+
                 if keyframe || recovers_from.is_some() {
                     self.last_refresh = Some(number);
                 }
+
                 if recovers_from.is_some() {
                     links.shared.counters.reference_recoveries.increment();
                 }
+
                 if let Some(output) = output {
                     self.references.record(number, output);
                 }
+
                 links.shared.counters.frames_encoded.increment();
                 Forwarded::Sent(number)
             }
+
             Err(TrySendError::Full(_)) => {
                 links.shared.counters.frames_dropped.increment();
                 self.force_keyframe = true;
                 self.recovering = None;
                 Forwarded::Dropped
             }
+
             Err(TrySendError::Disconnected(_)) => Forwarded::Closed,
         }
     }

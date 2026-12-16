@@ -73,20 +73,25 @@ impl PeersConfig {
 
         match self.host_name.as_deref() {
             Some("") => return Err(ConfigError::EmptyHostName),
+
             Some(name) if name.len() > MAX_HOST_NAME_BYTES => {
                 return Err(ConfigError::HostNameTooLong { bytes: name.len() });
             }
+
             _ => {}
         }
 
         match self.client_name.as_deref() {
             Some("") => Err(ConfigError::EmptyClientName),
+
             Some(name) if name.len() > MAX_CLIENT_NAME_BYTES => {
                 Err(ConfigError::ClientNameTooLong { bytes: name.len() })
             }
+
             Some(name) if name.chars().any(char::is_control) => {
                 Err(ConfigError::ClientNameControlCharacter)
             }
+
             _ => Ok(()),
         }
     }

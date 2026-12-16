@@ -450,6 +450,7 @@ where
                 if matches!(pic.field, Field::Frame | Field::Top) {
                     pic.top_field_order_cnt = pic_order_cnt;
                 }
+
                 if matches!(pic.field, Field::Frame | Field::Bottom) {
                     pic.bottom_field_order_cnt = pic_order_cnt;
                 }
@@ -463,9 +464,11 @@ where
                 pic.pic_order_cnt =
                     std::cmp::min(pic.top_field_order_cnt, pic.bottom_field_order_cnt);
             }
+
             Field::Top => {
                 pic.pic_order_cnt = pic.top_field_order_cnt;
             }
+
             Field::Bottom => {
                 pic.pic_order_cnt = pic.bottom_field_order_cnt;
             }
@@ -589,6 +592,7 @@ where
         if *ref_idx_lx >= ref_pic_list_x.len() {
             anyhow::bail!("invalid ref_idx_lx index");
         }
+
         ref_pic_list_x.insert(*ref_idx_lx, handle);
         *ref_idx_lx += 1;
 
@@ -632,6 +636,7 @@ where
         if *ref_idx_lx >= ref_pic_list_x.len() {
             anyhow::bail!("invalid ref_idx_lx index");
         }
+
         ref_pic_list_x.insert(*ref_idx_lx, handle);
         *ref_idx_lx += 1;
 
@@ -643,6 +648,7 @@ where
             }
 
             let target = &ref_pic_list_x[cidx].pic;
+
             if target.borrow().long_term_pic_num_f(max_long_term_frame_idx) != long_term_pic_num {
                 ref_pic_list_x[nidx] = ref_pic_list_x[cidx];
                 nidx += 1;
@@ -706,6 +712,7 @@ where
                         &mut ref_idx_lx,
                     )?;
                 }
+
                 2 => Self::long_term_pic_list_modification(
                     &self.dpb,
                     &mut ref_pic_list,
@@ -1037,6 +1044,7 @@ where
 
         // A picture's SPS may require negociation.
         self.renegotiate_if_needed(&pps.sps)?;
+
         if let DecodingState::AwaitingFormat(_) = &self.decoding_state {
             return Err(DecodeError::CheckEvents);
         }
@@ -1100,22 +1108,26 @@ where
                     Entry::Vacant(current_macroblock) => {
                         current_macroblock.insert(slice.header.first_mb_in_slice);
                     }
+
                     Entry::Occupied(mut current_macroblock) => {
                         let current_macroblock = current_macroblock.get_mut();
 
                         if slice.header.first_mb_in_slice >= *current_macroblock {
                             log::trace!("first_mb_in_slice does not increase monotically, expect corrupted output");
                         }
+
                         *current_macroblock = slice.header.first_mb_in_slice;
                     }
                 }
             }
+
             CurrentMacroblockTracking::NonSeparateColorPlane(current_macroblock) => {
                 if slice.header.first_mb_in_slice >= *current_macroblock {
                     log::trace!(
                         "first_mb_in_slice does not increase monotically, expect corrupted output"
                     );
                 }
+
                 *current_macroblock = slice.header.first_mb_in_slice;
             }
         }
@@ -1182,12 +1194,14 @@ where
                     .parse_sps(&nalu)
                     .map_err(|err| DecodeError::ParseFrameError(err))?;
             }
+
             NaluType::Pps => {
                 self.codec
                     .parser
                     .parse_pps(&nalu)
                     .map_err(|err| DecodeError::ParseFrameError(err))?;
             }
+
             NaluType::Slice
             | NaluType::SliceDpa
             | NaluType::SliceDpb
@@ -1222,6 +1236,7 @@ where
                 self.handle_slice(&mut cur_pic, &slice)?;
                 self.codec.current_pic = Some(cur_pic);
             }
+
             other => {
                 debug!("Unsupported NAL unit type {:?}", other,);
             }
@@ -1305,6 +1320,7 @@ where
             DecodingState::FlushingForDRC | DecodingState::AwaitingFormat(_) => {
                 return Err(DecodeError::CheckEvents)
             }
+
             DecodingState::Decoding => {
                 self.process_nalu(timestamp, nalu, alloc_cb)?;
             }

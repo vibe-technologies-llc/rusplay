@@ -69,6 +69,7 @@ fn build_iq_matrix(
 
         if segmentation.segmentation_enabled {
             qi_base = i16::from(segmentation.quantizer_update_value[i]);
+
             if !segmentation.segment_feature_mode {
                 qi_base += i16::from(frame_hdr.quant_indices.y_ac_qi);
             }
@@ -116,6 +117,7 @@ fn build_pic_param(
 
         if seg.segmentation_enabled {
             level = seg.lf_update_value[i];
+
             if !seg.segment_feature_mode {
                 level += i8::try_from(frame_hdr.loop_filter_level)?;
             }

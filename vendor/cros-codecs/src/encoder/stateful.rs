@@ -129,12 +129,14 @@ where
             output.buffer.metadata.timestamp,
             output.buffer.bitstream.len()
         );
+
         if !self.processing.remove(&output.request_id) {
             log::warn!("Coded buffer returned for non existing or already processed request id={:?} timestamp={}",
                 output.request_id,
                 output.buffer.metadata.timestamp,
             );
         }
+
         self.coded_queue.push_back(output.buffer);
         Ok(())
     }
@@ -245,6 +247,7 @@ where
         }
 
         log::debug!("Sending drain request to backend");
+
         for output in self.backend.drain()? {
             self.handle_output(output)?;
         }

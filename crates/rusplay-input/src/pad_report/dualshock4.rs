@@ -50,6 +50,7 @@ pub(crate) fn input_report(
     for (index, value) in state.gyro().iter().enumerate() {
         put_i16(&mut report, OFFSET_GYRO + index * 2, *value);
     }
+
     for (index, value) in state.accel().iter().enumerate() {
         put_i16(&mut report, OFFSET_ACCEL + index * 2, *value);
     }

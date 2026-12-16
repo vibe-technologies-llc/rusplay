@@ -53,6 +53,7 @@ impl Channel {
         if !self.dirty {
             return;
         }
+
         self.dirty = false;
 
         if self.seen.iter().all(|seen| *seen) {
@@ -94,18 +95,22 @@ impl MotionTranslator {
                         channel.set(usize::from(code - ABS_X), value);
                     }
                 }
+
                 ABS_RX..=ABS_RZ => {
                     if let Some(channel) = &mut self.gyro {
                         channel.set(usize::from(code - ABS_RX), value);
                     }
                 }
+
                 _ => {}
             },
+
             RawEvent::Sync => {
                 for channel in [&mut self.gyro, &mut self.accel].into_iter().flatten() {
                     channel.flush(out);
                 }
             }
+
             RawEvent::Key { .. } => {}
         }
     }
@@ -178,12 +183,15 @@ impl TouchpadTranslator {
                     .ok()
                     .filter(|slot| *slot < MAX_PAD_FINGERS);
             }
+
             RawEvent::Abs { code, value } => self.contact_event(code, value),
+
             RawEvent::Key {
                 code: BTN_LEFT,
                 value,
             } if value <= 1 => {
                 let pressed = value == 1;
+
                 if pressed != self.clicked {
                     self.clicked = pressed;
                     out.push(GamepadEvent::Button {
@@ -192,6 +200,7 @@ impl TouchpadTranslator {
                     });
                 }
             }
+
             RawEvent::Key { .. } => {}
             RawEvent::Sync => self.flush(out),
         }
@@ -203,6 +212,7 @@ impl TouchpadTranslator {
                 out.push(GamepadEvent::TouchpadUp { finger });
             }
         }
+
         if self.clicked {
             out.push(GamepadEvent::Button {
                 button: GamepadButton::TOUCHPAD,
@@ -229,14 +239,17 @@ impl TouchpadTranslator {
                 contact.x = None;
                 contact.y = None;
             }
+
             ABS_MT_POSITION_X => {
                 contact.x = Some(value);
                 contact.moved = true;
             }
+
             ABS_MT_POSITION_Y => {
                 contact.y = Some(value);
                 contact.moved = true;
             }
+
             _ => {}
         }
     }
@@ -247,6 +260,7 @@ impl TouchpadTranslator {
                 if contact.down {
                     out.push(GamepadEvent::TouchpadUp { finger });
                 }
+
                 contact.down = false;
                 contact.pending = match contact.pending {
                     Pending::Replace => Pending::Touch,
@@ -264,6 +278,7 @@ impl TouchpadTranslator {
                     out.push(GamepadEvent::TouchpadMotion { finger, x, y });
                 }
             }
+
             contact.moved = false;
         }
     }
@@ -366,6 +381,7 @@ mod tests {
         for (code, value) in [(3, 1024), (4, -2048), (5, 0)] {
             translator.translate(abs(code, value), &mut out);
         }
+
         translator.translate(RawEvent::Sync, &mut out);
 
         let [GamepadEvent::Sensor { sensor, x, y, z }] = out[..] else {
@@ -403,6 +419,7 @@ mod tests {
         for code in 0..3 {
             translator.translate(abs(code, 8192), &mut out);
         }
+
         translator.translate(RawEvent::Sync, &mut out);
         translator.translate(RawEvent::Sync, &mut out);
         translator.translate(abs(1, 0), &mut out);
@@ -426,6 +443,7 @@ mod tests {
         for code in 0..6 {
             translator.translate(abs(code, 100), &mut out);
         }
+
         translator.translate(RawEvent::Sync, &mut out);
 
         assert_eq!(out, Vec::new());
@@ -439,6 +457,7 @@ mod tests {
         for code in 0..3 {
             translator.translate(abs(code, i32::MIN), &mut out);
         }
+
         translator.translate(RawEvent::Sync, &mut out);
 
         let [GamepadEvent::Sensor { x, y, z, .. }] = out[..] else {

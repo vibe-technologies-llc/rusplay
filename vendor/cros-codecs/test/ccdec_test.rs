@@ -32,6 +32,7 @@ mod tests {
 
                 match execute(&test_binary_path, &ccdec_args_str) {
                     Ok(_) => log::info!("Cros-codecs decode test succeeded: {}", test_file_name),
+
                     Err(err) => {
                         log::error!(
                             "Cros-codecs decode test failed: {} with error: {}",
@@ -65,6 +66,7 @@ mod tests {
                     Err(format!("Command failed with status: {:?}", status))
                 }
             }
+
             Err(err) => Err(format!("Error executing command: {}", err)),
         }
     }

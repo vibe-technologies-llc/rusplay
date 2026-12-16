@@ -69,6 +69,7 @@ pub fn find_latest_backward(
 
     for i in 0..NUM_REF_FRAMES {
         let hint = shifted_order_hints[i];
+
         if !used_frame[i] && hint >= cur_frame_hint && (_ref < 0 || hint >= *latest_order_hint) {
             _ref = i as i32;
             *latest_order_hint = hint;
@@ -89,6 +90,7 @@ pub fn find_earliest_backward(
 
     for i in 0..NUM_REF_FRAMES {
         let hint = shifted_order_hints[i];
+
         if !used_frame[i] && hint >= cur_frame_hint && (_ref < 0 || hint < *earliest_order_hint) {
             _ref = i as i32;
             *earliest_order_hint = hint;
@@ -109,6 +111,7 @@ pub fn find_latest_forward(
 
     for i in 0..NUM_REF_FRAMES {
         let hint = shifted_order_hints[i];
+
         if !used_frame[i] && hint < cur_frame_hint && (_ref < 0 || hint >= *latest_order_hint) {
             _ref = i as i32;
             *latest_order_hint = hint;

@@ -82,6 +82,7 @@ impl ControlOutbox {
 
     pub(crate) fn reannounce(&self, lost: &StreamDescription) {
         let mut announcement = self.announcement.lock();
+
         if announcement.latest.as_ref() == Some(lost) {
             announcement.unsent = true;
         }
@@ -111,6 +112,7 @@ impl ControlOutbox {
                 Err(error) => return Err(error.into()),
             }
         }
+
         if let Some(description) = description {
             match channel.send(ControlMessage::StreamFormat(description), now) {
                 Ok(_) => announcement.unsent = false,
@@ -118,6 +120,7 @@ impl ControlOutbox {
                 Err(error) => return Err(error.into()),
             }
         }
+
         drop(announcement);
 
         channel.flush(&self.transport, self.client.address())?;
@@ -132,10 +135,12 @@ impl QualitySink for ControlOutbox {
             QualityEvent::Report { frame, score } => {
                 ControlMessage::QualityReport(QualityReport::new(frame, &score))
             }
+
             QualityEvent::Unavailable(reason) => ControlMessage::QualityUnavailable { reason },
         };
 
         let mut channel = self.channel.lock();
+
         if channel.send(message, Instant::now()).is_ok() {
             channel.flush(&self.transport, self.client.address()).ok();
         }

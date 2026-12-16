@@ -156,9 +156,11 @@ pub fn open(
         },
         VideoDecoderConfig::Vaapi(vaapi) => open_vaapi(codec, vaapi),
         VideoDecoderConfig::Nvdec(nvdec) => open_nvdec(codec, nvdec),
+
         VideoDecoderConfig::MediaFoundation(media_foundation) => {
             open_media_foundation(codec, media_foundation)
         }
+
         VideoDecoderConfig::Software(software) => open_software(codec, software),
     }
 }

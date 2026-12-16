@@ -159,6 +159,7 @@ where
 
     fn tune(&mut self, tunings: Tunings) -> EncodeResult<()> {
         log::trace!("Tuning requested with {tunings:?}");
+
         if !RateControl::is_same_variant(&self.tunings.rate_control, &tunings.rate_control) {
             // TODO(bgrzesik): consider enabling switching between RateControl variants
             log::error!("Changing RateControl variant is not supported at the moment");

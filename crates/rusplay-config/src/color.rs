@@ -81,9 +81,11 @@ impl DisplayTargetConfig {
         if let Some(white) = self.reference_white_nits.filter(|white| !in_range(*white)) {
             return Err(ConfigError::TargetReferenceWhiteOutOfRange(white));
         }
+
         if let Some(peak) = self.peak_nits.filter(|peak| !in_range(*peak)) {
             return Err(ConfigError::TargetPeakOutOfRange(peak));
         }
+
         if let (Some(black), Some(peak)) = (self.black_nits, self.peak_nits)
             && black.nits() >= f64::from(peak)
         {
@@ -162,9 +164,11 @@ impl ToneMappingConfig {
         if !PERCENTILE_RANGE.contains(&self.peak_percentile) {
             return Err(ConfigError::PeakPercentileOutOfRange(self.peak_percentile));
         }
+
         if self.smoothing_frames == 0 {
             return Err(ConfigError::ZeroSmoothingFrames);
         }
+
         if !(self.scene_threshold_db.is_finite() && self.scene_threshold_db > 0.0) {
             return Err(ConfigError::SceneThresholdOutOfRange(
                 self.scene_threshold_db,

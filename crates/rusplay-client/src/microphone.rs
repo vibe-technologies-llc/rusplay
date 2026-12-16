@@ -137,6 +137,7 @@ pub(crate) fn run(
             links.ready.send(Ok(())).ok();
             encoder
         }
+
         Err(error) => {
             links.ready.send(Err(error)).ok();
             return Ok(());
@@ -167,6 +168,7 @@ fn serve(
         for datagram in &datagrams {
             links.transport.send_to(datagram, links.host)?;
         }
+
         links.counters.microphone_packets_sent.increment();
     }
 
@@ -202,6 +204,7 @@ mod tests {
                 self.silent_reads -= 1;
                 return Ok(false);
             }
+
             for sample in frame.iter_mut() {
                 *sample = (f32::from(u16::try_from(self.position).unwrap()) * TONE_STEP).sin()
                     * AMPLITUDE;
@@ -261,6 +264,7 @@ mod tests {
                     .next_datagrams(&mut source, Duration::ZERO)
                     .unwrap()
                     .unwrap();
+
                 for datagram in &datagrams {
                     reassembler
                         .push(datagram, Instant::now(), &mut events)

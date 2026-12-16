@@ -78,6 +78,7 @@ pub(super) fn scan_slice_header(
         if pictures.dependent_slice_segments_enabled {
             dependent = bits.bit()?;
         }
+
         bits.skip(ceil_log2(sequence.picture_size_in_ctbs()))?;
     }
 
@@ -102,6 +103,7 @@ fn scan_independent_fields(
     if pictures.output_flag_present {
         bits.skip(1)?;
     }
+
     if sequence.separate_colour_plane {
         bits.skip(COLOUR_PLANE_ID_BITS)?;
     }
@@ -128,10 +130,12 @@ fn scan_independent_fields(
 
             if declared > 1 {
                 index = count(bits.bits(ceil_log2(u32::try_from(declared).unwrap_or(u32::MAX)))?);
+
                 if index >= declared {
                     return Err(Stop::ParserRejects);
                 }
             }
+
             sps_set = Some(index);
         } else {
             let sets = Sets {
@@ -154,6 +158,7 @@ fn scan_independent_fields(
 
     if sequence.sample_adaptive_offset_enabled {
         header.sample_adaptive_offset_luma = bits.bit()?;
+
         if sequence.chroma_array_type != 0 {
             header.sample_adaptive_offset_chroma = bits.bit()?;
         }
@@ -172,15 +177,18 @@ fn scan_independent_fields(
     }
 
     bits.signed()?;
+
     if pictures.slice_chroma_qp_offsets_present {
         bits.signed()?;
         bits.signed()?;
     }
+
     if pictures.slice_act_qp_offsets_present {
         for _ in 0..3 {
             bits.signed()?;
         }
     }
+
     if pictures.chroma_qp_offset_list_enabled {
         bits.skip(1)?;
     }
@@ -189,6 +197,7 @@ fn scan_independent_fields(
 
     if override_flag {
         header.deblocking_filter_disabled = bits.bit()?;
+
         if !header.deblocking_filter_disabled {
             bits.signed()?;
             bits.signed()?;
@@ -266,6 +275,7 @@ fn scan_inter_fields(
 
     if bits.bit()? {
         references.l0_minus1 = bits.unsigned_max(MAX_REFERENCES_MINUS1)?;
+
         if header.slice_type == SliceType::B {
             references.l1_minus1 = bits.unsigned_max(MAX_REFERENCES_MINUS1)?;
         }
@@ -283,6 +293,7 @@ fn scan_inter_fields(
         if bits.bit()? {
             bits.skip((count(references.l0_minus1) + 1) * entry_bits)?;
         }
+
         if is_b && bits.bit()? {
             bits.skip((count(references.l1_minus1) + 1) * entry_bits)?;
         }
@@ -291,6 +302,7 @@ fn scan_inter_fields(
     if is_b {
         bits.skip(1)?;
     }
+
     if pictures.cabac_init_present {
         bits.skip(1)?;
     }
@@ -302,6 +314,7 @@ fn scan_inter_fields(
         } else {
             references.l1_minus1
         };
+
         if list_minus1 > 0 {
             bits.unsigned_max(list_minus1)?;
         }
@@ -315,6 +328,7 @@ fn scan_inter_fields(
     }
 
     bits.unsigned()?;
+
     if pictures.sequence.motion_vector_resolution_control_idc
         == SCREEN_CONTENT_INTEGER_MOTION_VECTOR_SELECT
     {
@@ -333,6 +347,7 @@ fn scan_prediction_weights(
     let sequence = &*pictures.sequence;
 
     bits.unsigned_max(MAX_LUMA_LOG2_WEIGHT_DENOMINATOR)?;
+
     if sequence.chroma_array_type != 0 {
         bits.signed()?;
     }
@@ -341,6 +356,7 @@ fn scan_prediction_weights(
     let l1_chroma_flags = sequence.chroma_format_idc != 0;
 
     scan_weight_list(bits, references.l0_minus1, l0_chroma_flags)?;
+
     if is_b {
         scan_weight_list(bits, references.l1_minus1, l1_chroma_flags)?;
     }
@@ -374,6 +390,7 @@ fn scan_weight_list(
             bits.signed()?;
             bits.signed()?;
         }
+
         if chroma_weighted {
             for _ in 0..4 {
                 bits.signed()?;

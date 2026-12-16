@@ -170,6 +170,7 @@ impl CaptureFeed {
 
     pub(crate) fn observe(&self, picture: &Picture) {
         self.set_capture_size(picture.resolution());
+
         if let Some(frame) = picture.lead() {
             *self.traits.lock() = Some(SourceTraits::of(frame));
         }
@@ -447,6 +448,7 @@ mod portal {
             .iter()
             .map(|fourcc| FormatModifiers::new(*fourcc, importable(*fourcc)))
             .collect();
+
         if options
             .modifiers
             .iter()
@@ -540,6 +542,7 @@ mod portal {
 
             assert!(options.prefer_dmabuf);
             assert!(modifiers_for(&options.modifiers, XR24).contains(&DRM_FORMAT_MOD_LINEAR));
+
             for entry in &options.modifiers {
                 assert!(!entry.modifiers.contains(&DRM_FORMAT_MOD_INVALID));
             }

@@ -118,6 +118,7 @@ fn unit_length(data: &[u8]) -> Result<UnitLength, DecodeError> {
     if header & RESERVED_BIT != 0 {
         return Err(malformed("reserved bit set in the obu header"));
     }
+
     if header & HAS_SIZE_FIELD == 0 {
         return Err(malformed("obu without a size field"));
     }
@@ -146,6 +147,7 @@ fn leb128(data: &[u8]) -> Result<(u64, usize), DecodeError> {
             .ok_or_else(|| malformed("truncated obu size"))?;
 
         value |= u64::from(byte & LEB128_PAYLOAD_MASK) << shift;
+
         if byte & LEB128_CONTINUATION == 0 {
             return Ok((value, index + 1));
         }

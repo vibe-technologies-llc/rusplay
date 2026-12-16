@@ -101,12 +101,15 @@ pub(crate) fn accept(
                     refresh_peers(peers)?;
                     answer_pairing(transport, peers, responder, datagram, from)?
                 }
+
                 None => None,
             },
+
             Ok(StreamKind::Reconnect) => {
                 refresh_peers(peers)?;
                 answer_reconnect(transport, peers, &mut reconnect, datagram, from)?
             }
+
             _ => None,
         };
 
@@ -141,9 +144,11 @@ fn answer_pairing(
         if let Some(reply) = output.reply {
             transport.send_to(&reply, from)?;
         }
+
         if responder.is_locked() {
             return Err(NetError::PairingLocked.into());
         }
+
         return Ok(None);
     };
 
@@ -190,6 +195,7 @@ fn answer_reconnect(
         if let Some(reply) = output.reply {
             transport.send_to(&reply, from)?;
         }
+
         return Ok(None);
     };
 

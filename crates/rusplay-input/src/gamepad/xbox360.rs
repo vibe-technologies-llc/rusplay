@@ -94,6 +94,7 @@ impl Xbox360Mapper {
             GamepadButton::DPAD_DOWN => dpad.set(Dpad::DOWN, pressed),
             GamepadButton::DPAD_LEFT => dpad.set(Dpad::LEFT, pressed),
             GamepadButton::DPAD_RIGHT => dpad.set(Dpad::RIGHT, pressed),
+
             other => {
                 return Ok(Report::Key {
                     code: key_for(other)?.0,
@@ -106,6 +107,7 @@ impl Xbox360Mapper {
             GamepadButton::DPAD_LEFT | GamepadButton::DPAD_RIGHT => {
                 (AbsoluteAxisCode::ABS_HAT0X, dpad.x())
             }
+
             _ => (AbsoluteAxisCode::ABS_HAT0Y, dpad.y()),
         };
 

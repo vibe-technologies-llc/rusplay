@@ -56,6 +56,7 @@ fn wait_for_events(link: &Recorder) -> Vec<QualityEvent> {
         if !events.is_empty() {
             return events;
         }
+
         thread::sleep(Duration::from_millis(2));
     }
 

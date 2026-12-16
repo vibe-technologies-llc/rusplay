@@ -69,6 +69,7 @@ impl FeedbackLog {
         if outcomes.len() == MAX_FEEDBACK {
             outcomes.pop_front();
         }
+
         outcomes.push_back(outcome);
     }
 
@@ -231,6 +232,7 @@ impl Drop for ChildSurface {
         if let Some(presentation) = &self.presentation {
             presentation.destroy();
         }
+
         self.viewport.destroy();
         self.subsurface.destroy();
         self.surface.destroy();
@@ -317,6 +319,7 @@ impl Dispatch<WpPresentationFeedback, Submission> for SurfaceEvents {
                     }),
                 })
             }
+
             wp_presentation_feedback::Event::Discarded => Feedback::Discarded(*submission),
             _ => return,
         };
@@ -340,6 +343,7 @@ impl Dispatch<WlSurface, ()> for SurfaceEvents {
             wl_surface::Event::Enter { output } if !entered.contains(&output) => {
                 entered.push(output);
             }
+
             wl_surface::Event::Leave { output } => entered.retain(|held| *held != output),
             _ => {}
         }
@@ -450,6 +454,7 @@ mod tests {
                 });
 
                 started.wait();
+
                 while !stop.load(Ordering::Relaxed) {
                     gpu.guard(|| {
                         let mut encoder = gpu
@@ -472,12 +477,15 @@ mod tests {
                     config.height = side;
                     gpu.guard(|| {
                         gpu.configure_surface(&surface, &config)?;
+
                         match surface.get_current_texture() {
                             wgpu::CurrentSurfaceTexture::Success(frame)
                             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => drop(frame),
+
                             wgpu::CurrentSurfaceTexture::Validation => {
                                 return Err(ClientError::SurfaceValidation);
                             }
+
                             _ => {}
                         }
                         Ok(())
@@ -527,8 +535,10 @@ mod tests {
         );
         surface.commit();
         surface.destroy();
+
         for _ in 0..ROUNDTRIPS {
             queue.roundtrip(&mut state).unwrap();
+
             if !feedback.outcomes.lock().is_empty() {
                 break;
             }

@@ -34,10 +34,12 @@ pub(super) fn walk(descriptor: &[u8]) -> Walk {
             (0, 9) => *walk.bits.entry(('o', id)).or_default() += size * count,
             (0, 11) => *walk.bits.entry(('f', id)).or_default() += size * count,
             (0, 10) => walk.depth += 1,
+
             (0, 12) => {
                 walk.depth -= 1;
                 walk.minimum_depth = walk.minimum_depth.min(walk.depth);
             }
+
             _ => {}
         }
     }

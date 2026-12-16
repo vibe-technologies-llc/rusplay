@@ -22,12 +22,15 @@ impl BitWriter {
         if self.length.is_multiple_of(8) {
             self.bytes.push(0);
         }
+
         if value {
             let shift = 7 - self.length % 8;
+
             if let Some(last) = self.bytes.last_mut() {
                 *last |= 1 << shift;
             }
         }
+
         self.length += 1;
     }
 
@@ -58,6 +61,7 @@ impl BitWriter {
 
     pub(super) fn trailing_bits(&mut self) {
         self.flag(true);
+
         while !self.length.is_multiple_of(8) {
             self.flag(false);
         }
@@ -82,6 +86,7 @@ pub(super) fn nal_unit(header: &[u8], rbsp: BitWriter) -> Vec<u8> {
             nal.push(EMULATION_PREVENTION_BYTE);
             zeros = 0;
         }
+
         nal.push(byte);
         zeros = if byte == 0 { zeros + 1 } else { 0 };
     }
@@ -117,6 +122,7 @@ pub(super) fn leb128(value: usize, width: usize) -> Vec<u8> {
         let more = remaining != 0 || bytes.len() + 1 < width;
 
         bytes.push(if more { low | 0x80 } else { low });
+
         if !more {
             return bytes;
         }

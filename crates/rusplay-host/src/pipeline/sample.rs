@@ -63,7 +63,9 @@ pub(super) fn read_source(
             .map_err(HostError::QualitySourceUnreadable)?;
             [cb, cr]
         }
+
         [cb, cr] => [read(cb)?, read(cr)?],
+
         _ => {
             return Err(HostError::QualitySourceLayout {
                 planes: layout.planes.len(),
@@ -110,6 +112,7 @@ pub(super) fn read_exported(
             timeout: None,
         })
         .map_err(HostError::GpuPoll)?;
+
     if let Ok(result) = mapped.recv() {
         result.map_err(HostError::GpuReadback)?;
     }

@@ -37,6 +37,7 @@ impl ColorLutSettings {
         if !LUT_SIZES.contains(&self.size) || self.size > device.limits().max_texture_dimension_3d {
             return Err(ScaleError::LutSizeOutOfRange(self.size));
         }
+
         self.chain().linearise().validate()?;
 
         let mut plan = ColorPlan::new(&self.map.unwrap_or_default())?;

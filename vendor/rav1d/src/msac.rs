@@ -319,9 +319,11 @@ fn ctx_refill(s: &mut MsacContext) {
                 dif |= !(!(0xff as EcWin) << c);
                 break;
             }
+
             dif |= ((buf[0] ^ 0xff) as EcWin) << c;
             buf = &buf[1..];
             c -= 8;
+
             if c < 0 {
                 break;
             }
@@ -399,6 +401,7 @@ pub fn rav1d_msac_decode_subexp(s: &mut MsacContext, r#ref: c_uint, n: c_uint, m
         if rav1d_msac_decode_bool_equi(s) {
             k += rav1d_msac_decode_bool_equi(s) as u8 + 1;
         }
+
         a = 1 << k;
     }
 
@@ -428,9 +431,11 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
         v = r * ((cdf[val as usize] >> EC_PROB_SHIFT) as c_uint);
         v >>= 7 - EC_PROB_SHIFT;
         v += EC_MIN_PROB * ((n_symbols as c_uint) - val);
+
         if !(c < v) {
             break;
         }
+
         val += 1;
     }
 
@@ -441,6 +446,7 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
         s.dif.wrapping_sub((v as EcWin) << (EC_WIN_SIZE - 16)),
         u - v,
     );
+
     if s.allow_update_cdf() {
         let count = cdf[n_symbols as usize];
         let rate = 4 + (count >> 4) + (n_symbols > 2) as u16;
@@ -449,9 +455,11 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
         for cdf in &mut cdf[..val] {
             *cdf += (1 << 15) - *cdf >> rate;
         }
+
         for cdf in &mut cdf[val..n_symbols as usize] {
             *cdf -= *cdf >> rate;
         }
+
         cdf[n_symbols as usize] = count + (count < 32) as u16;
     }
 
@@ -504,6 +512,7 @@ fn rav1d_msac_decode_bool_adapt_rust(s: &mut MsacContext, cdf: &mut [u16; 2]) ->
         } else {
             cdf[0] -= cdf[0] >> rate;
         }
+
         cdf[1] = count + (count < 32) as u16;
     }
     bit
@@ -522,9 +531,11 @@ fn rav1d_msac_decode_hi_tok_rust(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 
     if tok_br == 3 {
         tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
         tok = 6 + tok_br;
+
         if tok_br == 3 {
             tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
             tok = 9 + tok_br;
+
             if tok_br == 3 {
                 tok = 12 + rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
             }

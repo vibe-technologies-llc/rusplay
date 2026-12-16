@@ -82,6 +82,7 @@ fn process_chunk(byte_chunk: &[u8], a0: u32, b0: u32, c0: u32, d0: u32) -> (u32,
             F = C ^ (B | (!D));
             g = (7 * i) % 16;
         }
+
         F = F.wrapping_add(A).wrapping_add(K[i]).wrapping_add(chunk[g]);
         A = D;
         D = C;
@@ -97,6 +98,7 @@ fn pad(input: &[u8], len_already_processed: u64) -> Vec<u8> {
     let mut ret = input.to_vec();
 
     ret.push(0x80);
+
     while (ret.len() % 64) != 56 {
         ret.push(0x00);
     }
@@ -163,6 +165,7 @@ impl MD5Context {
 
     pub fn consume(&mut self, input: &[u8]) {
         self.buffer.append(&mut input.to_vec());
+
         while self.buffer.len() >= 64 {
             (self.A, self.B, self.C, self.D) =
                 process_chunk(&self.buffer[0..64], self.A, self.B, self.C, self.D);

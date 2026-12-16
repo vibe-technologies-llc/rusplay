@@ -230,11 +230,13 @@ fn main() {
             ..Default::default()
         }]);
     }
+
     decoder.drain(DrainMode::EOSDrain);
 
     while decoder.is_alive() {
         thread::sleep(Duration::from_millis(10));
     }
+
     decoder.stop();
 
     assert!((*frames_needed).load(Ordering::SeqCst) == 0, "Not all frames were output.");

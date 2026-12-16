@@ -63,6 +63,7 @@ impl DeviceSlot {
                     self.absolute.is_some()
                         && self.device.has_capability(device_capability(capability))
                 }
+
                 other => self.device.has_capability(device_capability(other)),
             }
     }
@@ -89,6 +90,7 @@ impl DeviceSlot {
 
                 keyboard.key(code, key_state(pressed));
             }
+
             EiRequest::MotionRelative { dx, dy } => {
                 let pointer = self
                     .device
@@ -97,6 +99,7 @@ impl DeviceSlot {
 
                 pointer.motion_relative(dx, dy);
             }
+
             EiRequest::MotionNormalised { x, y } => {
                 let pointer = self
                     .device
@@ -107,6 +110,7 @@ impl DeviceSlot {
 
                 pointer.motion_absolute(x, y);
             }
+
             EiRequest::Button { code, pressed } => {
                 let button = self
                     .device
@@ -115,6 +119,7 @@ impl DeviceSlot {
 
                 button.button(code, button_state(pressed));
             }
+
             EiRequest::TouchDown { slot, x, y } => {
                 let (x, y) = self.map_touch(x, y).ok_or_else(unavailable)?;
 
@@ -122,6 +127,7 @@ impl DeviceSlot {
                     .ok_or_else(unavailable)?
                     .down(slot.into(), x, y);
             }
+
             EiRequest::TouchMotion { slot, x, y } => {
                 let (x, y) = self.map_touch(x, y).ok_or_else(unavailable)?;
 
@@ -129,14 +135,17 @@ impl DeviceSlot {
                     .ok_or_else(unavailable)?
                     .motion(slot.into(), x, y);
             }
+
             EiRequest::TouchUp { slot } => {
                 self.touchscreen().ok_or_else(unavailable)?.up(slot.into());
             }
+
             EiRequest::TouchCancel { slot } => {
                 self.touchscreen()
                     .ok_or_else(unavailable)?
                     .cancel(slot.into());
             }
+
             EiRequest::Scroll120 { dx, dy } => {
                 let scroll = self
                     .device
@@ -240,6 +249,7 @@ impl LibeiInjector {
 
         *seen = generation;
         self.options.target = handle.current();
+
         for slot in &mut self.devices {
             slot.absolute = slot.regions.as_deref().and_then(|regions| {
                 AbsoluteMapper::new_or_bounds(regions, &self.options.target).ok()
@@ -252,6 +262,7 @@ impl LibeiInjector {
 
         loop {
             self.pump()?;
+
             if self.devices.iter().any(|slot| slot.resumed) {
                 return Ok(());
             }
@@ -289,10 +300,12 @@ impl LibeiInjector {
 
         match self.context.read() {
             Ok(_) => {}
+
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                 self.closed = true;
                 return Err(InputError::SinkClosed);
             }
+
             Err(error) => return Err(InputError::EiIo(error)),
         }
 
@@ -302,9 +315,11 @@ impl LibeiInjector {
                     .converter
                     .handle_event(request)
                     .map_err(|error| InputError::EiProtocol(Box::new(error.into())))?,
+
                 PendingRequestResult::ParseError(error) => {
                     return Err(InputError::EiProtocol(Box::new(error.into())));
                 }
+
                 PendingRequestResult::InvalidObject(_) => {}
             }
         }
@@ -319,6 +334,7 @@ impl LibeiInjector {
     fn apply(&mut self, event: EiEvent) {
         match event {
             EiEvent::SeatAdded(added) => added.seat.bind_capabilities(self.bound),
+
             EiEvent::DeviceAdded(added) => {
                 let regions = absolute_regions(&added.device);
                 let absolute = regions.as_deref().and_then(|regions| {
@@ -335,6 +351,7 @@ impl LibeiInjector {
                     lock_masks,
                 });
             }
+
             EiEvent::KeyboardModifiers(modifiers) => {
                 if let Some(slot) = self
                     .devices
@@ -346,18 +363,23 @@ impl LibeiInjector {
                     self.lock_sync.report(locks);
                 }
             }
+
             EiEvent::DeviceResumed(resumed) => {
                 self.update_slot(&resumed.device, true);
             }
+
             EiEvent::DevicePaused(paused) => {
                 self.update_slot(&paused.device, false);
             }
+
             EiEvent::DeviceRemoved(removed) => {
                 self.devices.retain(|slot| slot.device != removed.device);
+
                 if removed.device.has_capability(DeviceCapability::Touch) {
                     self.touches = TouchSet::default();
                 }
             }
+
             EiEvent::Disconnected(_) => self.closed = true,
             _ => {}
         }
@@ -367,6 +389,7 @@ impl LibeiInjector {
         if let Some(slot) = self.devices.iter_mut().find(|slot| &slot.device == device) {
             slot.resumed = resumed;
             slot.emulating = false;
+
             if slot.device.has_capability(DeviceCapability::Touch) {
                 self.touches = TouchSet::default();
             }
@@ -411,9 +434,11 @@ impl LibeiInjector {
     fn touch_sent(&mut self, request: EiRequest) {
         match request {
             EiRequest::TouchDown { slot, .. } => self.touches.insert(slot),
+
             EiRequest::TouchUp { slot } | EiRequest::TouchCancel { slot } => {
                 self.touches.remove(slot);
             }
+
             _ => {}
         }
     }
@@ -431,6 +456,7 @@ impl LibeiInjector {
         }
 
         self.lock_sync.tapped(now);
+
         for code in taps.keycodes() {
             self.send(EiRequest::Key {
                 code,
@@ -451,6 +477,7 @@ impl LibeiInjector {
         }
 
         self.pump()?;
+
         if self.batch == Batch::Unpumped {
             self.batch = Batch::Pumped;
         }
@@ -477,6 +504,7 @@ impl InputSink for LibeiInjector {
     fn inject(&mut self, event: InputEvent) -> Result<(), InputError> {
         if let InputEvent::Locks(locks) = event {
             self.pump_for_event()?;
+
             if self.closed {
                 return Err(InputError::SinkClosed);
             }
@@ -491,6 +519,7 @@ impl InputSink for LibeiInjector {
         let request = translate(event)?;
 
         self.pump_for_event()?;
+
         if self.closed {
             return Err(InputError::SinkClosed);
         }
@@ -501,6 +530,7 @@ impl InputSink for LibeiInjector {
 
         self.send(request)?;
         self.touch_sent(request);
+
         if let EiRequest::Key { code, .. } = request {
             self.lock_sync.key_injected(code, Instant::now());
         }
@@ -510,6 +540,7 @@ impl InputSink for LibeiInjector {
 
     fn inject_batch(&mut self, events: &[InputEvent], results: &mut Vec<Result<(), InputError>>) {
         results.clear();
+
         if events.is_empty() {
             return;
         }
@@ -544,9 +575,11 @@ fn bound_capabilities(config: InputConfig) -> BitFlags<DeviceCapability> {
     if config.keyboard {
         bound |= DeviceCapability::Keyboard;
     }
+
     if config.touch {
         bound |= DeviceCapability::Touch;
     }
+
     if config.pointer {
         bound |= DeviceCapability::Pointer
             | DeviceCapability::PointerAbsolute

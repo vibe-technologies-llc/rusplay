@@ -94,6 +94,7 @@ pub(crate) fn encode_with_loss(
     let mut packets = encode_all(encoder, &frames[..split]);
     let recovery = match handling {
         Handling::Ignore => None,
+
         Handling::Recover { acknowledged } => {
             if let Some(output) = acknowledged {
                 encoder.acknowledge(OutputIndex(output));

@@ -31,6 +31,7 @@ impl FramePool {
 
     fn keep(idle: &Mutex<Vec<Vec<u8>>>, bytes: Vec<u8>) {
         let mut idle = idle.lock();
+
         if idle.len() < RETAINED_BUFFERS {
             idle.push(bytes);
         }

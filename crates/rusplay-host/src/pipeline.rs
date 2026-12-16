@@ -407,6 +407,7 @@ impl GpuPipeline {
             FrameBuffer::Shm { data, stride } => {
                 self.upload_shm(slot, frame, data, *stride).map(Some)
             }
+
             #[cfg(target_os = "linux")]
             FrameBuffer::DmaBuf {
                 fd,
@@ -419,8 +420,10 @@ impl GpuPipeline {
                     .map(|source| self.scrgb_import(slot, frame, source));
                 self.imported(imported)
             }
+
             #[cfg(target_os = "linux")]
             FrameBuffer::OpaqueFd { .. } => Err(HostError::CaptureOpaqueFd),
+
             #[cfg(windows)]
             FrameBuffer::SharedTexture {
                 handle, allocation, ..
@@ -428,6 +431,7 @@ impl GpuPipeline {
                 let imported = self.import_shared(slot, frame, handle.as_handle(), *allocation);
                 self.imported(imported)
             }
+
             #[cfg(windows)]
             FrameBuffer::SharedMemory { .. } => Err(HostError::CaptureSharedMemory),
         }
@@ -442,6 +446,7 @@ impl GpuPipeline {
                 self.import_failures = 0;
                 Ok(Some(source))
             }
+
             Err(error) => self.import_failed(error),
         }
     }
@@ -455,14 +460,17 @@ impl GpuPipeline {
             if !fallback.is_requested() {
                 self.notices.dmabuf_fallbacks += 1;
             }
+
             fallback.request();
             return Ok(None);
         }
 
         self.import_failures += 1;
+
         if self.import_failures >= CONSECUTIVE_IMPORT_FAILURES {
             return Err(error);
         }
+
         self.notices.dmabuf_import_failures += 1;
 
         Ok(None)
@@ -739,6 +747,7 @@ impl GpuPipeline {
         if wait_for_writes(fd, Duration::ZERO)? == WriteFence::Signalled {
             return Ok(None);
         }
+
         if let Ok(wait) = waiter.stage(&self.gpu.queue, fd) {
             return Ok(Some(wait));
         }
@@ -863,6 +872,7 @@ impl GpuPipeline {
                     HandoffState::Off,
                 )?
             }
+
             result => result?,
         };
         let frame = conversion.target.frame();
@@ -870,6 +880,7 @@ impl GpuPipeline {
         conversion
             .converter
             .encode(device, &mut encoder, current, frame)?;
+
         if let Target::Readback(readback) = &conversion.target {
             encoder.copy_buffer_to_buffer(
                 readback.output.buffer(),
@@ -922,6 +933,7 @@ impl GpuPipeline {
         let frame = handoff.frame(exported, resolution, self.config.video.color, timestamp)?;
 
         self.poll_gpu(submission)?;
+
         if let Some(kind) = self.sampling {
             self.captured_source = Some(sample::read_exported(
                 &self.gpu,
@@ -930,6 +942,7 @@ impl GpuPipeline {
                 kind,
             ));
         }
+
         self.input = Some(frame);
         self.readback_held = false;
 
@@ -953,6 +966,7 @@ impl GpuPipeline {
                 self.handoff = HandoffState::Proven(handoff);
                 Ok(encoded)
             }
+
             (Err(error), HandoffState::Trying(_)) if !is_fence_timeout(&error) => {
                 self.handoff = HandoffState::Off;
                 self.notices.handoff_disabled += 1;
@@ -961,6 +975,7 @@ impl GpuPipeline {
                 self.convert(source)?;
                 self.encode_read_back(timestamp, keyframe)
             }
+
             (result, _) => result,
         }
     }
@@ -974,6 +989,7 @@ impl GpuPipeline {
                 done.send(result).ok();
             });
         self.poll_gpu(None)?;
+
         if let Ok(result) = mapped.recv() {
             result.map_err(HostError::GpuReadback)?;
         }
@@ -1057,10 +1073,12 @@ impl GpuPipeline {
                     .encode_planes(&planes, timestamp)
                     .map_err(HostError::from)
             }
+
             Err(error) => Err(HostError::GpuMappedRange(error)),
         };
 
         readback.buffer.unmap();
+
         if encoded.is_ok() {
             self.sample = sample::finish(&mut *open.encoder, captured, armed);
         }
@@ -1072,6 +1090,7 @@ impl GpuPipeline {
             });
             open.next_output = open.next_output.next();
         }
+
         self.input = None;
         self.readback_held = true;
 
@@ -1127,6 +1146,7 @@ impl GpuPipeline {
                 readback.planes.repack(layout, &view, data);
                 *held = stride;
             }
+
             if let Some(kind) = self.sampling {
                 self.captured_source =
                     Some(sample::read_source(layout, &view, settings.format, kind));
@@ -1161,6 +1181,7 @@ impl GpuPipeline {
         let output = encoder.encoder.encode(input)?;
 
         self.sample = sample::finish(&mut *encoder.encoder, captured, armed);
+
         if output.is_some() {
             self.last_output = Some(OutputRef {
                 epoch: encoder.epoch,
@@ -1300,6 +1321,7 @@ impl GpuPipeline {
         self.gpu.check_extent(composite.canvas)?;
         self.gpu
             .check_extent(self.config.video.resolution.unwrap_or(composite.canvas))?;
+
         if let Some(lead) = composite.frames.first() {
             self.follow_source_color(&lead.frame);
         }
@@ -1357,9 +1379,11 @@ impl VideoPipeline for GpuPipeline {
         keyframe: bool,
     ) -> Result<Option<EncodedFrame>, HostError> {
         self.gpu.faults.check()?;
+
         if self.readback_held {
             return self.encode_mapped(timestamp, keyframe);
         }
+
         if let Some(input) = &mut self.input {
             input.timestamp = timestamp;
         }
@@ -1368,6 +1392,7 @@ impl VideoPipeline for GpuPipeline {
 
     fn set_bitrate(&mut self, kbps: u32) -> Result<(), HostError> {
         self.bitrate_kbps = Some(kbps);
+
         if let Some(open) = &mut self.encoder {
             open.encoder.set_bitrate(kbps)?;
         }
@@ -1448,6 +1473,7 @@ fn open_encoder<'a>(
 ) -> Result<&'a mut OpenEncoder, HostError> {
     let encoder = match slot.take() {
         Some(open) if open.resolution == resolution && open.color == config.video.color => open,
+
         _ => {
             let mut encoder =
                 rusplay_encode::open_sited(&config.video, config.scaling.chroma_siting)?;
@@ -1455,6 +1481,7 @@ fn open_encoder<'a>(
             if let Some(kbps) = bitrate_kbps {
                 encoder.set_bitrate(kbps)?;
             }
+
             *epoch = epoch.wrapping_add(1);
             OpenEncoder {
                 resolution,
@@ -1607,6 +1634,7 @@ fn ensure_scaler<'a>(
             scaler.configure(device, settings)?;
             scaler
         }
+
         None => Scaler::new(pipelines, device, settings)?,
     };
 
@@ -1624,6 +1652,7 @@ fn ensure_lineariser<'a>(
             lineariser.configure(device, settings)?;
             lineariser
         }
+
         None => Lineariser::new(pipelines, device, settings)?,
     };
 
@@ -1641,6 +1670,7 @@ fn ensure_mapper<'a>(
             mapper.configure(device, settings)?;
             mapper
         }
+
         None => ColorMapper::new(pipelines, device, settings)?,
     };
 

@@ -106,6 +106,7 @@ fn sdr_white_level(device_name: &str) -> Option<u32> {
     if queried != ERROR_SUCCESS {
         return None;
     }
+
     paths.truncate(paths_len as usize);
 
     paths.iter().find_map(|path| {

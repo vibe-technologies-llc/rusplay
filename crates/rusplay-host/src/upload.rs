@@ -199,6 +199,7 @@ impl EncoderPlanes {
 
                 out[to..to + row_bytes].copy_from_slice(&source[from..from + row_bytes]);
             }
+
             destination += stride * plane.height as usize;
         }
     }
@@ -270,6 +271,7 @@ mod tests {
 
                         assert_eq!(plane.width, expected.width as usize);
                         assert_eq!(plane.rows, expected.height as usize);
+
                         for row in 0..plane.rows {
                             let got = &plane.data[row * plane.stride..][..plane.width * sample];
                             let want = &source[offset + row * expected.stride as usize..]
@@ -300,6 +302,7 @@ mod tests {
 
                     assert_eq!(view.resolution, resolution);
                     assert_eq!(view.format, format);
+
                     for (plane, expected) in view.planes.iter().zip(&layout.planes) {
                         let sample = layout.bytes_per_sample as usize;
                         let offset = usize::try_from(expected.offset).unwrap();
@@ -307,6 +310,7 @@ mod tests {
                         assert_eq!(plane.stride, expected.stride as usize);
                         assert_eq!(plane.width, expected.width as usize);
                         assert_eq!(plane.rows, expected.height as usize);
+
                         for row in 0..plane.rows {
                             let got = &plane.data[row * plane.stride..][..plane.width * sample];
                             let want = &source[offset + row * expected.stride as usize..]

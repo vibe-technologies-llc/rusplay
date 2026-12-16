@@ -217,6 +217,7 @@ impl Drop for PendingBuffer<'_> {
             if self.buffer != vk::Buffer::null() {
                 self.device.destroy_buffer(self.buffer, None);
             }
+
             if self.memory != vk::DeviceMemory::null() {
                 self.device.free_memory(self.memory, None);
             }

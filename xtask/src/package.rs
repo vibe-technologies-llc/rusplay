@@ -74,6 +74,7 @@ pub fn build_args(native: bool) -> Vec<String> {
     if !native {
         args.push("xwin".to_owned());
     }
+
     args.extend(
         [
             "build",

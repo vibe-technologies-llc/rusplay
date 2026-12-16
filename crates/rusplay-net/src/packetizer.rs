@@ -250,6 +250,7 @@ impl<'a> Payload<'a> {
 
             out[..prefix_end - start].copy_from_slice(&self.prefix[start..prefix_end]);
         }
+
         if end > split {
             let body_start = start.max(split);
 
@@ -268,6 +269,7 @@ impl<'a> Payload<'a> {
             if end <= split {
                 return &self.prefix[start..end];
             }
+
             if start >= split {
                 return &self.body[start - split..end - split];
             }
@@ -379,6 +381,7 @@ mod tests {
         assert_eq!(datagrams.len(), 3);
         assert_eq!(datagrams[0].len(), PacketHeader::SIZE + shard_len);
         assert_eq!(datagrams[2].len(), PacketHeader::SIZE + 5);
+
         for (index, header) in headers.iter().enumerate() {
             assert_eq!(usize::from(header.fragment_index), index);
             assert_eq!(header.fragment_count, 3);
@@ -627,6 +630,7 @@ mod tests {
 
         let scratch = packetizer.scratch.as_ptr();
         let storage = arena.to_vecs();
+
         for number in 1..4 {
             packetizer
                 .packetize_into(&mut arena, number, false, &[1; 8], &frame)

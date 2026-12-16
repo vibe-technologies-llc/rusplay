@@ -155,10 +155,12 @@ fn open_decoder(codec: Codec) -> Option<VaapiDecoder> {
 
     match VaapiDecoder::new(codec, &config) {
         Ok(decoder) => Some(decoder),
+
         Err(error @ DecodeError::CodecUnsupported { .. }) => {
             hardware::unsupported(&error);
             None
         }
+
         Err(error) => panic!("opening the {codec} vaapi decoder: {error}"),
     }
 }
@@ -174,10 +176,12 @@ fn assert_pixels(codec: Codec, frames: &[EncodedFrame], expected: &[u64], max_he
     for (index, frame) in frames.iter().enumerate() {
         let output = match decoder.decode(frame) {
             Ok(Some(output)) => output,
+
             Ok(None) if hashes.is_empty() => {
                 leading_gaps += 1;
                 continue;
             }
+
             Err(
                 error @ (DecodeError::ChromaUnsupported { .. }
                 | DecodeError::BitDepthUnsupported { .. }),
@@ -185,6 +189,7 @@ fn assert_pixels(codec: Codec, frames: &[EncodedFrame], expected: &[u64], max_he
                 hardware::unsupported(&error);
                 return;
             }
+
             other => panic!("frame {index}: {other:?}"),
         };
 
@@ -490,9 +495,11 @@ fn assert_reordered_field_stream(
         for packet in field_packets(max_num_ref_frames, reorder_frames, pictures, per_frame) {
             outputs.extend(decoder.decode(&packet).unwrap());
         }
+
         outputs.extend(decoder.flush().unwrap());
 
         assert_eq!(outputs.len(), expected.len(), "per_frame {per_frame}");
+
         for (index, (output, (top, bottom))) in outputs.iter().zip(expected).enumerate() {
             assert_eq!(output.resolution, fields::resolution());
 
@@ -665,6 +672,7 @@ fn setup_frames(with_probe: bool) -> Vec<(Field, Field)> {
             Field::probe(&[6, 5, 2, 1, 4, 3]),
         ));
     }
+
     frames.push((Field::intra(7), Field::intra(8)));
     frames
 }
@@ -754,6 +762,7 @@ fn an_unpaired_field_is_output_as_its_own_frame() {
     for packet in field_packets(2, 0, &pictures, false) {
         outputs.extend(decoder.decode(&packet).unwrap());
     }
+
     outputs.extend(decoder.flush().unwrap());
 
     assert_eq!(outputs.len(), 4);

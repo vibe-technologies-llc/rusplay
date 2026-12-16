@@ -59,6 +59,7 @@ impl ClipboardLink {
             if !send(chunk) {
                 break;
             }
+
             self.sync.pop_chunk();
         }
 
@@ -91,6 +92,7 @@ mod tests {
             true
         })
         .unwrap();
+
         for chunk in &chunks {
             to.receive(chunk).unwrap();
         }

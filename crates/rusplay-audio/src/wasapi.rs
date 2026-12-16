@@ -308,6 +308,7 @@ impl Sink {
             self.overruns
                 .fetch_add((dropped / self.channels) as u64, Ordering::Relaxed);
         }
+
         wake(&self.waiter);
     }
 
@@ -323,8 +324,10 @@ impl Sink {
                 self.overruns
                     .fetch_add((dropped / self.channels) as u64, Ordering::Relaxed);
             }
+
             left -= chunk;
         }
+
         wake(&self.waiter);
     }
 }
@@ -430,6 +433,7 @@ fn run(
 ) {
     let _apartment = match ComApartment::enter() {
         Ok(apartment) => apartment,
+
         Err(error) => {
             let _ = startup.send(Err(error));
 
@@ -441,6 +445,7 @@ fn run(
     let enumerator: IMMDeviceEnumerator =
         match unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
             Ok(enumerator) => enumerator,
+
             Err(error) => {
                 let _ = startup.send(Err(AudioError::EndpointEnumerator(error)));
 
@@ -449,6 +454,7 @@ fn run(
         };
     let event = match Event::new() {
         Ok(event) => event,
+
         Err(error) => {
             let _ = startup.send(Err(error));
 
@@ -465,6 +471,7 @@ fn run(
 
     let (stream, pipeline) = match follower.open() {
         Ok(opened) => opened,
+
         Err(error) => {
             let _ = startup.send(Err(error));
 
@@ -507,6 +514,7 @@ fn serve(
 
             if follower.default_moved(active.as_ref().map(|(stream, _)| stream)) {
                 active = None;
+
                 if let Ok(reopened) = follower.open() {
                     active = Some(reopened);
                     follower.shared.reopens.fetch_add(1, Ordering::Relaxed);
@@ -578,10 +586,12 @@ impl LoopbackCapture {
 
         match startup_receiver.recv_timeout(STARTUP_TIMEOUT) {
             Ok(Ok(_)) => Ok(capture),
+
             Ok(Err(error)) => {
                 capture.stop();
                 Err(error)
             }
+
             Err(_) => {
                 capture.stop();
                 Err(AudioError::LoopbackStartupTimeout {
@@ -616,6 +626,7 @@ impl LoopbackCapture {
             if self.source.fill(frame)? {
                 return Ok(true);
             }
+
             self.check()?;
 
             let now = Instant::now();
@@ -623,6 +634,7 @@ impl LoopbackCapture {
             if now >= deadline {
                 return Ok(false);
             }
+
             thread::park_timeout(deadline - now);
         }
     }
@@ -631,6 +643,7 @@ impl LoopbackCapture {
         if let Some(error) = self.shared.failure.lock().take() {
             return Err(error);
         }
+
         if self.join.as_ref().is_none_or(JoinHandle::is_finished) {
             return Err(AudioError::LoopbackStopped);
         }
@@ -640,6 +653,7 @@ impl LoopbackCapture {
 
     fn stop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
@@ -672,10 +686,12 @@ mod live_tests {
     fn start_or_skip(config: &AudioConfig) -> Option<LoopbackCapture> {
         match LoopbackCapture::start(config) {
             Ok(capture) => Some(capture),
+
             Err(AudioError::RenderEndpointMissing(error)) => {
                 hardware::missing(format!("a default audio output ({error})"));
                 None
             }
+
             Err(error) => panic!("loopback capture failed to start: {error:?}"),
         }
     }
@@ -771,6 +787,7 @@ mod live_tests {
                     .fold(peak, |peak, sample| peak.max(sample.abs()));
             }
         }
+
         player.join().unwrap();
 
         assert!(peak > TONE_AMPLITUDE / 4.0, "loopback peak {peak}");

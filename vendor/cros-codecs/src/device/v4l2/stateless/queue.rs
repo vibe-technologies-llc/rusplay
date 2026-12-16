@@ -195,6 +195,7 @@ impl V4l2OutputBuffer {
                     .queue(&[self.length])?;
                 Ok(())
             }
+
             _ => Err(QueueError::State),
         }
     }
@@ -231,6 +232,7 @@ impl V4l2OutputQueue {
 
                 (Ok(()), V4l2OutputQueueHandle::Init(queue_handle?))
             }
+
             _ => (Err(QueueError::State), handle),
         };
 
@@ -274,6 +276,7 @@ impl V4l2OutputQueue {
 
                 V4l2OutputQueueHandle::Streaming(handle.into())
             }
+
             _ => return Err(QueueError::State),
         });
         Ok(self)
@@ -303,6 +306,7 @@ impl V4l2OutputQueue {
                 handle.try_dequeue().map_err(|_| QueueError::BufferDequeue)?;
                 Ok(())
             }
+
             _ => Err(QueueError::State),
         }
     }
@@ -358,6 +362,7 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
 
                 (Ok(()), V4l2CaptureQueueHandle::Init(queue_handle?))
             }
+
             _ => (Err(QueueError::State), handle),
         };
 
@@ -387,6 +392,7 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
 
                 V4l2CaptureQueueHandle::Streaming(handle.into())
             }
+
             _ => return Err(QueueError::State),
         });
 
@@ -406,6 +412,7 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
                     frame.process_dqbuf(self.device.clone(), &self.format, &buffer.data);
                     Ok(Some(V4l2CaptureBuffer::new(Arc::new(frame), buffer)))
                 }
+
                 _ => Ok(None),
             },
             _ => Err(QueueError::State),
@@ -424,6 +431,7 @@ impl<V: VideoFrame> V4l2CaptureQueue<V> {
                 log::debug!("capture buffer {} queued", buffer.index());
                 buffer.queue_with_handles(frame.into())?;
             }
+
             _ => return Err(QueueError::State),
         }
         Ok(())

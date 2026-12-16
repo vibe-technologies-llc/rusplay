@@ -359,12 +359,14 @@ pub fn measure(
             reconstruction: reconstruction.format,
         });
     }
+
     if source.planes[0].size() != reconstruction.planes[0].size() {
         return Err(QualityError::SizeMismatch {
             original: source.resolution(),
             reconstruction: reconstruction.resolution(),
         });
     }
+
     for earlier in history {
         if earlier.size() != source.planes[0].size() {
             return Err(QualityError::HistorySizeMismatch {

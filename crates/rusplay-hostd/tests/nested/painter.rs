@@ -72,11 +72,13 @@ impl Dispatch<WlRegistry, ()> for Painting {
 
         match interface.as_str() {
             "wl_compositor" => state.compositor = Some(registry.bind(name, 4, queue, ())),
+
             "wl_output" => {
                 let output = registry.bind(name, version.min(4), queue, name);
 
                 state.outputs.push((name, output));
             }
+
             "wl_shm" => state.shm = Some(registry.bind(name, 1, queue, ())),
             "xdg_wm_base" => state.base = Some(registry.bind(name, version.min(5), queue, ())),
             _ => {}
@@ -213,6 +215,7 @@ impl Painter {
 impl Drop for Painter {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
@@ -301,9 +304,11 @@ fn run(stream: std::os::unix::net::UnixStream, animate: bool, stop: &AtomicBool)
 
     while !stop.load(Ordering::Relaxed) {
         queue.dispatch_pending(&mut state).unwrap();
+
         if animate && !state.callback_pending {
             state.paint(&handle);
         }
+
         connection.flush().unwrap();
 
         if let Some(guard) = connection.prepare_read() {
@@ -313,6 +318,7 @@ fn run(stream: std::os::unix::net::UnixStream, animate: bool, stop: &AtomicBool)
                 tv_sec: 0,
                 tv_nsec: i64::try_from(POLL_INTERVAL.as_nanos()).unwrap(),
             };
+
             if poll(&mut fds, Some(&timeout)).unwrap_or(0) > 0 {
                 guard.read().ok();
             }

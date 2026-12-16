@@ -224,6 +224,7 @@ fn dma_buf_export_support_matches_what_export_accepts() {
     let exported = converter.create_exported_frame(&plain, MemoryHandle::DmaBuf);
 
     assert_eq!(exported.is_ok(), can_export(&plain, MemoryHandle::DmaBuf));
+
     if let Err(error) = exported {
         assert_eq!(
             error,

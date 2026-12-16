@@ -63,6 +63,7 @@ impl TryFrom<Dav1dResult> for Rav1dResult {
     fn try_from(value: Dav1dResult) -> Result<Self, Self::Error> {
         match value.0 {
             0 => Ok(Ok(())),
+
             e => {
                 let e = (-e).try_into().map_err(|_| value)?;
                 let e = Rav1dError::from_repr(e).ok_or(value)?;

@@ -442,6 +442,7 @@ fn every_rate_control_mode_opens_where_the_codec_does() {
         if !found.supports(codec, format) {
             continue;
         }
+
         for rate_control in [
             RateControl::Cbr,
             RateControl::Vbr {
@@ -464,9 +465,11 @@ fn every_rate_control_mode_opens_where_the_codec_does() {
                         "{codec} {rate_control:?}"
                     );
                 }
+
                 Err(EncodeError::RateControlUnsupported { .. }) => {
                     crate::hardware::unsupported(format_args!("{codec} {rate_control:?}"));
                 }
+
                 Err(error) => panic!("{codec} {rate_control:?}: {error}"),
             }
         }

@@ -110,6 +110,7 @@ pub fn check_keyframe_on_request(config: &VideoConfig, contains_idr: impl Fn(&[u
             .encode(&frame((format).or_unnegotiated(), index))
             .unwrap();
     }
+
     encoder.request_keyframe();
 
     let forced = encoder
@@ -138,6 +139,7 @@ pub fn check_recovery_falls_back_to_a_keyframe(
             .encode(&frame((format).or_unnegotiated(), index))
             .unwrap();
     }
+
     encoder.acknowledge(OutputIndex(1));
 
     let recovery = encoder.recover(OutputIndex(1));

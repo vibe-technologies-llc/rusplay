@@ -55,6 +55,7 @@ impl LatestCursor {
                 break;
             }
         }
+
         if state.updates == seen {
             return None;
         }
@@ -93,6 +94,7 @@ impl LatestCursor {
         drop(state);
 
         changed.notify_all();
+
         for watcher in watchers {
             watcher.changed();
         }

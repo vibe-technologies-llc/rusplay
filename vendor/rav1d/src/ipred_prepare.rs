@@ -204,9 +204,11 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                 };
             }
         }
+
         DC_PRED | PAETH_PRED => {
             mode = av1_mode_conv[mode as usize][have_left as usize][have_top as usize];
         }
+
         _ => {}
     }
 
@@ -248,6 +250,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             for i in 0..px_have {
                 left[sz - 1 - i] = *(dst + (i as isize * stride - 1)).index::<BD>();
             }
+
             if px_have < sz {
                 BD::pixel_set(left, left[sz - px_have], sz - px_have);
             }
@@ -262,6 +265,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                 sz,
             );
         }
+
         if av1_intra_prediction_edges[mode as usize]
             .needs
             .contains(Needs::BOTTOM_LEFT)
@@ -279,6 +283,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                     bottom_left[sz - 1 - i] =
                         *(dst + ((sz + i) as isize * stride - 1)).index::<BD>();
                 }
+
                 if px_have < sz {
                     BD::pixel_set(bottom_left, bottom_left[sz - px_have], sz - px_have);
                 }
@@ -287,6 +292,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             }
         }
     }
+
     if av1_intra_prediction_edges[mode as usize]
         .needs
         .contains(Needs::TOP)
@@ -298,6 +304,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             let px_have = cmp::min(sz, (w - x << 2) as usize);
 
             BD::pixel_copy(top, &dst_top[have_left as usize..], px_have);
+
             if px_have < sz {
                 let fill_value = top[px_have - 1];
 
@@ -314,6 +321,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                 sz,
             );
         }
+
         if av1_intra_prediction_edges[mode as usize]
             .needs
             .contains(Needs::TOP_RIGHT)
@@ -328,6 +336,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                 let px_have = cmp::min(sz, (w - x - tw << 2) as usize);
 
                 BD::pixel_copy(top_right, &dst_top[sz + have_left as usize..], px_have);
+
                 if px_have < sz {
                     let fill_value = top_right[px_have - 1];
 
@@ -340,6 +349,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             }
         }
     }
+
     if av1_intra_prediction_edges[mode as usize]
         .needs
         .contains(Needs::TOP_LEFT)
@@ -355,6 +365,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
         } else {
             (1 << bitdepth >> 1).as_::<BD::Pixel>()
         };
+
         if mode == Z2_PRED && tw + th >= 6 && filter_edge != 0 {
             corner[1] = ((corner[0].as_::<c_int>() + corner[2].as_::<c_int>()) * 5
                 + corner[1].as_::<c_int>() * 6
@@ -363,5 +374,6 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                 .as_::<BD::Pixel>();
         }
     }
+
     return mode;
 }

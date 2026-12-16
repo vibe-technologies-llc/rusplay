@@ -139,18 +139,22 @@ impl OutputProbe {
     fn into_display(self) -> OutputDisplay {
         let image = match self.progress {
             Progress::Described => Ok(self.image),
+
             Progress::Failed { cause, message } => {
                 Err(ClientError::ImageDescriptionFailed { cause, message })
             }
+
             Progress::Requested | Progress::Ready => Err(ClientError::ImageInformationIncomplete),
         };
 
         if let Some(description) = &self.description {
             description.destroy();
         }
+
         if let Some(color_output) = &self.color_output {
             color_output.destroy();
         }
+
         if self.output.version() >= wl_output::REQ_RELEASE_SINCE {
             self.output.release();
         }
@@ -263,12 +267,14 @@ impl Dispatch<WpImageDescriptionV1, usize> for Probe {
         match event {
             wp_image_description_v1::Event::Ready { .. }
             | wp_image_description_v1::Event::Ready2 { .. } => probe.progress = Progress::Ready,
+
             wp_image_description_v1::Event::Failed { cause, msg } => {
                 probe.progress = Progress::Failed {
                     cause: cause.into(),
                     message: msg,
                 };
             }
+
             _ => {}
         }
     }
@@ -310,6 +316,7 @@ pub(crate) fn apply_information(
             image.primaries = primaries_from_chromaticity([r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y])
                 .or(image.primaries);
         }
+
         wp_image_description_info_v1::Event::PrimariesNamed { primaries } => {
             image.primaries = primaries
                 .into_result()
@@ -317,6 +324,7 @@ pub(crate) fn apply_information(
                 .and_then(primaries_from_named)
                 .or(image.primaries);
         }
+
         wp_image_description_info_v1::Event::TargetPrimaries {
             r_x,
             r_y,
@@ -330,20 +338,25 @@ pub(crate) fn apply_information(
             image.target_primaries =
                 primaries_from_chromaticity([r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y]);
         }
+
         wp_image_description_info_v1::Event::TfNamed { tf } => {
             image.transfer = tf.into_result().ok().and_then(transfer_from_named);
         }
+
         wp_image_description_info_v1::Event::TfPower { eexp } => {
             image.transfer = transfer_from_power(eexp);
         }
+
         wp_image_description_info_v1::Event::Luminances {
             min_lum,
             max_lum,
             reference_lum,
         } => image.luminances = luminances_from_wire(min_lum, max_lum, reference_lum),
+
         wp_image_description_info_v1::Event::TargetLuminance { min_lum, max_lum } => {
             image.target_luminance = target_luminance_from_wire(min_lum, max_lum);
         }
+
         wp_image_description_info_v1::Event::Done => return true,
         _ => {}
     }

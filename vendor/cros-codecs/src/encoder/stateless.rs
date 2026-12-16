@@ -135,10 +135,12 @@ where
 
         match self.promises.pop_front() {
             Some(o) if block || o.is_ready() => Ok(Some(o.sync()?)),
+
             Some(o) => {
                 self.promises.push_front(o);
                 Ok(None)
             }
+
             None => Ok(None),
         }
     }

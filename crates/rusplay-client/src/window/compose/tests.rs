@@ -285,6 +285,7 @@ fn the_pq_signal_encodes_bt2020_light_at_its_reference_white() {
 
     for (texel, found) in texels.iter().zip(&codes) {
         let light = to_bt2020.apply([texel[0], texel[1], texel[2]].map(f64::from));
+
         for channel in 0..3 {
             let expected = code(
                 pq_from_nits(light[channel].max(0.0) * PQ_SIGNAL_REFERENCE_NITS),
@@ -343,6 +344,7 @@ fn extended_linear_keeps_wide_gamut_colours_as_negative_bt709_values() {
 
     for (texel, found) in texels.iter().zip(&output).take(2) {
         let expected = to_bt709.apply([texel[0], texel[1], texel[2]].map(f64::from));
+
         for channel in 0..3 {
             let found = f64::from(found[channel]);
 
@@ -352,6 +354,7 @@ fn extended_linear_keeps_wide_gamut_colours_as_negative_bt709_values() {
 
     assert!(output[0][1] < -0.03);
     assert!(output[1][1] > 3.0);
+
     for (found, expected) in output[2].iter().zip([0.0, 1.0, 0.0]) {
         assert!((f64::from(*found) - expected).abs() < 4e-3);
     }
@@ -435,6 +438,7 @@ fn dithering_spreads_a_level_between_codes_by_the_pattern_threshold() {
             };
             let exact = scaled + threshold;
             let expected = exact.floor();
+
             if (f64::from(*found) - expected).abs() > 0.0 && (exact - exact.round()).abs() > 1e-3 {
                 mismatched += 1;
             }
@@ -538,6 +542,7 @@ fn an_identity_chain_reproduces_the_source_codes() {
             "{expected}: {found:?}"
         );
     }
+
     for (expected, found) in srgb_codes.iter().zip(sdr.as_chunks::<4>().0) {
         assert!(
             found[..3]
@@ -677,6 +682,7 @@ fn rounded_corners_leave_the_picture_outside_the_arc() {
 
         assert!(found.abs_diff(GREY_CODE) <= 1, "({x}, {y}): {found}");
     }
+
     for (x, y) in [(5, 6), (19, 7), (11, 13)] {
         let found = red_at(&bytes, x, y);
 

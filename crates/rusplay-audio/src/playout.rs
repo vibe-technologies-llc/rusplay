@@ -299,12 +299,14 @@ impl Playout {
         if !self.relax_due() {
             return 0;
         }
+
         if !self.relax_keeps_headroom() {
             self.restart_calm_window();
             return 0;
         }
 
         self.set_target(self.relaxed_target());
+
         if self.policy.follows_clock() {
             return 0;
         }
@@ -353,6 +355,7 @@ impl Playout {
             self.decayed = 0;
             self.raise_target();
         }
+
         if self.playing {
             self.calm_frames = self.calm_frames.saturating_add(wanted);
             self.follow_clock(available - discarded - taken, wanted);
@@ -406,6 +409,7 @@ impl Playout {
                 1.0
             };
             let gain = fade_gain(self.faded_in.saturating_add(frame), fade_span);
+
             for (channel, last) in self.last_frame.iter_mut().enumerate() {
                 let fresh = sample((discarded + frame) * channels + channel);
                 let blended = if crossfade {
@@ -421,6 +425,7 @@ impl Playout {
                 written += BYTES_PER_SAMPLE;
             }
         }
+
         chunk.commit_all();
         self.faded_in = self.faded_in.saturating_add(taken);
 
@@ -441,6 +446,7 @@ impl Playout {
 
         for frame in 0..frames {
             let gain = 1.0 - fade_gain(self.decayed + frame, span);
+
             for held in &self.last_frame {
                 let value = held * gain;
 
@@ -448,6 +454,7 @@ impl Playout {
                 written += BYTES_PER_SAMPLE;
             }
         }
+
         self.decayed += frames;
 
         written
@@ -716,6 +723,7 @@ mod tests {
         let mut out = vec![0; 240 * FRAME_BYTES];
 
         fixture.writer.write(&ramp(480, 0));
+
         for _ in 0..3 {
             fixture.playout.render(&mut out);
         }
@@ -723,6 +731,7 @@ mod tests {
         assert_eq!(jitter_target_us(&fixture), 10_000);
 
         fixture.writer.write(&ramp(1200, 0));
+
         for block in 0..4 {
             fixture.playout.render(&mut out);
             fixture.writer.write(&ramp(240, 1200 + block * 240));
@@ -749,6 +758,7 @@ mod tests {
         let mut out = vec![0; 240 * FRAME_BYTES];
 
         fixture.writer.write(&ramp(720, 0));
+
         for block in 0..4 {
             fixture.playout.render(&mut out);
             fixture.writer.write(&ramp(240, 720 + block * 240));
@@ -915,6 +925,7 @@ mod tests {
                     if arrival > now {
                         break;
                     }
+
                     self.last_arrival = arrival;
                     self.deliver();
                 }

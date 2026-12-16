@@ -166,12 +166,14 @@ impl Link {
 
             match HostMessage::decode(bytes) {
                 Ok(HostMessage::Formats { fourcc, modifiers }) => pending.push((fourcc, modifiers)),
+
                 Ok(HostMessage::Ready) => {
                     *self.formats.lock() = Some(Arc::new(HostFormats {
                         connection,
                         formats: std::mem::take(&mut pending),
                     }));
                 }
+
                 Ok(HostMessage::Release { generation, slot }) => self.release(generation, slot),
                 Err(_) => break,
             }

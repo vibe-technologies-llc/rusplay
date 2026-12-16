@@ -12,6 +12,7 @@ pub fn check(source: &ConfigSource) -> Result<String, ConfigError> {
             Config::load(path)?;
             Ok(format!("{} is valid", path.display()))
         }
+
         ConfigSource::Defaults => {
             Ok("no config file found, the built-in defaults apply".to_owned())
         }

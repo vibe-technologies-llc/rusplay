@@ -281,6 +281,7 @@ mod tests {
         for codec in [Codec::H264, Codec::Hevc, Codec::Av1] {
             assert_eq!(CodecChoice::pinned(codec).fixed(), Some(codec));
         }
+
         for chroma in [
             ChromaSubsampling::Yuv420,
             ChromaSubsampling::Yuv422,
@@ -288,6 +289,7 @@ mod tests {
         ] {
             assert_eq!(ChromaChoice::pinned(chroma).fixed(), Some(chroma));
         }
+
         for depth in [BitDepth::Eight, BitDepth::Ten, BitDepth::Twelve] {
             assert_eq!(DepthChoice::pinned(depth).fixed(), Some(depth));
         }

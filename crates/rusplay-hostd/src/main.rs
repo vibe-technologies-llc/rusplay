@@ -54,11 +54,13 @@ enum HostdError {
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
+
         Err(error @ HostdError::Cli(_)) => {
             report(&error);
             eprintln!("try rusplay-hostd --help");
             ExitCode::from(USAGE_EXIT_CODE)
         }
+
         Err(error) => {
             report(&error);
             ExitCode::FAILURE
@@ -72,10 +74,12 @@ fn run() -> Result<(), HostdError> {
             print!("{HELP}");
             Ok(())
         }
+
         Command::Version => {
             println!("{VERSION}");
             Ok(())
         }
+
         Command::Run { config } => serve(&load_config(config)?),
         Command::Peers { config, action } => manage_peers(&load_config(config)?, &action),
         Command::Config { config, action } => manage_config(config, action),
@@ -87,6 +91,7 @@ fn run() -> Result<(), HostdError> {
 fn manage_config(path: Option<PathBuf>, action: ConfigAction) -> Result<(), HostdError> {
     match action {
         ConfigAction::Default => print!("{}", config::default_toml()?),
+
         ConfigAction::Check => {
             let source =
                 discovery::resolve(path, &ConfigEnvironment::from_process(), Path::is_file);
@@ -146,6 +151,7 @@ fn start_control(
             eprintln!("rusplay-hostd: control socket {}", server.path().display());
             Some(server)
         }
+
         Err(error) => {
             eprintln!("rusplay-hostd: running without a control socket");
             report(&error);
@@ -167,6 +173,7 @@ fn manage_peers(config: &Config, action: &PeersAction) -> Result<(), HostdError>
 
     match action {
         PeersAction::List => print!("{}", render_list(&store)),
+
         PeersAction::Forget { target } => {
             let id = resolve(&store, target)?;
             let name = store.get(&id).map(|record| record.name().to_owned());
@@ -233,6 +240,7 @@ fn load(source: &ConfigSource) -> Result<Config, ConfigError> {
             eprintln!("rusplay-hostd: reading {}", path.display());
             Config::load(path)
         }
+
         ConfigSource::Defaults => {
             eprintln!("rusplay-hostd: no config file found, using the defaults");
             Ok(Config::default())
@@ -244,6 +252,7 @@ fn report(error: &dyn Error) {
     eprintln!("rusplay-hostd: {error}");
 
     let mut source = error.source();
+
     while let Some(cause) = source {
         eprintln!("  caused by: {cause}");
         source = cause.source();

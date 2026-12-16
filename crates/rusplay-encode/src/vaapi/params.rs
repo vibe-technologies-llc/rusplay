@@ -51,13 +51,16 @@ impl VaapiParams {
             match key.as_str() {
                 INTRA_REFRESH_FRAMES => parsed.intra_refresh_frames = Some(number()?),
                 QUALITY_LEVEL => parsed.quality_level = Some(number()?),
+
                 PRESET => {
                     let preset = Preset::parse(value).ok_or_else(|| invalid(key, value))?;
 
                     parsed.radeonsi.preset = Some(preset);
                 }
+
                 PRE_ENCODE => parsed.radeonsi.pre_encode = Some(flag(key, value)?),
                 VBAQ => parsed.radeonsi.vbaq = Some(flag(key, value)?),
+
                 _ => {
                     return Err(EncodeError::UnknownParameter {
                         backend: BACKEND,

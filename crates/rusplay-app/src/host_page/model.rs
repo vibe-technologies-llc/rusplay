@@ -232,12 +232,14 @@ impl HostModel {
                 });
                 None
             }
+
             HostEvent::PairingLocked => {
                 self.pairing = None;
                 Some(Notice::Failure(
                     "Too many wrong PINs, a new PIN was issued".to_owned(),
                 ))
             }
+
             HostEvent::ClientAdmitted {
                 address,
                 name,
@@ -258,9 +260,11 @@ impl HostModel {
                     Admission::Paired => {
                         format!("Paired with {}, streaming to {address}", label(name))
                     }
+
                     Admission::Reconnected => format!("{} reconnected from {address}", label(name)),
                 }))
             }
+
             HostEvent::ClientLeft { address } => {
                 self.client = None;
                 self.format = None;
@@ -269,6 +273,7 @@ impl HostModel {
 
                 Some(Notice::Info(format!("{address} left")))
             }
+
             HostEvent::ClipboardUnavailable(error) => Some(Notice::Info(format!(
                 "Clipboard sharing is off for this session: {}",
                 error_chain(&**error)
@@ -309,13 +314,16 @@ impl HostModel {
 
         match self.last {
             None => self.last = Some(current),
+
             Some(previous) if now.saturating_duration_since(previous.at) >= SAMPLE_WINDOW => {
                 if let Some(rates) = HostRates::between(&previous, &current) {
                     self.rates = Some(rates);
                     changed = true;
                 }
+
                 self.last = Some(current);
             }
+
             Some(_) => {}
         }
 
@@ -325,13 +333,17 @@ impl HostModel {
     pub fn status(&self) -> String {
         match (self.phase, &self.client) {
             (Phase::Stopped, _) => "Not hosting".to_owned(),
+
             (Phase::Starting, _) => {
                 "Starting. Approve the screen share request if one appears".to_owned()
             }
+
             (Phase::Stopping, _) => "Stopping".to_owned(),
+
             (Phase::Running, Some(client)) => {
                 format!("Streaming to {} at {}", label(&client.name), client.address)
             }
+
             (Phase::Running, None) => match self.address {
                 Some(address) => format!("Waiting for a client on port {}", address.port()),
                 None => "Waiting for a client".to_owned(),

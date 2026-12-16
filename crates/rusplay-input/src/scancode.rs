@@ -102,6 +102,7 @@ const fn fill(table: &mut [Option<Scancode>; KEYCODES], extended: bool) {
         if code == 0 {
             break;
         }
+
         code -= 1;
     }
 }
@@ -208,6 +209,7 @@ mod tests {
                 KeyStroke::Scancode(scancode) => {
                     assert_eq!(evdev_code(scancode), Some(keycode), "{scancode:?}");
                 }
+
                 KeyStroke::Pause => assert_eq!(keycode, KEY_PAUSE),
             }
         }

@@ -43,6 +43,7 @@ impl ClientName {
             if kept.len() + character.len_utf8() > Self::MAX_LEN {
                 break;
             }
+
             kept.push(character);
         }
 

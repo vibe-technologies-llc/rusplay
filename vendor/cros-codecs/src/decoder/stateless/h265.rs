@@ -1001,6 +1001,7 @@ where
             RenegotiationType::CurrentSps => {
                 self.codec.parser.get_sps(self.codec.cur_sps_id).context("Invalid SPS")?
             }
+
             RenegotiationType::NewSps(sps) => sps,
         };
 
@@ -1012,6 +1013,7 @@ where
                 RenegotiationType::CurrentSps => {
                     self.codec.parser.get_sps(self.codec.cur_sps_id).context("Invalid SPS")?
                 }
+
                 RenegotiationType::NewSps(sps) => sps,
             };
 
@@ -1037,6 +1039,7 @@ where
                     .parse_vps(&nalu)
                     .map_err(|err| DecodeError::ParseFrameError(err))?;
             }
+
             NaluType::SpsNut => {
                 let sps = self
                     .codec
@@ -1100,10 +1103,12 @@ where
                 let cur_pic = match self.codec.current_pic.take() {
                     // No current picture, start a new one.
                     None => self.begin_picture(timestamp, &slice, alloc_cb)?,
+
                     Some(cur_pic) if first_slice_segment_in_pic_flag => {
                         self.finish_picture(cur_pic)?;
                         self.begin_picture(timestamp, &slice, alloc_cb)?
                     }
+
                     Some(cur_pic) => Some(cur_pic),
                 };
 
@@ -1206,6 +1211,7 @@ where
                 self.awaiting_format_event.write(1).unwrap();
                 return Err(DecodeError::CheckEvents);
             }
+
             DecodingState::Decoding => {
                 self.process_nalu(timestamp, nalu, alloc_cb)?;
             }

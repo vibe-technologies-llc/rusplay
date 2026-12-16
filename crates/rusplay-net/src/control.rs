@@ -63,6 +63,7 @@ impl RttEstimator {
                 self.smoothed = Some(sample);
                 self.variation = sample / 2;
             }
+
             Some(smoothed) => {
                 self.variation = self.variation * 3 / 4 + smoothed.abs_diff(sample) / 4;
                 self.smoothed = Some(smoothed * 7 / 8 + sample / 8);
@@ -203,9 +204,11 @@ impl ControlChannel {
                         self.rtt
                             .observe(now.saturating_duration_since(acked.sent_at));
                     }
+
                     events.push(ControlEvent::Acked { id });
                 }
             }
+
             ControlPacket::Message { id, message } => {
                 self.outbox
                     .push_back(ControlPacket::Ack { id }.to_datagram()?);
@@ -237,6 +240,7 @@ impl ControlChannel {
                         message: gone.message,
                     });
                 }
+
                 continue;
             }
 
@@ -262,6 +266,7 @@ impl ControlChannel {
                 self.outbox.push_front(datagram);
                 break;
             }
+
             sent += 1;
         }
 
@@ -487,6 +492,7 @@ mod tests {
         for frame in 0..CONTROL_WINDOW {
             a.send(keyframe(frame), now).unwrap();
         }
+
         deliver(&mut b, &drain(&mut a), &mut events);
         deliver(&mut a, &drain(&mut b), &mut events);
 
@@ -507,6 +513,7 @@ mod tests {
         for frame in 1..CONTROL_WINDOW {
             a.send(keyframe(frame), now).unwrap();
         }
+
         deliver(&mut b, &drain(&mut a), &mut events);
         deliver(&mut a, &drain(&mut b), &mut events);
 
@@ -591,9 +598,11 @@ mod tests {
         let mut events = Vec::new();
 
         a.send(ControlMessage::Keepalive, sent).unwrap();
+
         for datagram in drain(a) {
             b.handle_datagram(&datagram, sent, &mut events).unwrap();
         }
+
         for datagram in drain(b) {
             a.handle_datagram(&datagram, sent + rtt, &mut events)
                 .unwrap();
@@ -644,10 +653,12 @@ mod tests {
         a.send(ControlMessage::Keepalive, start).unwrap();
         drain(&mut a);
         a.poll(start + RTO, &mut events);
+
         for datagram in drain(&mut a) {
             b.handle_datagram(&datagram, start + RTO, &mut events)
                 .unwrap();
         }
+
         for datagram in drain(&mut b) {
             a.handle_datagram(&datagram, start + RTO * 2, &mut events)
                 .unwrap();
@@ -665,6 +676,7 @@ mod tests {
         let mut events = Vec::new();
 
         a.send(ControlMessage::Keepalive, start).unwrap();
+
         for datagram in drain(&mut a) {
             b.handle_datagram(&datagram, start, &mut events).unwrap();
         }

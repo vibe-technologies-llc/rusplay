@@ -90,6 +90,7 @@ impl LiveLink {
         let mut inner = self.inner.lock();
 
         inner.rejected = Some(requested);
+
         if let Some(kept) = kept
             && !inner.resolution_changed
             && inner.resolution == ResolutionRequest(Some(requested))
@@ -129,6 +130,7 @@ impl ResolutionRequester {
     pub(crate) fn sent(&mut self, request: ResolutionRequest, id: u32) {
         self.pending = None;
         self.in_flight = Some(InFlight { id, request });
+
         if self.last != request {
             self.before_last = self.last;
             self.last = request;

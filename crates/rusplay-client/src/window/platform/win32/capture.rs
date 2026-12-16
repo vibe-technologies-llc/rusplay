@@ -89,10 +89,12 @@ impl Capture {
 
         match started.recv() {
             Ok(Ok(())) => {}
+
             Ok(Err(error)) => {
                 thread.join().ok();
                 return Err(error);
             }
+
             Err(_) => {
                 return Err(match thread.join() {
                     Ok(Err(error)) => error,

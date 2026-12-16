@@ -143,6 +143,7 @@ impl PadState {
                 );
                 self.hat.0 = x;
             }
+
             Axis::DPadY => {
                 let y = hat_direction(value);
 
@@ -155,6 +156,7 @@ impl PadState {
                 );
                 self.hat.1 = y;
             }
+
             _ => {
                 if let Some((target, sign)) = stick_for(axis) {
                     let value = dead(value.clamp(-1.0, 1.0), self.deadzone) * sign;
@@ -188,6 +190,7 @@ impl PadState {
                 pressed: false,
             });
         }
+
         if let Some(button) = button_of(current) {
             out.push(GamepadEvent::Button {
                 button,
@@ -283,6 +286,7 @@ impl PhysicalGamepads {
         match event {
             EventType::Connected => self.connect(id, out),
             EventType::Disconnected => self.disconnect(id, out),
+
             _ => {
                 let Some(pad) = self.pads.iter_mut().find(|pad| pad.id == id) else {
                     return;

@@ -20,6 +20,7 @@ pub(crate) fn wayland_target(target: &WindowTarget) -> Result<WaylandTarget, Cli
                 surface: window.surface,
             })
         }
+
         _ => Err(ClientError::WindowHandleUnsupported),
     }
 }

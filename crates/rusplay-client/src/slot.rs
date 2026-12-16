@@ -68,13 +68,16 @@ impl<T> Slot<T> {
             if let Some(value) = state.value.take() {
                 return Taken::Value(value);
             }
+
             if state.closed {
                 return Taken::Closed;
             }
+
             if state.nudged {
                 state.nudged = false;
                 return Taken::Nudged;
             }
+
             self.filled.wait(&mut state);
         }
     }

@@ -65,6 +65,7 @@ pub(crate) fn open_link(
                 ClipboardState::Active(kind),
             )
         }
+
         Err(error) => (None, ClipboardState::Unavailable(Arc::new(error))),
     }
 }

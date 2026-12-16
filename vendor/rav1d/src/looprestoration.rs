@@ -238,6 +238,7 @@ fn padding<BD: BitDepth>(
         BD::pixel_copy(dst_l, p, unit_w);
         BD::pixel_copy(&mut dst_l[REST_UNIT_STRIDE..], p, unit_w);
         BD::pixel_copy(&mut dst_l[2 * REST_UNIT_STRIDE..], p, unit_w);
+
         if have_left {
             let left = &left[0][1..];
 
@@ -286,6 +287,7 @@ fn padding<BD: BitDepth>(
             src,
             unit_w,
         );
+
         if have_left {
             let left = &left[stripe_h - 1][1..];
 
@@ -340,6 +342,7 @@ fn padding<BD: BitDepth>(
         }
     } else {
         let dst = &mut dst[3 * REST_UNIT_STRIDE..];
+
         for j in 0..stripe_h {
             BD::pixel_copy(&mut dst[j * REST_UNIT_STRIDE..], &left[j][1..], 3);
         }
@@ -450,6 +453,7 @@ fn wiener_rust<BD: BitDepth>(
     let round_bits_v = 11 - (bitdepth == 12) as c_int * 2;
     let rounding_off_v = 1 << round_bits_v - 1;
     let round_offset = 1 << bitdepth + (round_bits_v - 1);
+
     for j in 0..h {
         for i in 0..w {
             let mut sum = -round_offset;
@@ -643,6 +647,7 @@ fn boxsum5<BD: BitDepth>(
     // We skip the first row as it is never read
     let mut sum = &mut sum[REST_UNIT_STRIDE..];
     let mut sumsq = &mut sumsq[REST_UNIT_STRIDE..];
+
     for _ in 2..h - 2 {
         let mut a = sum[0];
         let mut a2 = sumsq[0];
@@ -668,6 +673,7 @@ fn boxsum5<BD: BitDepth>(
             c2 = d2;
             d2 = e2;
         }
+
         sum = &mut sum[REST_UNIT_STRIDE..];
         sumsq = &mut sumsq[REST_UNIT_STRIDE..];
     }
@@ -720,6 +726,7 @@ fn selfguided_filter<BD: BitDepth>(
             aa[i] = ((x * bb[i].as_::<c_uint>() * sgr_one_by_x + (1 << 11)) >> 12) as c_int;
             bb[i] = x.as_::<BD::Coef>();
         }
+
         aa += step as usize * REST_UNIT_STRIDE;
         bb += step as usize * REST_UNIT_STRIDE;
     }
@@ -760,10 +767,12 @@ fn selfguided_filter<BD: BitDepth>(
 
                 dst[i] = ((b - a * src[i].as_::<c_int>() + (1 << 8)) >> 9).as_();
             }
+
             dst = &mut dst[MAX_RESTORATION_WIDTH..];
             src = &src[REST_UNIT_STRIDE..];
             b += REST_UNIT_STRIDE;
             a += REST_UNIT_STRIDE;
+
             for i in 0..w {
                 let (a, b) = (
                     b[i].as_::<c_int>() * 6 + (b[i as isize - 1] + b[i + 1]).as_::<c_int>() * 5,
@@ -772,6 +781,7 @@ fn selfguided_filter<BD: BitDepth>(
 
                 dst[i] = (b - a * src[i].as_::<c_int>() + (1 << 7) >> 8).as_();
             }
+
             dst = &mut dst[MAX_RESTORATION_WIDTH..];
             src = &src[REST_UNIT_STRIDE..];
             b += REST_UNIT_STRIDE;
@@ -796,6 +806,7 @@ fn selfguided_filter<BD: BitDepth>(
 
                 dst[i] = (b - a * src[i].as_::<c_int>() + (1 << 8) >> 9).as_();
             }
+
             dst = &mut dst[384..];
             src = &src[REST_UNIT_STRIDE..];
             b += REST_UNIT_STRIDE;
@@ -863,9 +874,11 @@ fn sgr_5x5_rust<BD: BitDepth>(
     selfguided_filter(&mut dst, &mut tmp, w, h, 25, sgr.s0, bd);
 
     let w0 = sgr.w0 as c_int;
+
     for j in 0..h {
         let p = p + (j as isize * p.pixel_stride::<BD>());
         let p = &mut *p.slice_mut::<BD>(w);
+
         for i in 0..w {
             let v = w0 * dst[j * 384 + i].as_::<c_int>();
 
@@ -928,9 +941,11 @@ fn sgr_3x3_rust<BD: BitDepth>(
     selfguided_filter(&mut dst, &mut tmp, w, h, 9, sgr.s1, bd);
 
     let w1 = sgr.w1 as c_int;
+
     for j in 0..h {
         let p = p + (j as isize * p.pixel_stride::<BD>());
         let p = &mut *p.slice_mut::<BD>(w);
+
         for i in 0..w {
             let v = w1 * dst[j * 384 + i].as_::<c_int>();
 
@@ -996,9 +1011,11 @@ fn sgr_mix_rust<BD: BitDepth>(
 
     let w0 = sgr.w0 as c_int;
     let w1 = sgr.w1 as c_int;
+
     for j in 0..h {
         let p = p + (j as isize * p.pixel_stride::<BD>());
         let p = &mut *p.slice_mut::<BD>(w);
+
         for i in 0..w {
             let v = w0 * dst0[j * 384 + i].as_::<c_int>() + w1 * dst1[j * 384 + i].as_::<c_int>();
 
@@ -1136,6 +1153,7 @@ mod neon {
             edges,
             bd,
         );
+
         if edges.contains(LrEdgeFlags::TOP) {
             bd_fn!(wiener_filter_h::decl_fn, BD, wiener_filter_h, neon).call(
                 &mut mid.0[..],
@@ -1149,6 +1167,7 @@ mod neon {
                 bd,
             );
         }
+
         if edges.contains(LrEdgeFlags::BOTTOM) {
             bd_fn!(wiener_filter_h::decl_fn, BD, wiener_filter_h, neon).call(
                 &mut mid.0[(2 + h as usize) * mid_stride..],
@@ -1163,6 +1182,7 @@ mod neon {
                 bd,
             );
         }
+
         bd_fn!(wiener_filter_v::decl_fn, BD, wiener_filter_v, neon).call(
             dst,
             stride,
@@ -1343,6 +1363,7 @@ mod neon {
             h,
             edges,
         );
+
         if edges.contains(LrEdgeFlags::TOP) {
             sgr_box3_h::Fn::neon::<BD>().call::<BD>(
                 sumsq,
@@ -1355,6 +1376,7 @@ mod neon {
                 edges,
             );
         }
+
         if edges.contains(LrEdgeFlags::BOTTOM) {
             let h = h as usize;
 
@@ -1370,6 +1392,7 @@ mod neon {
                 edges,
             );
         }
+
         sgr_box_v::Fn::neon3().call(
             &mut sumsq[2 * STRIDE..],
             &mut sum[2 * STRIDE..],
@@ -1454,6 +1477,7 @@ mod neon {
             h,
             edges,
         );
+
         if edges.contains(LrEdgeFlags::TOP) {
             sgr_box5_h::Fn::neon::<BD>().call::<BD>(
                 sumsq,
@@ -1466,6 +1490,7 @@ mod neon {
                 edges,
             );
         }
+
         if edges.contains(LrEdgeFlags::BOTTOM) {
             let h = h as usize;
 
@@ -1481,6 +1506,7 @@ mod neon {
                 edges,
             );
         }
+
         sgr_box_v::Fn::neon5().call(
             &mut sumsq[2 * STRIDE..],
             &mut sum[2 * STRIDE..],
@@ -2151,6 +2177,7 @@ mod neon {
                 rotate::<3, 1>(&mut a_ptrs, &mut b_ptrs);
 
                 h -= 1;
+
                 if h <= 0 {
                     track = Track::Vert2;
                 }
@@ -2275,6 +2302,7 @@ mod neon {
 
                 sgr_finish1_neon(&mut dst, &mut a_ptrs, &mut b_ptrs, w, sgr.w1 as c_int, bd);
             }
+
             Track::Vert1 => {
                 sumsq_ptrs[2] = sumsq_ptrs[1];
                 sum_ptrs[2] = sum_ptrs[1];
@@ -2289,6 +2317,7 @@ mod neon {
                 );
                 rotate::<3, 1>(&mut a_ptrs, &mut b_ptrs);
             }
+
             Track::Vert2 => {
                 sumsq_ptrs[2] = sumsq_ptrs[1];
                 sum_ptrs[2] = sum_ptrs[1];
@@ -2643,6 +2672,7 @@ mod neon {
                     bd,
                 );
             }
+
             Track::Vert1 => {
                 // Copy the last row as padding once
                 sumsq_ptrs[4] = sumsq_ptrs[3];
@@ -2658,6 +2688,7 @@ mod neon {
                 );
                 rotate::<2, 1>(&mut a_ptrs, &mut b_ptrs);
             }
+
             Track::Vert2 => {
                 // Duplicate the last row twice more
                 sumsq_ptrs[3] = sumsq_ptrs[2];
@@ -2665,6 +2696,7 @@ mod neon {
                 sum_ptrs[3] = sum_ptrs[2];
                 sum_ptrs[4] = sum_ptrs[2];
             }
+
             Track::Odd => {
                 // Copy the last row as padding once
                 sumsq_ptrs[4] = sumsq_ptrs[3];
@@ -2712,6 +2744,7 @@ mod neon {
                     bd,
                 );
             }
+
             Track::Odd | Track::Vert1 => {
                 // Duplicate the last row twice more
                 sumsq_ptrs[3] = sumsq_ptrs[2];
@@ -3209,6 +3242,7 @@ mod neon {
                     bd,
                 );
             }
+
             Track::Vert1 => {
                 // Copy the last row as padding once
                 sumsq5_ptrs[4] = sumsq5_ptrs[3];
@@ -3238,6 +3272,7 @@ mod neon {
                 );
                 rotate::<4, 1>(&mut a3_ptrs, &mut b3_ptrs);
             }
+
             Track::Vert2 => {
                 // Duplicate the last row twice more
                 sumsq5_ptrs[3] = sumsq5_ptrs[2];
@@ -3261,6 +3296,7 @@ mod neon {
                 sumsq3_ptrs[2] = sumsq3_ptrs[1];
                 sum3_ptrs[2] = sum3_ptrs[1];
             }
+
             Track::Odd => {
                 // Copy the last row as padding once
                 sumsq5_ptrs[4] = sumsq5_ptrs[3];
@@ -3335,6 +3371,7 @@ mod neon {
                     bd,
                 );
             }
+
             Track::Vert1 | Track::Odd => {
                 // Duplicate the last row twice more
                 sumsq5_ptrs[3] = sumsq5_ptrs[2];
@@ -3540,6 +3577,7 @@ impl Rav1dLoopRestorationDSPContext {
             self.wiener[1] = match BD::BPC {
                 // With VNNI we don't need a 5-tap version.
                 BPC::BPC8 => self.wiener[0],
+
                 BPC::BPC16 => {
                     bpc_fn!(loop_restoration_filter::decl_fn, 16 bpc, wiener_filter5, avx512icl)
                 }

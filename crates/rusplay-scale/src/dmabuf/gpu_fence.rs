@@ -235,6 +235,7 @@ impl Drop for GpuFenceWait {
         let unsubmitted = with_hal_queue(&self.queue, |hal_queue| {
             hal_queue.remove_wait_semaphore(semaphore.semaphore)
         });
+
         if unsubmitted == Some(false) {
             self.queue.on_submitted_work_done(move || drop(semaphore));
         }
@@ -279,6 +280,7 @@ fn open_with_fence_wait(
             if foreign && !args.extensions.contains(&ext::queue_family_foreign::NAME) {
                 args.extensions.push(ext::queue_family_foreign::NAME);
             }
+
             if !args.extensions.contains(&khr::external_semaphore_fd::NAME) {
                 args.extensions.push(khr::external_semaphore_fd::NAME);
             }

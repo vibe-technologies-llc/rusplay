@@ -15,9 +15,11 @@ pub(crate) const fn capture_format(format: vk::Format) -> Option<CaptureFormat> 
         vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB => {
             (vk::Format::B8G8R8A8_UNORM, *b"XR24")
         }
+
         vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => {
             (vk::Format::R8G8B8A8_UNORM, *b"XB24")
         }
+
         vk::Format::A2R10G10B10_UNORM_PACK32 => (vk::Format::A2R10G10B10_UNORM_PACK32, *b"XR30"),
         vk::Format::A2B10G10R10_UNORM_PACK32 => (vk::Format::A2B10G10R10_UNORM_PACK32, *b"XB30"),
         vk::Format::R16G16B16A16_SFLOAT => (vk::Format::R16G16B16A16_SFLOAT, *b"AB4H"),

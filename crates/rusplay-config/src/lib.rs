@@ -101,6 +101,7 @@ impl Config {
         let version = match table.remove(VERSION_KEY) {
             None => FIRST_CONFIG_VERSION,
             Some(toml::Value::Integer(version)) => version,
+
             Some(_) => {
                 return Err(ConfigError::VersionNotInteger {
                     path: path.to_owned(),
@@ -124,9 +125,11 @@ impl Config {
         if version < AUTO_DEFAULTS_VERSION {
             migrate::unpin_legacy_defaults(&mut config);
         }
+
         if version < BOUNDED_DEBAND_VERSION {
             migrate::retune_legacy_deband(&mut config);
         }
+
         if version < FAST_INPUT_REPAIR_VERSION {
             migrate::retune_legacy_resend_delay(&mut config);
         }
@@ -139,6 +142,7 @@ impl Config {
             Err(ConfigError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
                 Ok(Self::default())
             }
+
             other => other,
         }
     }

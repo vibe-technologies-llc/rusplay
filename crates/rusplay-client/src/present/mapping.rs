@@ -200,6 +200,7 @@ impl ColorStage {
                 self.lineariser = Some(lineariser);
             }
         }
+
         if let Some(settings) = route.map {
             if let Some(mapper) = &mut self.mapper {
                 mapper.configure(device, settings)?;
@@ -210,22 +211,27 @@ impl ColorStage {
                 self.mapper = Some(mapper);
             }
         }
+
         if let Some(settings) = route.chain {
             match &mut self.chain {
                 Some(chain) => {
                     chain.configure(device, settings)?;
                 }
+
                 None => self.chain = Some(ColorChain::new(&self.pipelines, device, settings)?),
             }
         }
+
         if let Some(settings) = route.lut {
             match &mut self.lut {
                 Some(lut) => {
                     lut.configure(device, settings)?;
                 }
+
                 None => self.lut = Some(ColorLut::new(&self.pipelines, device, settings)?),
             }
         }
+
         self.planned = Some((source, target, route));
 
         Ok(route)

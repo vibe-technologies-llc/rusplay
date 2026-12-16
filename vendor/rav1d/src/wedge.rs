@@ -137,6 +137,7 @@ const fn insert_border(
             });
         }
     }
+
     {
         let dst_off = ctr.saturating_sub(4);
         let src_off = 4usize.saturating_sub(ctr);
@@ -146,8 +147,10 @@ const fn insert_border(
             dst[y][dst_off + i] = src[src_off + i];
         });
     }
+
     {
         let ctr = ctr + 4;
+
         if ctr < 64 {
             const_for!(i in 0..64 - ctr => {
                 dst[y][ctr + i] = 64;

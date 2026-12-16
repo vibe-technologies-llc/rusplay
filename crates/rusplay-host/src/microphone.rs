@@ -101,11 +101,13 @@ fn serve(
             Ok(first) => {
                 for datagram in iter::once(first).chain(links.datagrams.try_iter()) {
                     let current = follow(&mut reassembler, &mut player, &mut events);
+
                     if datagram.epoch == current {
                         push(&mut reassembler, &datagram.bytes, &mut events, counters);
                     }
                 }
             }
+
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }

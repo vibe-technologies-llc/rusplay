@@ -172,6 +172,7 @@ impl Device {
                 codec: settings.codec,
             });
         }
+
         if !probe.supports(settings.codec, settings.format)? {
             return Err(unsupported(settings.format));
         }
@@ -281,6 +282,7 @@ fn import_request(frame: &Frame, format: PixelFormat) -> Result<ImportRequest<'_
         FrameBuffer::Shm { .. } => {
             return Err(EncodeError::CpuFrameRequired { backend: BACKEND });
         }
+
         #[cfg(unix)]
         FrameBuffer::DmaBuf {
             fd,
@@ -300,6 +302,7 @@ fn import_request(frame: &Frame, format: PixelFormat) -> Result<ImportRequest<'_
                 opaque: None,
             }
         }
+
         #[cfg(unix)]
         FrameBuffer::OpaqueFd {
             fd,
@@ -334,6 +337,7 @@ fn import_request(frame: &Frame, format: PixelFormat) -> Result<ImportRequest<'_
             planes,
             opaque: None,
         },
+
         #[cfg(windows)]
         FrameBuffer::SharedTexture { .. } => {
             return Err(EncodeError::SharedTextureUnsupported { backend: BACKEND });
@@ -497,6 +501,7 @@ impl Session {
         if self.imports.len() >= IMPORT_CACHE_CAPACITY {
             self.imports.remove(0);
         }
+
         self.imports.push(Import {
             key,
             registration,
@@ -566,6 +571,7 @@ impl<'a> PendingImport<'a> {
                     },
                 })
             }
+
             #[cfg(windows)]
             ExternalHandle::Win32 { memory, .. } => {
                 check_opaque_size(memory, layout)?;
@@ -592,6 +598,7 @@ impl<'a> PendingImport<'a> {
                     .map_err(EncodeError::DmaBufInspect)?,
                 self.memory,
             ),
+
             #[cfg(windows)]
             ExternalHandle::Win32 { handle, .. } => {
                 ExternalBuffer::import_win32(context, handle, self.memory)
@@ -643,6 +650,7 @@ fn picture_params(
     params.output_bitstream = output;
     params.buffer_fmt = input.format;
     params.picture_struct = ffi::PIC_STRUCT_FRAME;
+
     if picture.keyframe {
         params.encode_pic_flags = ffi::PIC_FLAG_FORCE_IDR | ffi::PIC_FLAG_OUTPUT_SPSPPS;
     }
@@ -663,6 +671,7 @@ fn picture_params(
             h264.sei_payload_array = array;
             params.codec.h264 = h264;
         }
+
         Codec::Hevc => {
             let mut hevc = ffi::PicParamsHevc::zeroed();
 
@@ -672,6 +681,7 @@ fn picture_params(
             hevc.max_cll = native.content_light_ptr();
             params.codec.hevc = hevc;
         }
+
         Codec::Av1 => {
             let mut av1 = ffi::PicParamsAv1::zeroed();
 

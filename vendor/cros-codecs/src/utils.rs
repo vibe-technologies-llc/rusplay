@@ -30,6 +30,7 @@ pub fn buffer_size_for_area(width: u32, height: u32) -> u32 {
     if area > 720 * 480 {
         buffer_size *= 2;
     }
+
     if area > 1920 * 1080 {
         buffer_size *= 2;
     }

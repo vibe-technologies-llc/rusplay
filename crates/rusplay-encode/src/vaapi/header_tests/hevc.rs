@@ -919,6 +919,7 @@ fn slice_headers_keep_both_long_term_frames_in_the_rps() {
         );
 
         walked += 1;
+
         if !picture.keyframe {
             let held: Vec<(usize, u64)> = slots
                 .iter()
@@ -971,6 +972,7 @@ fn slice_headers_keep_both_long_term_frames_in_the_rps() {
             }
 
             let listed = held.len() + usize::from(referenced.is_none());
+
             for (position, entry) in parameters.reference_frames.iter().enumerate() {
                 assert_eq!(
                     entry.flags == ffi::VA_PICTURE_HEVC_INVALID,
@@ -979,6 +981,7 @@ fn slice_headers_keep_both_long_term_frames_in_the_rps() {
                 );
             }
         }
+
         if let Some(slot) = marked {
             slots[slot] = Some(index);
         }

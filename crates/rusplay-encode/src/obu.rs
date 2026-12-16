@@ -37,6 +37,7 @@ impl AccessUnit {
             let room = chunk.len() + if delimiter { TEMPORAL_DELIMITER_LEN } else { 0 };
 
             self.data.reserve_exact(room);
+
             if delimiter {
                 self.data.extend_from_slice(&TEMPORAL_DELIMITER);
             }

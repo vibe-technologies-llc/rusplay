@@ -71,6 +71,7 @@ fn a_random_access_encoder_opens_and_keys_a_requested_frame() {
         if let Some(keyframe) = output.filter(|output| output.keyframe) {
             keyframes.push(keyframe.timestamp);
         }
+
         if keyframes.contains(&timestamp(REQUESTED)) {
             break;
         }

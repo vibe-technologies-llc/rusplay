@@ -193,9 +193,11 @@ impl Channel {
         if result.flags.contains(ReturnFlags::TRUNC) {
             return Err(GamecapError::MessageTruncated);
         }
+
         if result.flags.contains(ReturnFlags::CTRUNC) || fds.len() > 1 {
             return Err(GamecapError::DescriptorsTruncated);
         }
+
         if result.bytes == 0 {
             return Ok(None);
         }
@@ -230,11 +232,13 @@ impl Listener {
 
         match bind(&fd, &unix_address(address)?) {
             Ok(()) => {}
+
             Err(Errno::ADDRINUSE) if address.path().is_none() => {
                 return Err(GamecapError::SocketInUse {
                     address: address.clone(),
                 });
             }
+
             Err(errno) => {
                 return Err(GamecapError::Bind {
                     address: address.clone(),
@@ -242,6 +246,7 @@ impl Listener {
                 });
             }
         }
+
         listen(&fd, LISTEN_BACKLOG).map_err(|errno| GamecapError::Listen {
             address: address.clone(),
             source: errno.into(),
@@ -256,6 +261,7 @@ impl Listener {
 
                 Some((metadata.dev(), metadata.ino()))
             }
+
             None => None,
         };
 
@@ -322,6 +328,7 @@ fn remove_stale(path: &Path) -> Result<(), GamecapError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+
         Err(source) => {
             return Err(GamecapError::StaleSocket {
                 path: path.to_path_buf(),

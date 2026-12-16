@@ -1667,9 +1667,11 @@ impl Parser {
         let mut ref_ = 0;
 
         earliest_order_hint = shifted_order_hints[0];
+
         #[allow(clippy::needless_range_loop)]
         for i in 1..NUM_REF_FRAMES {
             let hint = shifted_order_hints[i];
+
             if hint < earliest_order_hint {
                 ref_ = i as u8;
                 earliest_order_hint = hint;
@@ -1709,6 +1711,7 @@ impl Parser {
 
     fn parse_render_size(fh: &mut FrameHeaderObu, r: &mut Reader) -> Result<(), String> {
         fh.render_and_frame_size_different = r.0.read_bit()?;
+
         if fh.render_and_frame_size_different {
             fh.render_width = r.0.read_bits::<u32>(16)? + 1;
             fh.render_height = r.0.read_bits::<u32>(16)? + 1;
@@ -1884,6 +1887,7 @@ impl Parser {
         {
             let in_temporal_layer = ((self.operating_point_idc >> header.temporal_id) & 1) != 0;
             let in_spatial_layer = ((self.operating_point_idc >> (header.spatial_id + 8)) & 1) != 0;
+
             if !in_temporal_layer || !in_spatial_layer {
                 log::debug!("Dropping obu as per drop_obu() in the specification",);
                 return Ok(ObuAction::Drop(reader.consumed(0)));
@@ -1901,6 +1905,7 @@ impl Parser {
         let cc = &mut s.color_config;
 
         cc.high_bitdepth = r.0.read_bit()?;
+
         if s.seq_profile as u32 == 2 && cc.high_bitdepth {
             cc.twelve_bit = r.0.read_bit()?;
             if cc.twelve_bit {
@@ -1925,6 +1930,7 @@ impl Parser {
         }
 
         cc.color_description_present_flag = r.0.read_bit()?;
+
         if cc.color_description_present_flag {
             cc.color_primaries = ColorPrimaries::try_from(r.0.read_bits::<u32>(8)?)?;
             cc.transfer_characteristics =
@@ -1952,6 +1958,7 @@ impl Parser {
             cc.subsampling_y = false;
         } else {
             cc.color_range = r.0.read_bit()?;
+
             if s.seq_profile as u32 == 0 {
                 cc.subsampling_x = true;
                 cc.subsampling_y = true;
@@ -2006,6 +2013,7 @@ impl Parser {
         ti.num_units_in_display_tick = r.0.read_bits::<u32>(32)?;
         ti.time_scale = r.0.read_bits::<u32>(32)?;
         ti.equal_picture_interval = r.0.read_bit()?;
+
         if ti.equal_picture_interval {
             ti.num_ticks_per_picture_minus_1 = r.read_uvlc()?;
         }
@@ -2022,6 +2030,7 @@ impl Parser {
                 self.sequence()?.operating_points_cnt_minus_1
             ));
         }
+
         self.operating_point = operating_point;
         self.operating_point_idc = self.sequence()?.operating_points[operating_point as usize].idc;
         Ok(())
@@ -2056,9 +2065,11 @@ impl Parser {
             s.operating_points[0].initial_display_delay_present_for_this_op = false;
         } else {
             s.timing_info_present_flag = r.0.read_bit()?;
+
             if s.timing_info_present_flag {
                 Self::parse_timing_info(&mut s.timing_info, &mut r)?;
                 s.decoder_model_info_present_flag = r.0.read_bit()?;
+
                 if s.decoder_model_info_present_flag {
                     Self::parse_decoder_model_info(&mut s.decoder_model_info, &mut r)?;
                 }
@@ -2068,6 +2079,7 @@ impl Parser {
 
             s.initial_display_delay_present_flag = r.0.read_bit()?;
             s.operating_points_cnt_minus_1 = r.0.read_bits::<u32>(5)?;
+
             if s.operating_points_cnt_minus_1 > MAX_NUM_OPERATING_POINTS as u32 {
                 return Err(format!(
                     "Invalid operating_points_cnt_minus_1 {}",
@@ -2078,13 +2090,16 @@ impl Parser {
             for i in 0..=s.operating_points_cnt_minus_1 as usize {
                 s.operating_points[i].idc = r.0.read_bits::<u32>(12)? as u16;
                 s.operating_points[i].seq_level_idx = r.0.read_bits::<u32>(5)? as u8;
+
                 if s.operating_points[i].seq_level_idx > 7 {
                     s.operating_points[i].seq_tier = r.0.read_bit()? as u8;
                 } else {
                     s.operating_points[i].seq_tier = 0;
                 }
+
                 if s.decoder_model_info_present_flag {
                     s.operating_points[i].decoder_model_present_for_this_op = r.0.read_bit()?;
+
                     if s.operating_points[i].decoder_model_present_for_this_op {
                         let buffer_delay_length_minus_1 =
                             s.decoder_model_info.buffer_delay_length_minus_1;
@@ -2102,6 +2117,7 @@ impl Parser {
                 if s.initial_display_delay_present_flag {
                     s.operating_points[i].initial_display_delay_present_for_this_op =
                         r.0.read_bit()?;
+
                     if s.operating_points[i].initial_display_delay_present_for_this_op {
                         s.operating_points[i].initial_display_delay_minus_1 =
                             r.0.read_bits::<u32>(4)?;
@@ -2118,17 +2134,20 @@ impl Parser {
         // frame_height_bits_minus_1 has been read from 4 bits, meaning we can read 16 bits at most.
         s.max_frame_height_minus_1 =
             r.0.read_bits::<u32>(s.frame_height_bits_minus_1 as usize + 1)? as u16;
+
         if s.reduced_still_picture_header {
             s.frame_id_numbers_present_flag = false;
         } else {
             s.frame_id_numbers_present_flag = r.0.read_bit()?;
         }
+
         if s.frame_id_numbers_present_flag {
             s.delta_frame_id_length_minus_2 = r.0.read_bits::<u32>(4)?;
             s.additional_frame_id_length_minus_1 = r.0.read_bits::<u32>(3)?;
 
             let frame_id_length =
                 s.additional_frame_id_length_minus_1 + s.delta_frame_id_length_minus_2 + 3;
+
             if frame_id_length > 16 {
                 return Err(format!("Invalid frame_id_length {}", frame_id_length));
             }
@@ -2137,6 +2156,7 @@ impl Parser {
         s.use_128x128_superblock = r.0.read_bit()?;
         s.enable_filter_intra = r.0.read_bit()?;
         s.enable_intra_edge_filter = r.0.read_bit()?;
+
         if s.reduced_still_picture_header {
             s.enable_interintra_compound = false;
             s.enable_masked_compound = false;
@@ -2155,6 +2175,7 @@ impl Parser {
             s.enable_warped_motion = r.0.read_bit()?;
             s.enable_dual_filter = r.0.read_bit()?;
             s.enable_order_hint = r.0.read_bit()?;
+
             if s.enable_order_hint {
                 s.enable_jnt_comp = r.0.read_bit()?;
                 s.enable_ref_frame_mvs = r.0.read_bit()?;
@@ -2162,12 +2183,15 @@ impl Parser {
                 s.enable_jnt_comp = false;
                 s.enable_ref_frame_mvs = false;
             }
+
             s.seq_choose_screen_content_tools = r.0.read_bit()?;
+
             if s.seq_choose_screen_content_tools {
                 s.seq_force_screen_content_tools = SELECT_SCREEN_CONTENT_TOOLS as _;
             } else {
                 s.seq_force_screen_content_tools = r.0.read_bit()? as _;
             }
+
             if s.seq_force_screen_content_tools > 0 {
                 s.seq_choose_integer_mv = r.0.read_bit()?;
                 if s.seq_choose_integer_mv {
@@ -2240,6 +2264,7 @@ impl Parser {
             if seq.film_grain_params_present {
                 fh.film_grain_params = rf.film_grain_params.clone();
             }
+
             fh.loop_filter_params = rf.loop_filter_params.clone();
             fh.segmentation_params = rf.segmentation_params.clone();
         }
@@ -2298,6 +2323,7 @@ impl Parser {
 
         if ti.uniform_tile_spacing_flag {
             self.tile_cols_log2 = min_log2_tile_cols;
+
             while self.tile_cols_log2 < max_log2_tile_cols {
                 let increment_tile_cols_log_2 = r.0.read_bit()?;
                 if increment_tile_cols_log_2 {
@@ -2438,6 +2464,7 @@ impl Parser {
                     ti.context_update_tile_id
                 ));
             }
+
             self.tile_size_bytes = r.0.read_bits::<u32>(2)? + 1;
         } else {
             ti.context_update_tile_id = 0;
@@ -2462,6 +2489,7 @@ impl Parser {
     ) -> Result<(), String> {
         q.base_q_idx = r.0.read_bits::<u32>(8)?;
         q.delta_q_y_dc = r.read_delta_q()?;
+
         if num_planes > 1 {
             if separate_uv_delta_q {
                 q.diff_uv_delta = r.0.read_bit()?;
@@ -2486,6 +2514,7 @@ impl Parser {
         }
 
         q.using_qmatrix = r.0.read_bit()?;
+
         if q.using_qmatrix {
             q.qm_y = r.0.read_bits::<u32>(4)?;
             q.qm_u = r.0.read_bits::<u32>(4)?;
@@ -2501,9 +2530,11 @@ impl Parser {
     fn parse_delta_q_params(r: &mut Reader, q: &mut QuantizationParams) -> Result<(), String> {
         q.delta_q_res = 0;
         q.delta_q_present = false;
+
         if q.base_q_idx > 0 {
             q.delta_q_present = r.0.read_bit()?;
         }
+
         if q.delta_q_present {
             q.delta_q_res = r.0.read_bits::<u32>(2)?;
         }
@@ -2520,10 +2551,12 @@ impl Parser {
         lf.delta_lf_present = false;
         lf.delta_lf_res = 0;
         lf.delta_lf_multi = false;
+
         if delta_q_present {
             if !allow_intrabc {
                 lf.delta_lf_present = r.0.read_bit()?;
             }
+
             if lf.delta_lf_present {
                 lf.delta_lf_res = r.0.read_bits::<u32>(2)? as u8;
                 lf.delta_lf_multi = r.0.read_bit()?;
@@ -2540,6 +2573,7 @@ impl Parser {
         let s = &mut fh.segmentation_params;
 
         s.segmentation_enabled = r.0.read_bit()?;
+
         if s.segmentation_enabled {
             if fh.primary_ref_frame == PRIMARY_REF_NONE {
                 s.segmentation_update_map = true;
@@ -2547,9 +2581,11 @@ impl Parser {
                 s.segmentation_update_data = true;
             } else {
                 s.segmentation_update_map = r.0.read_bit()?;
+
                 if s.segmentation_update_map {
                     s.segmentation_temporal_update = r.0.read_bit()?;
                 }
+
                 s.segmentation_update_data = r.0.read_bit()?;
             }
             if s.segmentation_update_data {
@@ -2558,6 +2594,7 @@ impl Parser {
                         let feature_enabled = r.0.read_bit()?;
 
                         s.feature_enabled[i][j] = feature_enabled;
+
                         if feature_enabled {
                             let bits_to_read = FEATURE_BITS[j];
                             let limit = FEATURE_MAX[j];
@@ -2606,10 +2643,12 @@ impl Parser {
 
         s.seg_id_pre_skip = false;
         s.last_active_seg_id = 0;
+
         for i in 0..MAX_SEGMENTS {
             for j in 0..SEG_LVL_MAX {
                 if s.feature_enabled[i][j] {
                     s.last_active_seg_id = i as u8;
+
                     if j >= SEG_LVL_REF_FRAME {
                         s.seg_id_pre_skip = true;
                     }
@@ -2639,6 +2678,7 @@ impl Parser {
 
         lf.loop_filter_level[0] = r.0.read_bits::<u32>(6)? as u8;
         lf.loop_filter_level[1] = r.0.read_bits::<u32>(6)? as u8;
+
         if num_planes > 1 && (lf.loop_filter_level[0] > 0 || lf.loop_filter_level[1] > 0) {
             lf.loop_filter_level[2] = r.0.read_bits::<u32>(6)? as u8;
             lf.loop_filter_level[3] = r.0.read_bits::<u32>(6)? as u8;
@@ -2646,11 +2686,14 @@ impl Parser {
 
         lf.loop_filter_sharpness = r.0.read_bits::<u32>(3)? as u8;
         lf.loop_filter_delta_enabled = r.0.read_bit()?;
+
         if lf.loop_filter_delta_enabled {
             lf.loop_filter_delta_update = r.0.read_bit()?;
+
             if lf.loop_filter_delta_update {
                 for i in 0..TOTAL_REFS_PER_FRAME {
                     let update_ref_delta = r.0.read_bit()?;
+
                     if update_ref_delta {
                         lf.loop_filter_ref_deltas[i] = r.read_su(7)? as i8;
                     }
@@ -2658,6 +2701,7 @@ impl Parser {
 
                 for i in 0..2 {
                     let update_mode_delta = r.0.read_bit()?;
+
                     if update_mode_delta {
                         lf.loop_filter_mode_deltas[i] = r.read_su(7)? as i8;
                     }
@@ -2688,15 +2732,19 @@ impl Parser {
 
         cdef.cdef_damping = r.0.read_bits::<u32>(2)? + 3;
         cdef.cdef_bits = r.0.read_bits::<u32>(2)?;
+
         for i in 0..(1 << cdef.cdef_bits) as usize {
             cdef.cdef_y_pri_strength[i] = r.0.read_bits::<u32>(4)?;
             cdef.cdef_y_sec_strength[i] = r.0.read_bits::<u32>(2)?;
+
             if cdef.cdef_y_sec_strength[i] == 3 {
                 cdef.cdef_y_sec_strength[i] += 1;
             }
+
             if num_planes > 1 {
                 cdef.cdef_uv_pri_strength[i] = r.0.read_bits::<u32>(4)?;
                 cdef.cdef_uv_sec_strength[i] = r.0.read_bits::<u32>(2)?;
+
                 if cdef.cdef_uv_sec_strength[i] == 3 {
                     cdef.cdef_uv_sec_strength[i] += 1;
                 }
@@ -2739,8 +2787,10 @@ impl Parser {
             let lr_type = r.0.read_bits::<u32>(2)?;
 
             lr.frame_restoration_type[i] = REMAP_LR_TYPE[lr_type as usize];
+
             if lr.frame_restoration_type[i] != FrameRestorationType::None {
                 lr.uses_lr = true;
+
                 if i > 0 {
                     lr.uses_chroma_lr = true;
                 }
@@ -2752,12 +2802,14 @@ impl Parser {
                 lr.lr_unit_shift = r.0.read_bits::<u32>(1)? as u8 + 1;
             } else {
                 lr.lr_unit_shift = r.0.read_bits::<u32>(1)? as u8;
+
                 if lr.lr_unit_shift > 0 {
                     lr.lr_unit_shift += r.0.read_bits::<u32>(1)? as u8;
                 }
             }
 
             lr.loop_restoration_size[0] = RESTORATION_TILESIZE_MAX >> (2 - lr.lr_unit_shift);
+
             if subsampling_x && subsampling_y && lr.uses_chroma_lr {
                 lr.lr_uv_shift = r.0.read_bits::<u32>(1)? as u8;
             } else {
@@ -2856,6 +2908,7 @@ impl Parser {
 
                 for i in 0..REFS_PER_FRAME {
                     let ref_hint = self.ref_info[fh.ref_frame_idx[i] as usize].ref_order_hint;
+
                     if helpers::get_relative_dist(
                         enable_order_hint,
                         order_hint_bits,
@@ -2929,6 +2982,7 @@ impl Parser {
 
         for (i, param) in warp_params.iter().enumerate() {
             let default_value = if i % 3 == 2 { 1 << WARPEDMODEL_PREC_BITS } else { 0 };
+
             if *param != default_value {
                 default = false;
                 break;
@@ -3026,9 +3080,11 @@ impl Parser {
 
         for ref_frame in ReferenceFrameType::Last as usize..=ReferenceFrameType::AltRef as usize {
             gm.gm_type[ref_frame] = WarpModelType::Identity;
+
             for i in 0..6 {
                 gm.gm_params[ref_frame][i] = if i % 3 == 2 { 1 << WARPEDMODEL_PREC_BITS } else { 0 }
             }
+
             gm.warp_valid[ref_frame] = true;
         }
 
@@ -3060,6 +3116,7 @@ impl Parser {
 
         for ref_frame in ReferenceFrameType::Last as usize..=ReferenceFrameType::AltRef as usize {
             gm.is_global[ref_frame] = r.0.read_bit()?;
+
             if gm.is_global[ref_frame] {
                 gm.is_rot_zoom[ref_frame] = r.0.read_bit()?;
                 if gm.is_rot_zoom[ref_frame] {
@@ -3077,6 +3134,7 @@ impl Parser {
             }
 
             gm.gm_type[ref_frame] = type_;
+
             if gm.gm_type[ref_frame] as u32 >= WarpModelType::RotZoom as u32 {
                 Self::read_global_param(
                     r,
@@ -3169,12 +3227,14 @@ impl Parser {
         }
 
         fg.apply_grain = r.0.read_bit()?;
+
         if !fg.apply_grain {
             *fg = Default::default();
             return Ok(());
         }
 
         fg.grain_seed = r.0.read_bits::<u32>(16)? as u16;
+
         if fh.frame_type == FrameType::InterFrame {
             fg.update_grain = r.0.read_bit()?;
         } else {
@@ -3227,24 +3287,30 @@ impl Parser {
             fg.num_cr_points = 0;
         } else {
             fg.num_cb_points = r.0.read_bits::<u32>(4)? as u8;
+
             if fg.num_cb_points > 10 {
                 return Err(format!("Invalid num_cb_points {}", fg.num_cb_points));
             }
 
             for i in 0..fg.num_cb_points as usize {
                 fg.point_cb_value[i] = r.0.read_bits::<u32>(8)? as u8;
+
                 if i > 0 && fg.point_cb_value[i - 1] >= fg.point_cb_value[i] {
                     return Err(format!("Invalid point_cb_value[{}] {}", i, fg.point_cb_value[i]));
                 }
+
                 fg.point_cb_scaling[i] = r.0.read_bits::<u32>(8)? as u8;
             }
 
             fg.num_cr_points = r.0.read_bits::<u32>(4)? as u8;
+
             for i in 0..fg.num_cr_points as usize {
                 fg.point_cr_value[i] = r.0.read_bits::<u32>(8)? as u8;
+
                 if i > 0 && fg.point_cr_value[i - 1] >= fg.point_cr_value[i] {
                     return Err(format!("Invalid point_cr_value[{}] {}", i, fg.point_cr_value[i]));
                 }
+
                 fg.point_cr_scaling[i] = r.0.read_bits::<u32>(8)? as u8;
             }
         }
@@ -3355,9 +3421,11 @@ impl Parser {
             fh.showable_frame = false;
         } else {
             fh.show_existing_frame = r.0.read_bit()?;
+
             if matches!(obu.header.obu_type, ObuType::Frame) && fh.show_existing_frame {
                 return Err("If obu_type is equal to OBU_FRAME, it is a requirement of bitstream conformance that show_existing_frame is equal to 0.".into());
             }
+
             if fh.show_existing_frame {
                 fh.frame_to_show_map_idx = r.0.read_bits::<u32>(3)? as u8;
 
@@ -3369,11 +3437,14 @@ impl Parser {
                 let ref_frame = &self.ref_info[fh.frame_to_show_map_idx as usize];
 
                 fh.refresh_frame_flags = 0;
+
                 if frame_id_numbers_present_flag {
                     if id_len == 0 {
                         return Err(format!("Invalid id_len {}", id_len));
                     }
+
                     fh.display_frame_id = r.0.read_bits::<u32>(id_len.try_into().unwrap())?;
+
                     if ref_frame.display_frame_id != fh.display_frame_id || !ref_frame.ref_valid {
                         return Err("Invalid display_frame_id".into());
                     }
@@ -3404,6 +3475,7 @@ impl Parser {
                 //
                 // We implement 1. here while 2. is left to the actual decoder
                 self.load_reference_frame(&mut fh)?;
+
                 if fh.frame_type == FrameType::KeyFrame {
                     fh.refresh_frame_flags = ALL_FRAMES;
                 }
@@ -3454,12 +3526,14 @@ impl Parser {
                 self.ref_info[i].ref_valid = false;
                 self.ref_info[i].ref_order_hint = 0;
             }
+
             for i in 0..REFS_PER_FRAME {
                 fh.order_hints[ReferenceFrameType::Last as usize + i] = 0;
             }
         }
 
         fh.disable_cdf_update = r.0.read_bit()?;
+
         if seq_force_screen_content_tools == SELECT_SCREEN_CONTENT_TOOLS as u32 {
             fh.allow_screen_content_tools = r.0.read_bit()? as u32;
         } else {
@@ -3558,6 +3632,7 @@ impl Parser {
 
         if decoder_model_info_present_flag {
             fh.buffer_removal_time_present_flag = r.0.read_bit()?;
+
             if fh.buffer_removal_time_present_flag {
                 #[allow(clippy::needless_range_loop)]
                 for op_num in 0..=operating_points_cnt_minus_1 as usize {
@@ -3580,6 +3655,7 @@ impl Parser {
         fh.allow_high_precision_mv = false;
         fh.use_ref_frame_mvs = false;
         fh.allow_intrabc = false;
+
         if fh.frame_type == FrameType::SwitchFrame
             || (fh.frame_type == FrameType::KeyFrame && fh.show_frame)
         {
@@ -3595,6 +3671,7 @@ impl Parser {
         {
             for i in 0..NUM_REF_FRAMES {
                 fh.ref_order_hint[i] = r.0.read_bits::<u32>(order_hint_bits.try_into().unwrap())?;
+
                 if fh.ref_order_hint[i] != self.ref_info[i].ref_order_hint {
                     self.ref_info[i].ref_valid = false;
                 }
@@ -3604,6 +3681,7 @@ impl Parser {
         if fh.frame_is_intra {
             self.parse_frame_size(&mut fh, &mut r)?;
             Self::parse_render_size(&mut fh, &mut r)?;
+
             if fh.allow_screen_content_tools > 0 && fh.upscaled_width == fh.frame_width {
                 fh.allow_intrabc = r.0.read_bit()?;
             }
@@ -3612,6 +3690,7 @@ impl Parser {
                 fh.frame_refs_short_signaling = false;
             } else {
                 fh.frame_refs_short_signaling = r.0.read_bit()?;
+
                 if fh.frame_refs_short_signaling {
                     fh.last_frame_idx = r.0.read_bits::<u32>(3)? as u8;
                     fh.gold_frame_idx = r.0.read_bits::<u32>(3)? as u8;
@@ -3676,6 +3755,7 @@ impl Parser {
 
             /* read_interpolation_filter */
             fh.is_filter_switchable = r.0.read_bit()?;
+
             if fh.is_filter_switchable {
                 fh.interpolation_filter = InterpolationFilter::Switchable;
             } else {
@@ -3759,6 +3839,7 @@ impl Parser {
         )?;
 
         fh.coded_lossless = true;
+
         for segment_id in 0..MAX_SEGMENTS {
             let q_index = Self::get_qindex(&fh, true, segment_id as _);
             let q = &fh.quantization_params;
@@ -3769,9 +3850,11 @@ impl Parser {
                 && q.delta_q_u_dc == 0
                 && q.delta_q_v_ac == 0
                 && q.delta_q_v_dc == 0;
+
             if !fh.lossless_array[segment_id] {
                 fh.coded_lossless = false;
             }
+
             if q.using_qmatrix {
                 if fh.lossless_array[segment_id] {
                     fh.seg_qm_level[0][segment_id] = 15;
@@ -4028,12 +4111,15 @@ impl Parser {
     pub fn parse_obu<'a>(&mut self, obu: Obu<'a>) -> Result<ParsedObu<'a>, String> {
         match obu.header.obu_type {
             ObuType::Reserved => Ok(ParsedObu::Reserved),
+
             ObuType::SequenceHeader => {
                 self.parse_sequence_header_obu(&obu).map(ParsedObu::SequenceHeader)
             }
+
             ObuType::TemporalDelimiter => {
                 self.parse_temporal_delimiter_obu().map(|_| ParsedObu::TemporalDelimiter)
             }
+
             ObuType::FrameHeader => self.parse_frame_header_obu(&obu).map(ParsedObu::FrameHeader),
             ObuType::TileGroup => self.parse_tile_group_obu(obu).map(ParsedObu::TileGroup),
             ObuType::Metadata => Ok(ParsedObu::Metadata),
@@ -4267,19 +4353,23 @@ mod tests {
                     ObuType::SequenceHeader => {
                         parser.parse_sequence_header_obu(&obu).unwrap();
                     }
+
                     ObuType::FrameHeader | ObuType::RedundantFrameHeader => {
                         let fh = parser.parse_frame_header_obu(&obu).unwrap();
 
                         parser.ref_frame_update(&fh).unwrap();
                     }
+
                     ObuType::TileGroup => {
                         parser.parse_tile_group_obu(obu).unwrap();
                     }
+
                     ObuType::Frame => {
                         let frame = parser.parse_frame_obu(obu).unwrap();
 
                         parser.ref_frame_update(&frame.header).unwrap();
                     }
+
                     _ => {}
                 };
 

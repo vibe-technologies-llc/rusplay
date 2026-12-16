@@ -66,6 +66,7 @@ impl NvdecDecoder {
                 chroma: ChromaSubsampling::Yuv420,
                 depth: BitDepth::Eight,
             };
+
             if decoder_caps(&driver, codec, base)?.is_supported == 0 {
                 return Err(DecodeError::CodecUnsupported {
                     backend: Backend::Nvdec,
@@ -235,6 +236,7 @@ impl Drop for Parser {
         if !self.handle.is_null() {
             unsafe { (self.driver.cuvid.destroy_video_parser)(self.handle) };
         }
+
         drop(unsafe { Box::from_raw(self.state.as_ptr()) });
     }
 }
@@ -330,6 +332,7 @@ unsafe extern "C" fn on_sequence(user: *mut c_void, format: *mut VideoFormat) ->
 
     match state.sequence(format) {
         Ok(surfaces) => surfaces,
+
         Err(error) => {
             state.error = Some(error);
             CALLBACK_FAILED
@@ -344,6 +347,7 @@ unsafe extern "C" fn on_decode(user: *mut c_void, picture: *mut PicParams) -> c_
 
     match state.decode(picture) {
         Ok(()) => CALLBACK_SUCCEEDED,
+
         Err(error) => {
             state.error = Some(error);
             CALLBACK_FAILED

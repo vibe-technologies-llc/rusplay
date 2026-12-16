@@ -290,12 +290,15 @@ impl ConfigError {
             Self::EmptyVirtualMaxResolution { .. } => Some("capture.virtual_max_resolution"),
             Self::VirtualMaxRefreshOutOfRange(_) => Some("capture.virtual_max_refresh_hz"),
             Self::VirtualMinResolutionOutOfRange { .. } => Some("capture.virtual_min_resolution"),
+
             Self::VirtualResizeIntervalOutOfRange(_) => {
                 Some("capture.virtual_resize_min_interval_ms")
             }
+
             Self::VirtualFirstFrameTimeoutOutOfRange(_) => {
                 Some("capture.virtual_first_frame_timeout_ms")
             }
+
             Self::GameIdleOutOfRange(_) => Some("capture.game.idle_ms"),
             Self::EmptyGameSocket => Some("capture.game.socket"),
             Self::DisplayDebounceOutOfRange(_) => Some("video.display_debounce_ms"),
@@ -317,15 +320,19 @@ impl ConfigError {
             Self::PacingWindowOutOfRange(_) => Some("network.pacing_window_percent"),
             Self::FrameThreadNiceOutOfRange(_) => Some("network.frame_thread_nice"),
             Self::RtkitPriorityOutOfRange(_) => Some("network.rtkit_priority"),
+
             Self::ZeroKeepaliveInterval | Self::KeepaliveNotBelowPeerTimeout { .. } => {
                 Some("network.keepalive_interval_ms")
             }
+
             Self::ZeroAdaptiveBitrateFloor => Some("network.adaptive_bitrate_floor_kbps"),
             Self::ZeroAdaptiveBitrateStep => Some("network.adaptive_bitrate_step_kbps"),
             Self::ZeroAdaptiveBitrateWindow => Some("network.adaptive_bitrate_window_ms"),
+
             Self::AdaptiveBitrateBackoffOutOfRange(_) => {
                 Some("network.adaptive_bitrate_backoff_percent")
             }
+
             Self::ZeroBitrateHintMin => Some("network.bitrate_hint_min_kbps"),
             Self::ZeroVbvFrames => Some("video.vbv_frames"),
             Self::ZeroDecodeQueue => Some("video.decode_queue_frames"),
@@ -340,9 +347,11 @@ impl ConfigError {
             Self::ClipboardMaxBytesOutOfRange(_) => Some("input.clipboard_max_bytes"),
             Self::HotkeyChordShadowsRelease { .. } => Some("input.hotkey_chord"),
             Self::HotkeyKeyReused { field, .. } => Some(*field),
+
             Self::EscapeIndicatorNotBelowHold { .. } => {
                 Some("input.escape_hold_indicator_delay_ms")
             }
+
             Self::LinkTestStepOutOfRange(_) => Some("network.link_test_step_ms"),
             Self::LinkTestStartOutOfRange { .. } => Some("network.link_test_start_mbps"),
             Self::LinkTestMaxOutOfRange(_) => Some("network.link_test_max_mbps"),
@@ -359,12 +368,15 @@ impl ConfigError {
             Self::AudioFecOverheadOutOfRange(_) => Some("audio.fec_overhead_percent"),
             Self::ZeroMicrophoneBitrate => Some("audio.microphone.bitrate_kbps"),
             Self::MicrophoneJitterBufferOutOfRange(_) => Some("audio.microphone.jitter_buffer_ms"),
+
             Self::MicrophoneFecOverheadOutOfRange(_) => {
                 Some("audio.microphone.fec_overhead_percent")
             }
+
             Self::EmptyDeviceName | Self::DeviceNameTooLong { .. } => {
                 Some("audio.microphone.output_device")
             }
+
             Self::DecoderThreadsOutOfRange(_) => Some("video.decoder.threads"),
             Self::AutoDetectWaitOutOfRange(_) => Some("video.auto_detect_wait_ms"),
             Self::Read { .. }

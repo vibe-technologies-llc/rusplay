@@ -109,6 +109,7 @@ impl Reassembler {
         for pending in self.pending.drain(..) {
             self.spare.reclaim(pending, &self.limits);
         }
+
         self.floor = None;
         self.newest = None;
         self.carries_parity = false;
@@ -153,6 +154,7 @@ impl Reassembler {
 
         let inserted = match packet {
             Packet::Data(payload) => pending.insert_data(&header, payload, &self.limits),
+
             Packet::Parity(fec, parity) => {
                 pending.insert_parity(&header, &fec, parity, &self.limits, &mut self.spare)
             }
@@ -164,12 +166,14 @@ impl Reassembler {
 
         let inserted = match outcome {
             Ok(inserted) => inserted,
+
             Err(error) => {
                 if is_new {
                     self.spare.reclaim(pending, &self.limits);
                 } else {
                     self.insert_pending(pending);
                 }
+
                 return Err(error);
             }
         };
@@ -182,7 +186,9 @@ impl Reassembler {
                 self.insert_pending(pending);
                 Ok(())
             }
+
             Inserted::New if pending.is_complete() => self.complete(pending, events),
+
             Inserted::New => {
                 self.insert_pending(pending);
                 self.enforce_window(events);
@@ -216,6 +222,7 @@ impl Reassembler {
 
         if stream == StreamKind::Fec {
             let (fec, parity) = FecHeader::parse(payload)?;
+
             if fec.protects == self.stream {
                 return Ok(Packet::Parity(fec, parity));
             }
@@ -241,9 +248,11 @@ impl Reassembler {
         if self.carries_parity || matches!(packet, Packet::Data(_)) {
             return;
         }
+
         self.carries_parity = true;
 
         let newest = self.newest;
+
         if let Some(awaiting_parity) = self
             .pending
             .iter_mut()
@@ -258,8 +267,10 @@ impl Reassembler {
         let superseded = match self.newest {
             Some(newest) if newest == frame => false,
             Some(newest) if is_newer(newest, frame) => true,
+
             _ => {
                 self.newest = Some(frame);
+
                 for older in self
                     .pending
                     .iter_mut()
@@ -297,6 +308,7 @@ impl Reassembler {
                 count,
             });
         }
+
         self.next_sequence = Some(sequence.wrapping_add(1));
     }
 
@@ -361,12 +373,15 @@ impl Reassembler {
                     let _ = recycle.try_send(bytes);
                 });
                 self.stats.frames_completed += 1;
+
                 if assembled.recovered_fragments > 0 {
                     self.stats.frames_recovered += 1;
                 }
+
                 events.push(ReassemblyEvent::Frame(assembled));
                 Ok(())
             }
+
             Err(error) => {
                 self.stats.frames_lost += 1;
                 events.push(ReassemblyEvent::FrameLost { frame });
@@ -437,6 +452,7 @@ impl SpareStorage {
         if self.block_lists.len() < max_lists {
             self.block_lists.push(std::mem::take(&mut pending.blocks));
         }
+
         if self.flags.len() < max_lists {
             let mut have = std::mem::take(&mut pending.have);
 
@@ -579,6 +595,7 @@ impl PendingFrame {
         if is_last {
             self.last_len = Some(payload.len());
         }
+
         self.store(index, payload);
         self.have[usize::from(index)] = true;
         self.present += 1;
@@ -601,6 +618,7 @@ impl PendingFrame {
 
             self.buffer[tail_start..].fill(0);
             self.prepared = true;
+
             if let Some(tail) = self.tail.take() {
                 let start = (usize::from(count) - 1) * shard_len;
 
@@ -789,6 +807,7 @@ impl PendingFrame {
             {
                 continue;
             }
+
             self.blocks[position].decoded_with = received;
 
             let present = range
@@ -838,6 +857,7 @@ impl PendingFrame {
                 self.buffer.truncate(total);
                 self.buffer
             }
+
             _ => self.tail.take().unwrap_or_default(),
         };
 
@@ -1829,6 +1849,7 @@ mod tests {
 
             datagrams.append(&mut header_bytes);
         }
+
         for (offset, datagram) in datagrams.iter_mut().enumerate() {
             let mut header = PacketHeader::read(datagram).unwrap();
 
@@ -2089,6 +2110,7 @@ mod tests {
                 if cut < PacketHeader::SIZE {
                     assert!(pushed.is_err());
                 }
+
                 rx.poll_timeouts(Instant::now() + Duration::from_secs(1), &mut events);
 
                 assert_eq!(rx.pending_frames(), 0);

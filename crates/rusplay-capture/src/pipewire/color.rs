@@ -88,10 +88,13 @@ fn transfer(id: u32) -> Result<TransferFunction, CaptureError> {
         sys::SPA_VIDEO_TRANSFER_UNKNOWN | sys::SPA_VIDEO_TRANSFER_SRGB => {
             Ok(TransferFunction::Srgb)
         }
+
         sys::SPA_VIDEO_TRANSFER_GAMMA10 => Ok(TransferFunction::Linear),
+
         sys::SPA_VIDEO_TRANSFER_GAMMA22 | sys::SPA_VIDEO_TRANSFER_ADOBERGB => {
             Ok(TransferFunction::Gamma22)
         }
+
         sys::SPA_VIDEO_TRANSFER_BT709
         | sys::SPA_VIDEO_TRANSFER_BT601
         | sys::SPA_VIDEO_TRANSFER_SMPTE240M
@@ -106,19 +109,25 @@ fn transfer(id: u32) -> Result<TransferFunction, CaptureError> {
 fn primaries(id: u32, transfer: TransferFunction) -> Result<ColorPrimaries, CaptureError> {
     let named = match id {
         sys::SPA_VIDEO_COLOR_PRIMARIES_UNKNOWN if transfer.is_hdr() => ColorPrimaries::Bt2020,
+
         sys::SPA_VIDEO_COLOR_PRIMARIES_UNKNOWN | sys::SPA_VIDEO_COLOR_PRIMARIES_BT709 => {
             ColorPrimaries::Bt709
         }
+
         sys::SPA_VIDEO_COLOR_PRIMARIES_BT2020 => ColorPrimaries::Bt2020,
+
         sys::SPA_VIDEO_COLOR_PRIMARIES_SMPTE170M | sys::SPA_VIDEO_COLOR_PRIMARIES_SMPTE240M => {
             ColorPrimaries::Bt601_525
         }
+
         sys::SPA_VIDEO_COLOR_PRIMARIES_BT470BG => ColorPrimaries::Bt601_625,
         sys::SPA_VIDEO_COLOR_PRIMARIES_SMPTERP431 => ColorPrimaries::DciP3,
         sys::SPA_VIDEO_COLOR_PRIMARIES_SMPTEEG432 => ColorPrimaries::DisplayP3,
+
         sys::SPA_VIDEO_COLOR_PRIMARIES_ADOBERGB => {
             ColorPrimaries::Custom(Chromaticities::ADOBE_RGB)
         }
+
         sys::SPA_VIDEO_COLOR_PRIMARIES_BT470M => ColorPrimaries::Custom(Chromaticities::BT470M),
         sys::SPA_VIDEO_COLOR_PRIMARIES_FILM => ColorPrimaries::Custom(Chromaticities::GENERIC_FILM),
         sys::SPA_VIDEO_COLOR_PRIMARIES_EBU3213 => ColorPrimaries::Custom(Chromaticities::EBU3213),

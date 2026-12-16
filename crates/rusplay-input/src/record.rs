@@ -57,9 +57,11 @@ impl StateRecord {
                 Self::Pads(_) => PADS_LEN,
                 Self::Pad { .. } => PAD_LEN,
                 Self::PadSensor { .. } => PAD_SENSOR_LEN,
+
                 Self::PadTouchpad { fingers, .. } => {
                     PAD_TOUCHPAD_HEADER_LEN + finger_count(fingers) * FINGER_LEN
                 }
+
                 Self::Locks(_) => LOCKS_LEN,
                 Self::Touches(_) => TOUCHES_LEN,
             }
@@ -72,22 +74,27 @@ impl StateRecord {
                 out.push(TAG_KEYS);
                 encode_key_set(keys, out);
             }
+
             Self::Buttons(buttons) => {
                 out.push(TAG_BUTTONS);
                 encode_key_set(buttons, out);
             }
+
             Self::Pads(mask) => {
                 out.push(TAG_PADS);
                 out.extend_from_slice(&mask.to_le_bytes());
             }
+
             Self::Pad { slot, state } => {
                 out.push(TAG_PAD);
                 out.push(*slot);
                 out.extend_from_slice(&state.buttons.to_le_bytes());
+
                 for axis in state.axes {
                     out.extend_from_slice(&axis.to_le_bytes());
                 }
             }
+
             Self::PadSensor {
                 slot,
                 sensor,
@@ -96,23 +103,28 @@ impl StateRecord {
                 out.push(TAG_PAD_SENSOR);
                 out.push(*slot);
                 out.push(sensor_kind_byte(*sensor));
+
                 for value in values {
                     out.extend_from_slice(&value.to_le_bytes());
                 }
             }
+
             Self::PadTouchpad { slot, fingers } => {
                 out.push(TAG_PAD_TOUCHPAD);
                 out.push(*slot);
                 out.push(finger_mask(fingers));
+
                 for (x, y) in fingers.iter().flatten() {
                     out.extend_from_slice(&x.to_le_bytes());
                     out.extend_from_slice(&y.to_le_bytes());
                 }
             }
+
             Self::Locks(locks) => {
                 out.push(TAG_LOCKS);
                 out.push(locks.to_bits());
             }
+
             Self::Touches(touches) => {
                 out.push(TAG_TOUCHES);
                 out.extend_from_slice(&touches.bits().to_le_bytes());
@@ -125,6 +137,7 @@ impl StateRecord {
             TAG_KEYS => Ok(Self::Keys(decode_key_set(reader)?)),
             TAG_BUTTONS => Ok(Self::Buttons(decode_key_set(reader)?)),
             TAG_PADS => Ok(Self::Pads(reader.u16()?)),
+
             TAG_PAD => {
                 let slot = pad_slot(reader.u8()?)?;
 
@@ -139,6 +152,7 @@ impl StateRecord {
 
                 Ok(Self::Pad { slot, state })
             }
+
             TAG_PAD_SENSOR => {
                 let slot = pad_slot(reader.u8()?)?;
                 let sensor = decode_sensor_kind(reader.u8()?)?;
@@ -154,6 +168,7 @@ impl StateRecord {
                     values,
                 })
             }
+
             TAG_PAD_TOUCHPAD => {
                 let slot = pad_slot(reader.u8()?)?;
                 let mask = reader.u8()?;
@@ -172,6 +187,7 @@ impl StateRecord {
 
                 Ok(Self::PadTouchpad { slot, fingers })
             }
+
             TAG_TOUCHES => Ok(Self::Touches(TouchSet::from_bits(reader.u16()?))),
             TAG_LOCKS => Ok(Self::Locks(LockState::from_bits(reader.u8()?)?)),
             tag => Err(InputError::WireUnknownTag(tag)),
@@ -214,6 +230,7 @@ const fn finger_count(fingers: &PadFingers) -> usize {
         if fingers[index].is_some() {
             count += 1;
         }
+
         index += 1;
     }
 

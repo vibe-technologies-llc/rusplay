@@ -87,12 +87,14 @@ impl AudioSource for Tone {
             thread::sleep(timeout);
             return Ok(false);
         }
+
         thread::sleep(wait);
 
         for pair in frame.as_chunks_mut::<2>().0 {
             pair.fill((self.phase * TONE_STEP).sin() * TONE_AMPLITUDE);
             self.phase += 1.0;
         }
+
         self.next += self.interval;
 
         Ok(true)
@@ -352,6 +354,7 @@ fn stream_through_the_real_client(encoder: VideoEncoderConfig) {
         publish(&publisher, cursor_update(step, None));
         thread::sleep(Duration::from_millis(5));
     }
+
     press_held_key(&stream, &injected, deadline);
 
     let frame = latest.take().unwrap();
@@ -398,6 +401,7 @@ fn stream_through_the_real_client(encoder: VideoEncoderConfig) {
 
     assert_eq!((image.width, image.height), (4, 4));
     assert!(image.rgba.iter().all(|byte| *byte == CURSOR_FILL));
+
     for channel in &corner[..3] {
         assert!(
             (channel - GREY_LINEAR).abs() < LINEAR_TOLERANCE,
@@ -646,6 +650,7 @@ fn stream_until_the_client_steers(host_kbps: u32, client_kbps: u32) -> Option<St
     let mut config = host_config(VideoEncoderConfig::Vaapi(VaapiConfig::default()));
 
     config.video.bitrate_kbps = host_kbps;
+
     if !supported(&config) {
         return None;
     }
@@ -803,6 +808,7 @@ fn clipboard_text_crosses_both_ways_without_echoing_through_the_real_host_and_cl
     let mut config = host_config(VideoEncoderConfig::SvtAv1(SvtAv1Config::default()));
 
     clipboard_config(&mut config, 4096);
+
     if !supported(&config) {
         return;
     }

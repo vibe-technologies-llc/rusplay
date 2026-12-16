@@ -5007,9 +5007,11 @@ pub(crate) fn rav1d_cdf_thread_update(
             m.uv_mode[k]
         );
     }
+
     for k in 0..BlockLevel::COUNT {
         update_cdf_2d!(4, dav1d_partition_type_count[k] as usize, m.partition[k]);
     }
+
     update_cdf_2d!(6, 15, m.cfl_alpha);
     update_cdf_2d!(2, 15, m.txtp_inter1);
     update_cdf_1d!(11, m.txtp_inter2.0);
@@ -5020,14 +5022,17 @@ pub(crate) fn rav1d_cdf_thread_update(
     update_cdf_1d!(4, m.filter_intra.0);
     update_cdf_2d!(3, SegmentId::COUNT - 1, m.seg_id);
     update_cdf_3d!(2, 7, 6, m.pal_sz);
+
     for l in 0..2 {
         for k in 0..7 {
             update_cdf_2d!(5, k + 1, m.color_map[l][k]);
         }
     }
+
     for k in 0..TxfmSize::NUM_SQUARE - 1 {
         update_cdf_2d!(3, cmp::min(k + 1, 2), m.txsz[k]);
     }
+
     update_cdf_1d!(3, m.delta_q.0);
     update_cdf_2d!(5, 3, m.delta_lf);
     update_cdf_1d!(2, m.restore_switchable.0);
@@ -5088,6 +5093,7 @@ pub(crate) fn rav1d_cdf_thread_update(
         update_cdf_1d!(3, mv.comp[k].class_n_fp.0);
         update_cdf_1d!(1, mv.comp[k].class_n_hp);
     }
+
     update_cdf_1d!(MVJoint::all().bits() as usize, mv.joint.0);
 }
 

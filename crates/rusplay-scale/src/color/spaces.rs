@@ -44,6 +44,7 @@ impl WorkingSpace {
                 let white = OKLAB_XYZ_TO_LMS.apply(Chromaticities::BT709.white().xyz());
                 Matrix3::diagonal(white.map(f64::recip)) * OKLAB_XYZ_TO_LMS
             }
+
             Self::Ictcp => scaled(ICTCP_RGB_TO_LMS) * Chromaticities::BT2020.xyz_to_rgb(),
         }
     }
@@ -53,6 +54,7 @@ impl WorkingSpace {
             Self::Ictcp => {
                 lms.map(|value| value.signum() * pq_from_nits((value * pq_scale).abs() * MAX_NITS))
             }
+
             Self::Oklab => lms.map(f64::cbrt),
         }
     }

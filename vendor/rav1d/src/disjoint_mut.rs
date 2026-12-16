@@ -599,7 +599,9 @@ impl Display for Bounds {
         if start != 0 {
             write!(f, "{start}")?;
         }
+
         write!(f, "..")?;
+
         if end != usize::MAX {
             write!(f, "{end}")?;
         }
@@ -743,9 +745,11 @@ where
                 if start > end {
                     panic!("slice index starts at {start} but ends at {end}");
                 }
+
                 if end > len {
                     panic!("range end index {end} out of range for slice of length {len}");
                 }
+
                 unreachable!();
             }
 
@@ -858,6 +862,7 @@ mod debug {
             let mutable = if *mutable { "&mut" } else { "   &" };
 
             write!(f, "{mutable} _[{bounds}] on {thread:?} at {location}")?;
+
             if backtrace.status() == BacktraceStatus::Captured {
                 write!(f, ":\nstack backtrace:\n{backtrace}")?;
             }
@@ -893,6 +898,7 @@ mod debug {
             for existing in mut_bounds.iter() {
                 current.check_overlaps(existing);
             }
+
             mut_bounds.push(current);
         }
 
@@ -903,6 +909,7 @@ mod debug {
             for existing in mut_bounds.iter() {
                 current.check_overlaps(existing);
             }
+
             self.bounds.immutable.lock().push(current);
         }
 

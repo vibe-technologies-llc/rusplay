@@ -19,6 +19,7 @@ impl ShmPool {
         let idle = Arc::clone(&self.idle);
         ShmBytes::recycled(bytes, move |bytes| {
             let mut idle = idle.lock();
+
             if idle.len() < RETAINED_BUFFERS {
                 idle.push(bytes);
             }

@@ -30,6 +30,7 @@ impl Listener {
                 source,
             })?;
         }
+
         remove_stale(path)?;
 
         let bind_error = |source| ControlError::Bind {
@@ -93,10 +94,12 @@ fn read_token_line(mut stream: &Stream) -> io::Result<String> {
 
     while line.len() <= TOKEN_TEXT_LEN {
         stream.read_exact(&mut byte)?;
+
         if byte[0] == b'\n' {
             return String::from_utf8(line)
                 .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied));
         }
+
         line.push(byte[0]);
     }
 

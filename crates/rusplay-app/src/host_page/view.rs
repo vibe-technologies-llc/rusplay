@@ -47,6 +47,7 @@ impl HostPageView {
         let poller = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
+
                 if this.update(cx, Self::poll).is_err() {
                     break;
                 }
@@ -76,9 +77,11 @@ impl HostPageView {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.reload_launch_preference();
+
         if self.model.phase() == Phase::Stopped {
             self.reopen_clients();
         }
+
         cx.notify();
     }
 
@@ -90,6 +93,7 @@ impl HostPageView {
 
     pub fn shutdown(&mut self) {
         self.restart_when_stopped = false;
+
         if let Some(handle) = self.handle.take() {
             handle.stop();
             self.model.stopped();
@@ -98,15 +102,18 @@ impl HostPageView {
 
     pub fn apply_saved_settings(&mut self, cx: &mut Context<Self>) {
         self.reload_launch_preference();
+
         if !self.model.restarts_for_saved_settings() {
             self.refresh(cx);
             return;
         }
 
         self.restart_when_stopped = true;
+
         if self.model.phase() == Phase::Running {
             self.stop(cx);
         }
+
         cx.emit(NoticeRaised(Notice::Info(
             "Restarting the host so the saved settings apply".to_owned(),
         )));
@@ -121,6 +128,7 @@ impl HostPageView {
     fn set_launch_on_start(&mut self, enabled: bool, cx: &mut Context<Self>) {
         let mut config = match hosting::load_host_config(&self.environment) {
             Ok(config) => config,
+
             Err(error) => {
                 cx.emit(NoticeRaised(Notice::Failure(format!(
                     "Could not update hosting on launch: {}",
@@ -142,6 +150,7 @@ impl HostPageView {
                 self.launch_on_start = enabled;
                 cx.emit(HostLaunchPreference(enabled));
             }
+
             Err(error) => cx.emit(NoticeRaised(Notice::Failure(format!(
                 "Could not update hosting on launch: {}",
                 error_chain(&error)
@@ -162,6 +171,7 @@ impl HostPageView {
                 self.clients = Some(clients);
                 self.reload_paired();
             }
+
             Err(error) => {
                 self.clients_error = Some(format!(
                     "Paired clients are unavailable: {}",
@@ -183,7 +193,9 @@ impl HostPageView {
                 self.paired = list;
                 true
             }
+
             Ok(_) => false,
+
             Err(error) => {
                 let message = format!("Paired clients are unavailable: {}", error_chain(&error));
                 let changed = self.clients_error.as_deref() != Some(&message);
@@ -233,16 +245,19 @@ impl HostPageView {
                 self.clients_error = clients.exposure();
                 self.clients = Some(clients);
                 self.reload_paired();
+
                 if self.restart_when_stopped {
                     self.stop(cx);
                     cx.notify();
                     return;
                 }
+
                 cx.emit(NoticeRaised(Notice::Info(format!(
                     "Hosting on port {}",
                     self.model.address().map_or(0, |address| address.port())
                 ))));
             }
+
             Err(error) => {
                 self.restart_when_stopped = false;
                 self.model.start_failed();
@@ -299,9 +314,11 @@ impl HostPageView {
             self.start(cx);
             return;
         }
+
         if !failed {
             cx.emit(NoticeRaised(Notice::Info("Host stopped".to_owned())));
         }
+
         cx.notify();
     }
 
@@ -327,6 +344,7 @@ impl HostPageView {
         if let Some(handle) = &self.handle {
             handle.renew_pin();
         }
+
         cx.notify();
     }
 
@@ -338,6 +356,7 @@ impl HostPageView {
         if let Some(handle) = &self.handle {
             handle.disconnect();
         }
+
         cx.notify();
     }
 
@@ -351,6 +370,7 @@ impl HostPageView {
                 "Revoked {name}. A client already streaming stays until it leaves"
             )),
             Ok(false) => Notice::Info(format!("{name} was already revoked")),
+
             Err(error) => {
                 Notice::Failure(format!("Could not revoke {name}: {}", error_chain(&error)))
             }
@@ -371,9 +391,11 @@ impl HostPageView {
             for event in handle.poll_events() {
                 ended |= matches!(event, HostEvent::Stopped(_));
                 write_json_line(self.json.as_mut(), handle, &event, now);
+
                 if let Some(notice) = self.model.apply(&event, now) {
                     cx.emit(NoticeRaised(notice));
                 }
+
                 changed = true;
             }
 
@@ -386,6 +408,7 @@ impl HostPageView {
             {
                 println!("{line}");
             }
+
             changed |= self.model.observe(stream.as_ref(), now);
             changed |= self.model.pairing().is_some();
 
@@ -404,6 +427,7 @@ impl HostPageView {
         if let Some(handle) = self.handle.take() {
             handle.stop();
         }
+
         self.model.stopped();
     }
 
@@ -553,6 +577,7 @@ impl HostPageView {
                     )
                     .into_any_element()
             }
+
             None => div()
                 .text_sm()
                 .text_color(theme::text_muted())
@@ -604,6 +629,7 @@ impl HostPageView {
 
             rows.push(value_row("Stream", format, color));
         }
+
         if let Some(rates) = self.model.rates() {
             rows.extend(
                 rates
@@ -757,12 +783,15 @@ fn write_json_line(
 
     match event {
         HostEvent::ClientAdmitted { .. } => json.admitted(now),
+
         HostEvent::ClientLeft { .. } => {
             let ended = handle.ended_stream();
+
             if let Some(line) = json.left(ended.as_ref().map(|live| &live.stats)) {
                 println!("{line}");
             }
         }
+
         _ => {}
     }
 }

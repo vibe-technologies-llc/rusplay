@@ -87,6 +87,7 @@ impl SignalledColor {
             AV1_CHROMA_POSITION_VERTICAL | AV1_CHROMA_POSITION_COLOCATED => {
                 Some(ChromaSiting::Left)
             }
+
             _ => None,
         };
 
@@ -102,18 +103,23 @@ impl SignalledColor {
         if let Some(primaries) = self.primaries {
             space.primaries = primaries;
         }
+
         if let Some(transfer) = self.transfer {
             space.transfer = transfer;
         }
+
         if let Some(matrix) = self.matrix {
             space.matrix = Some(matrix);
         }
+
         if let Some(range) = self.range {
             space.range = range;
         }
+
         if let Some(mastering) = self.mastering {
             space.hdr.mastering = Some(mastering);
         }
+
         if let Some(content_light) = self.content_light {
             space.hdr.content_light = Some(content_light);
         }
@@ -179,6 +185,7 @@ mod tests {
         for left in [0, 2, 4] {
             assert_eq!(siting(left), Some(ChromaSiting::Left));
         }
+
         for center in [1, 3, 5] {
             assert_eq!(siting(center), Some(ChromaSiting::Center));
         }

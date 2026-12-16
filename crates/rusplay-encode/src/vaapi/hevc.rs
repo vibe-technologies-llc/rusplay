@@ -258,15 +258,19 @@ impl HevcStream {
         rbsp.flag(false);
         rbsp.flag(false);
         rbsp.flag(true);
+
         match self.profile.range_extension_flags() {
             Some(flags) => {
                 for flag in flags {
                     rbsp.flag(flag);
                 }
+
                 rbsp.bits(0, 34);
             }
+
             None => rbsp.bits(0, 43),
         }
+
         rbsp.flag(false);
         rbsp.bits(u64::from(self.level.id), 8);
     }
@@ -322,18 +326,22 @@ impl HevcStream {
         self.profile_tier_level(&mut rbsp);
         rbsp.ue(0);
         rbsp.ue(chroma_format);
+
         if chroma_format == 3 {
             rbsp.flag(false);
         }
+
         rbsp.ue(self.coded_width);
         rbsp.ue(self.coded_height);
         rbsp.flag(self.cropped());
+
         if self.cropped() {
             rbsp.ue(0);
             rbsp.ue(self.crop_right);
             rbsp.ue(0);
             rbsp.ue(self.crop_bottom);
         }
+
         rbsp.ue(self.depth_minus8());
         rbsp.ue(self.depth_minus8());
         rbsp.ue(LOG2_MAX_POC_LSB - 4);
@@ -359,15 +367,19 @@ impl HevcStream {
         rbsp.ue(0);
         rbsp.ue(0);
         rbsp.flag(true);
+
         if long_term {
             rbsp.flag(false);
             rbsp.ue(0);
             rbsp.ue(0);
         }
+
         rbsp.flag(long_term);
+
         if long_term {
             rbsp.ue(0);
         }
+
         rbsp.flag(false);
         rbsp.flag(false);
 
@@ -459,6 +471,7 @@ impl HevcStream {
             .collect();
 
         rbsp.ue(u32::try_from(pictures.len()).unwrap_or(0));
+
         for (held, used) in pictures {
             rbsp.bits(
                 u64::try_from(held.order & POC_LSB_MASK).unwrap_or(0),
@@ -473,21 +486,25 @@ impl HevcStream {
         let mut rbsp = BitWriter::new();
 
         rbsp.flag(true);
+
         if keyframe {
             rbsp.flag(false);
         }
+
         rbsp.ue(0);
         rbsp.ue(u32::from(if keyframe {
             SLICE_TYPE_I
         } else {
             SLICE_TYPE_P
         }));
+
         if !keyframe {
             rbsp.bits(
                 u64::try_from(order & POC_LSB_MASK).unwrap_or(0),
                 LOG2_MAX_POC_LSB,
             );
             rbsp.flag(true);
+
             if self.references.enabled() {
                 let set = if matches!(self.references.plan().reference, Reference::Previous(_)) {
                     SHORT_TERM_SET_PREVIOUS
@@ -499,12 +516,15 @@ impl HevcStream {
                 self.long_term_set(&mut rbsp);
             }
         }
+
         rbsp.flag(true);
         rbsp.flag(true);
+
         if !keyframe {
             rbsp.flag(false);
             rbsp.ue(5 - u32::from(MAX_MERGE_CANDIDATES));
         }
+
         rbsp.se(0);
         rbsp.flag(true);
         rbsp.trailing_bits();
@@ -586,9 +606,11 @@ impl HevcStream {
     fn reference_entry(&self) -> Option<ffi::VAPictureHEVC> {
         match self.references.plan().reference {
             Reference::Intra => None,
+
             Reference::Previous(held) => {
                 Some(Self::entry(held, ffi::VA_PICTURE_HEVC_RPS_ST_CURR_BEFORE))
             }
+
             Reference::LongTerm { held, .. } => Some(Self::entry(
                 held,
                 ffi::VA_PICTURE_HEVC_LONG_TERM_REFERENCE | ffi::VA_PICTURE_HEVC_RPS_LT_CURR,

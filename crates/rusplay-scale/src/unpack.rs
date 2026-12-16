@@ -70,9 +70,11 @@ impl RgbConvertSettings {
         if self.resolution.pixel_count() == 0 {
             return Err(ScaleError::EmptySource(self.resolution));
         }
+
         if !ANTIRINGING_RANGE.contains(&self.chroma_antiringing) {
             return Err(ScaleError::AntiringingOutOfRange(self.chroma_antiringing));
         }
+
         if let Some(deband) = &self.deband {
             deband.validate()?;
         }
@@ -86,9 +88,11 @@ impl RgbConvertSettings {
             (OutputLight::Encoded, _) | (OutputLight::Linear, TransferFunction::Linear) => {
                 Ok(TRANSFER_NONE)
             }
+
             (OutputLight::Linear, TransferFunction::Srgb) => Ok(TRANSFER_SRGB),
             (OutputLight::Linear, TransferFunction::Bt709) => Ok(TRANSFER_BT709),
             (OutputLight::Linear, TransferFunction::Gamma22) => Ok(TRANSFER_GAMMA22),
+
             (OutputLight::Linear, transfer @ (TransferFunction::Pq | TransferFunction::Hlg)) => {
                 Err(ScaleError::LinearOutputTransferUnsupported(transfer))
             }
@@ -139,6 +143,7 @@ impl RgbConvertSettings {
 
         match self.format.chroma {
             ChromaSubsampling::Yuv420 => geometry,
+
             ChromaSubsampling::Yuv422 | ChromaSubsampling::Yuv444 => {
                 geometry.with_identity_vertical()
             }
@@ -157,6 +162,7 @@ impl RgbConvertSettings {
 
         let horizontal = match self.format.chroma {
             ChromaSubsampling::Yuv444 => TapTable::identity(width),
+
             ChromaSubsampling::Yuv420 | ChromaSubsampling::Yuv422 => {
                 TapTable::build_with_phase(kernel, chroma_width, 2 * chroma_width, phase)
             }
@@ -265,6 +271,7 @@ impl RgbConverter {
         if settings == self.settings {
             return Ok(Reconfigured::Unchanged);
         }
+
         settings.validate()?;
 
         let layout = settings.frame_layout()?;
@@ -537,6 +544,7 @@ impl RgbConverter {
                     pipelines.destination_group(device, target)
                 })))
             }
+
             Fused::Lut(lut) => {
                 if self.settings.output != OutputLight::Encoded {
                     return Err(ScaleError::LutInputNotEncoded);
@@ -558,6 +566,7 @@ impl RgbConverter {
                     lut_target_group(device, &pipelines.unpack.lut.target_layout, target, lut)
                 })))
             }
+
             Fused::Chain(chain) => {
                 if self.settings.output != OutputLight::Encoded {
                     return Err(ScaleError::ChainInputNotEncoded);
@@ -657,6 +666,7 @@ fn stage_plane(
             );
             plane.view.clone()
         }
+
         _ => {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("rusplay-decoded-plane"),
@@ -864,6 +874,7 @@ impl UnpackPlan {
 
         let chroma_pass_size = match chroma_filter {
             ChromaFilterPass::Polar => size,
+
             ChromaFilterPass::Direct | ChromaFilterPass::Separable => {
                 (size.0, settings.chroma_size().1)
             }
@@ -949,6 +960,7 @@ impl UnpackPlan {
                 deband.encode(passes, source, encoder, input_group);
                 (UnpackSource::Debanded, &deband.input)
             }
+
             None => (source, input_group),
         };
         let chroma_passes = passes.chroma(source);
@@ -968,6 +980,7 @@ impl UnpackPlan {
                 self.chroma_pass_size,
             );
         }
+
         gpu::dispatch(
             encoder,
             "rusplay-unpack-rgb",
@@ -1251,6 +1264,7 @@ mod tests {
                 ..base
             });
         }
+
         assert_matches_reference(RgbConvertSettings {
             transfer: TransferFunction::Bt709,
             ..base
@@ -1332,6 +1346,7 @@ mod tests {
 
         assert_eq!(kernels.phase_rows, 2);
         assert_eq!(kernels.weights.len(), 4 * taps);
+
         for phase in 0..4 {
             let weights = &kernels.weights[phase * taps..(phase + 1) * taps];
             let offsets = &kernels.offsets[2 * phase * taps..2 * (phase + 1) * taps];

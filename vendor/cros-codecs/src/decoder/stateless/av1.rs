@@ -198,9 +198,11 @@ where
     fn decode_tile_group(&mut self, tile_group: TileGroupObu) -> anyhow::Result<()> {
         let picture = match self.codec.current_pic.as_mut() {
             Some(CurrentPicState::RegularFrame { backend_picture, .. }) => backend_picture,
+
             Some(CurrentPicState::ShowExistingFrame { .. }) => {
                 return Err(anyhow!("Broken stream: cannot decode a tile group for a frame with show_existing_frame set"));
             }
+
             None => {
                 return Err(anyhow!(
                 "Broken stream: cannot decode a tile group without first decoding a frame header"
@@ -241,6 +243,7 @@ where
                 }
                 (handle, header)
             }
+
             Some(CurrentPicState::ShowExistingFrame { header, handle }) => (handle, header),
             None => return Err(anyhow!("Broken stream: no picture to submit")),
         };
@@ -275,6 +278,7 @@ where
         if header.show_frame || show_existing_frame {
             match self.codec.highest_spatial_layer {
                 None => self.ready_queue.push(handle),
+
                 Some(highest_spatial_layer) => {
                     if header.obu_header.spatial_id >= highest_spatial_layer {
                         self.ready_queue.push(handle);
@@ -358,6 +362,7 @@ where
                                 .map_err(|err| DecodeError::ParseFrameError(err))?;
                             fh.frame_type == FrameType::KeyFrame
                         }
+
                         _ => false,
                     };
 
@@ -429,6 +434,7 @@ where
                     self.await_format_change(stream_info);
                 }
             }
+
             ParsedObu::FrameHeader(frame_header) => {
                 if self.codec.current_pic.is_some() {
                     /* submit this frame immediately, as we need to update the
@@ -436,11 +442,14 @@ where
                      * next frame */
                     self.submit_frame(timestamp)?;
                 }
+
                 self.decode_frame_header(frame_header, timestamp, alloc_cb)?;
             }
+
             ParsedObu::TileGroup(tile_group) => {
                 self.decode_tile_group(tile_group)?;
             }
+
             ParsedObu::Frame(frame) => {
                 let stream_info =
                     self.codec.stream_info.as_ref().ok_or(DecodeError::DecoderError(anyhow!(
@@ -458,23 +467,27 @@ where
 
                     self.backend.change_stream_info(&new_stream_info)?;
                 }
+
                 if self.codec.current_pic.is_some() {
                     /* submit this frame immediately, as we need to update the
                      * DPB and the reference info state *before* processing the
                      * next frame */
                     self.submit_frame(timestamp)?;
                 }
+
                 self.decode_frame(frame, timestamp, alloc_cb)?;
                 /* submit this frame immediately, as we need to update the
                  * DPB and the reference info state *before* processing the
                  * next frame */
                 self.submit_frame(timestamp)?;
             }
+
             ParsedObu::TileList => {
                 return Err(DecodeError::DecoderError(anyhow!(
                     "large tile scale mode is not supported"
                 )));
             }
+
             other => {
                 log::debug!("skipping OBU of type {:?}", other.obu_type());
             }

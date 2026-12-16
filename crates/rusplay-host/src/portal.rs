@@ -119,6 +119,7 @@ mod shared {
 
                     injector.follow_target(followed);
                     injector.attach_session(session);
+
                     match injector.wait_ready(READY_TIMEOUT) {
                         Ok(()) | Err(InputError::DevicesNotResumed) => {}
                         Err(error) => return Err(error.into()),
@@ -134,6 +135,7 @@ mod shared {
                     Err(error) => return Err(error),
                 }
             }
+
             None => None,
         };
 
@@ -198,6 +200,7 @@ mod shared {
         let opened =
             if super::restore_hid_the_prompt(used_token, wanted_input, restored_without_input) {
                 drop(first);
+
                 if let Some(store) = &store {
                     store.clear()?;
                 }

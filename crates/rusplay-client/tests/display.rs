@@ -13,6 +13,7 @@ fn the_compositor_describes_its_outputs() {
     };
 
     assert!(!outputs.is_empty());
+
     for output in outputs {
         let image = output.image.unwrap();
         let target = rusplay_client::resolve_target(&image, &DisplayTargetConfig::default());

@@ -250,6 +250,7 @@ where
                 (*self.error_cb.lock().unwrap())(C2Status::C2BadState);
                 return C2Status::C2BadState;
             }
+
             *state = C2State::C2Running;
         }
 
@@ -280,6 +281,7 @@ where
 
             match worker {
                 Ok(mut worker) => worker.process_loop(),
+
                 Err(msg) => {
                     log::debug!("Error instantiating C2Worker {}", msg);
                     *state.lock().unwrap() = C2State::C2Error;
@@ -307,6 +309,7 @@ where
                 let _ = worker_thread.join();
                 None
             }
+
             None => None,
         };
 

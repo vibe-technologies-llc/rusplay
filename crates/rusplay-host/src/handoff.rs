@@ -201,6 +201,7 @@ mod tests {
                         handoff.accepts(&config, resolution, &layout).is_ok(),
                         "{encoder:?} {format:?} {resolution}"
                     );
+
                     if format.depth != BitDepth::Eight {
                         assert_eq!(layout.sample_shift(), 16 - u32::from(format.depth.bits()));
                     }

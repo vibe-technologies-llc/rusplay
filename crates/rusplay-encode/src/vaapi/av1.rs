@@ -182,12 +182,15 @@ impl TileLayout {
 
     fn write(&self, header: &mut BitWriter) {
         header.flag(true);
+
         if self.cols_log2 < self.max_cols_log2 {
             header.flag(false);
         }
+
         if self.rows_log2 < self.max_rows_log2 {
             header.flag(false);
         }
+
         if self.cols_log2 > 0 || self.rows_log2 > 0 {
             header.bits(0, self.cols_log2 + self.rows_log2);
             header.bits(TILE_SIZE_BYTES - 1, 2);
@@ -337,6 +340,7 @@ impl Av1Stream {
                 recovery: false,
             };
         }
+
         if let Some(reference) = self.recovering_from {
             return FramePlan {
                 reference,
@@ -384,9 +388,11 @@ impl Av1Stream {
         header.bits(0, 5);
         header.bits(0, 12);
         header.bits(u64::from(self.level.id), 5);
+
         if self.level.id > 7 {
             header.flag(self.level.high_tier);
         }
+
         header.bits(u64::from(width_bits - 1), 4);
         header.bits(u64::from(height_bits - 1), 4);
         header.bits(u64::from(width - 1), width_bits);
@@ -410,9 +416,11 @@ impl Av1Stream {
         header.flag(false);
 
         header.flag(self.high_bitdepth());
+
         if self.profile == Av1Profile::Main {
             header.flag(false);
         }
+
         header.flag(true);
         header.bits(u64::from(colour_primaries(color.primaries)), 8);
         header.bits(u64::from(transfer_characteristics(color.transfer)), 8);
@@ -421,9 +429,11 @@ impl Av1Stream {
             8,
         );
         header.flag(full_range(color.range));
+
         if self.profile == Av1Profile::Main {
             header.bits(u64::from(self.info.siting.av1_chroma_position()), 2);
         }
+
         header.flag(false);
         header.flag(false);
         header.trailing_bits();
@@ -459,27 +469,33 @@ impl Av1Stream {
             2,
         );
         header.flag(true);
+
         if !keyframe {
             header.flag(false);
         }
+
         header.flag(false);
         header.flag(false);
         header.bits(u64::from(order_hint), ORDER_HINT_BITS);
+
         if keyframe {
             self.render_size(&mut header);
         } else {
             header.bits(0, 3);
             header.bits(u64::from(self.plan.refresh), 8);
             header.flag(false);
+
             for _ in 0..REFS_PER_FRAME {
                 header.bits(u64::try_from(self.plan.reference).unwrap_or(0), 3);
             }
+
             self.render_size(&mut header);
             header.flag(false);
             header.flag(false);
             header.bits(0, 2);
             header.flag(false);
         }
+
         header.flag(false);
 
         self.tiles.write(&mut header);
@@ -511,15 +527,19 @@ impl Av1Stream {
         offsets.cdef_bits = at(&header) - offsets.cdef;
 
         header.flag(true);
+
         if !keyframe {
             header.flag(false);
         }
+
         header.flag(false);
+
         if !keyframe {
             for _ in 0..REFS_PER_FRAME {
                 header.flag(false);
             }
         }
+
         header.trailing_bits();
 
         let bytes = obu(
@@ -606,9 +626,11 @@ impl Av1Stream {
                     *entry = slot.surface;
                 }
             }
+
             parameters.ref_frame_idx = [u8::try_from(self.plan.reference).unwrap_or(0); 7];
             parameters.ref_frame_ctrl_l0.value = LAST_FRAME_SEARCH;
         }
+
         for (slot, width) in parameters
             .width_in_sbs_minus_1
             .iter_mut()
@@ -616,6 +638,7 @@ impl Av1Stream {
         {
             *slot = u16::try_from(width - 1).unwrap_or(0);
         }
+
         for (slot, height) in parameters
             .height_in_sbs_minus_1
             .iter_mut()
@@ -700,6 +723,7 @@ impl Av1Stream {
             self.acknowledged = None;
             self.recovering_from = None;
         }
+
         self.plan = self.plan(picture.keyframe);
     }
 
@@ -725,13 +749,16 @@ impl Av1Stream {
                     *slot = None;
                 }
             }
+
             self.recovering_from = None;
         }
+
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if self.plan.refresh & (1 << index) != 0 {
                 *slot = Some(committed);
             }
         }
+
         self.next_output = output.next();
     }
 }

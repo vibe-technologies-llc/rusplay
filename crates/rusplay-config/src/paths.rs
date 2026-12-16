@@ -81,6 +81,7 @@ impl ConfigEnvironment {
             DirectoryConvention::Xdg => {
                 absolute(self.home.as_deref()).map(|home| home.join(HOME_CONFIG_DIRECTORY))
             }
+
             DirectoryConvention::Apple => absolute(self.home.as_deref()).map(|home| {
                 APPLE_SUPPORT_DIRECTORY
                     .iter()

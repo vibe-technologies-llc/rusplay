@@ -249,6 +249,7 @@ fn decoder_thread(
                         return None;
                     }
                 }
+
                 Ok(None) => {}
                 Err(error) => return Some(error),
             }
@@ -305,6 +306,7 @@ fn read_frame(
     if mode == Mode::Fenced {
         for plane in &planes {
             let fence = rusplay_scale::wait_for_writes(plane.fd, Duration::ZERO).unwrap();
+
             if fence == WriteFence::TimedOut {
                 late_fences += 1;
                 rusplay_scale::wait_for_writes(plane.fd, FENCE_TIMEOUT).unwrap();
@@ -373,8 +375,10 @@ fn run(
         let expected = records[pending.index].1;
 
         compared += 1;
+
         if actual != expected {
             wrong += 1;
+
             if wrong <= REPORTED_MISMATCHES {
                 let planes: Vec<_> = (0..3).filter(|&p| actual[p] != expected[p]).collect();
 
@@ -384,6 +388,7 @@ fn run(
                 );
             }
         }
+
         drop(pending.held);
     };
 
@@ -417,6 +422,7 @@ fn run(
             check(in_flight.pop_front().unwrap());
         }
     }
+
     while let Some(pending) = in_flight.pop_front() {
         check(pending);
     }
@@ -438,6 +444,7 @@ fn pipelined_hevc_import_matches_software_reference() {
     if let Some(device) = env::var_os("RUSPLAY_VAAPI_DEVICE") {
         config.device = PathBuf::from(device);
     }
+
     if !hardware::device_present(&config.device) {
         return;
     }

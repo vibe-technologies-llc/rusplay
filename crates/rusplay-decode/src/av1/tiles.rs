@@ -73,6 +73,7 @@ pub(super) fn tile_info(
     if cols > MAX_TILE_COLS {
         return Err(Av1SyntaxError::TileColumnsOutOfRange(cols));
     }
+
     if rows > MAX_TILE_ROWS {
         return Err(Av1SyntaxError::TileRowsOutOfRange(rows));
     }
@@ -86,6 +87,7 @@ pub(super) fn tile_info(
         if tile >= tiles {
             return Err(Av1SyntaxError::ContextUpdateTileOutOfRange { tile, tiles });
         }
+
         size_bytes = r.bits(2)? + 1;
     }
 
@@ -177,6 +179,7 @@ pub(super) fn tile_group(
                 remaining,
             });
         }
+
         r.skip_bytes(size)?;
     }
 

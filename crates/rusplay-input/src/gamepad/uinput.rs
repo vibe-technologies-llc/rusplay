@@ -117,17 +117,21 @@ impl UinputGamepad {
                         out.extend(restart);
                         upload.set_retval(0);
                     }
+
                     None => upload.set_retval(-Errno::INVAL.raw_os_error()),
                 }
             }
+
             EventSummary::UInput(request, UInputCode::UI_FF_ERASE, _) => {
                 let erase = self.device.process_ff_erase(request).map_err(feedback)?;
 
                 out.extend(self.rumble.erase(erase.effect_id()).ok().flatten());
             }
+
             EventSummary::ForceFeedback(_, code, count) => {
                 out.extend(self.rumble.play(u32::from(code.0), count).ok().flatten());
             }
+
             _ => {}
         }
 
@@ -180,6 +184,7 @@ impl UinputGamepad {
             let events: Vec<EvdevEvent> = match self.device.fetch_events() {
                 Ok(events) => events.collect(),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+
                 Err(source) => {
                     return Err(InputError::UinputFeedback {
                         slot: self.slot,
@@ -244,11 +249,13 @@ mod tests {
         loop {
             match Device::open(node) {
                 Ok(device) => return device,
+
                 Err(error) if Instant::now() < deadline => {
                     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
 
                     thread::sleep(Duration::from_millis(50));
                 }
+
                 Err(error) => panic!("opening {} failed: {error}", node.display()),
             }
         }
@@ -328,6 +335,7 @@ mod tests {
             gamepad.poll_rumble(&mut commands).unwrap();
             thread::sleep(Duration::from_millis(2));
         }
+
         game.join().unwrap();
         gamepad.poll_rumble(&mut commands).unwrap();
 

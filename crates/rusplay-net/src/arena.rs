@@ -113,6 +113,7 @@ impl DatagramArena {
         let bytes = &mut self.bytes[slot.start..end];
 
         header.write(bytes)?;
+
         if let Some(fec_header) = fec_header {
             fec_header.write(&mut bytes[BODY_START..])?;
         }
@@ -150,6 +151,7 @@ impl DatagramArena {
                 IoSlice::new(&self.bytes[slot.start..slot.start + slot.slot_len()]),
                 IoSlice::new(NO_SLICE),
             ],
+
             Seal::Unsealed | Seal::Pending => {
                 let (header, body) = self.plain(index);
 

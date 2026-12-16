@@ -124,9 +124,11 @@ impl VideoConfig {
                 hdr.reference_white_nits,
             ));
         }
+
         if !hdr.peak_in_range() {
             return Err(ConfigError::PeakLuminanceOutOfRange(hdr.peak_nits));
         }
+
         if let Some(mastering) = hdr.mastering.filter(|mastering| !mastering.is_ordered()) {
             return Err(ConfigError::MasteringLuminanceInverted {
                 min_nits: mastering.min_nits.nits(),
@@ -141,14 +143,17 @@ impl VideoConfig {
         if self.decode_queue_frames == 0 {
             return Err(ConfigError::ZeroDecodeQueue);
         }
+
         if !PRESENT_FRAME_LATENCY_RANGE.contains(&self.present_frame_latency) {
             return Err(ConfigError::PresentFrameLatencyOutOfRange(
                 self.present_frame_latency,
             ));
         }
+
         if self.present_margin_us > MAX_PRESENT_MARGIN_US {
             return Err(ConfigError::PresentMarginOutOfRange(self.present_margin_us));
         }
+
         if self.present_jitter_us > MAX_PRESENT_JITTER_US {
             return Err(ConfigError::PresentJitterOutOfRange(self.present_jitter_us));
         }
@@ -245,9 +250,11 @@ impl VideoEncoderConfig {
             Self::Vaapi(vaapi) => vaapi.rate_control.validate(),
             Self::Nvenc(nvenc) => nvenc.rate_control.validate(),
             Self::MediaFoundation(media) => media.rate_control.validate(),
+
             Self::SvtAv1(svt) if svt.preset > MAX_SVT_AV1_PRESET => {
                 Err(ConfigError::SvtAv1PresetOutOfRange(svt.preset))
             }
+
             Self::X264(_) | Self::X265(_) | Self::SvtAv1(_) => Ok(()),
         }
     }

@@ -38,12 +38,15 @@ fn wait_for(
 
     loop {
         seen.extend(service.poll_events());
+
         if seen.iter().any(&wanted) {
             return true;
         }
+
         if Instant::now() >= deadline {
             return false;
         }
+
         thread::sleep(POLL);
     }
 }
@@ -55,6 +58,7 @@ fn wait_until(done: impl Fn() -> bool) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
+
         thread::sleep(POLL);
     }
 

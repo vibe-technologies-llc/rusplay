@@ -45,6 +45,7 @@ impl ObuParser {
                 let length = av1::obu_length(data)?;
                 Ok(ObuAction::Drop(u32::try_from(length).unwrap_or(u32::MAX)))
             }
+
             process @ ObuAction::Process(_) => Ok(process),
         }
     }
@@ -55,6 +56,7 @@ impl ObuParser {
         if matches!(kind, ObuType::FrameHeader | ObuType::Frame) {
             self.admit_frame_header(obu.as_ref())?;
         }
+
         if kind == ObuType::SequenceHeader && av1::decoder_model_present(obu.as_ref())? {
             return Err(Av1SyntaxError::DecoderModelUnsupported.into());
         }
@@ -123,6 +125,7 @@ impl ObuParser {
         let _ = self.syntax.obu(&unit);
 
         let bytes = sequence_obu(payload);
+
         if let Ok(ObuAction::Process(obu)) = self.parser.read_obu(&bytes) {
             let _ = self.parser.parse_obu(obu);
         }
@@ -146,6 +149,7 @@ impl ObuParser {
                 "inter frame before a key frame refreshed the references",
             ));
         }
+
         if key_frame && first & SHOW_FRAME != 0 {
             self.references_valid = false;
         }
@@ -169,12 +173,15 @@ fn sequence_obu(payload: &[u8]) -> Vec<u8> {
         let byte = u8::try_from(size & LEB128_PAYLOAD_MASK).unwrap_or_default();
 
         size >>= LEB128_PAYLOAD_BITS;
+
         if size == 0 {
             bytes.push(byte);
             break;
         }
+
         bytes.push(byte | LEB128_CONTINUATION);
     }
+
     bytes.extend_from_slice(payload);
     bytes
 }

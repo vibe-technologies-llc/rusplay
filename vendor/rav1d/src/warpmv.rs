@@ -156,6 +156,7 @@ pub(crate) fn rav1d_find_affine_int(
         let dy = pts[1][1] - duy;
         let sx = pts[0][0] - sux;
         let sy = pts[0][1] - suy;
+
         if (sx - dx).abs() < 256 && (sy - dy).abs() < 256 {
             a[0][0] += (sx * sx >> 2) + sx * 2 + 8;
             a[0][1] += (sx * sy >> 2) + sx + sy + 4;
@@ -178,6 +179,7 @@ pub(crate) fn rav1d_find_affine_int(
     let mut idet = apply_sign64(idet, det);
 
     shift -= 16;
+
     if shift < 0 {
         idet <<= -shift;
         shift = 0;

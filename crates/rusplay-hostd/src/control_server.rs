@@ -84,12 +84,14 @@ impl ControlContext {
 
         match self.phase.get() {
             Phase::Starting => writeln!(body, "state starting").ok(),
+
             Phase::Pairing { opened, timeout } => {
                 let remaining = timeout.saturating_sub(opened.elapsed());
 
                 writeln!(body, "state pairing").ok();
                 writeln!(body, "window_remaining_s {}", remaining.as_secs()).ok()
             }
+
             Phase::Streaming { client } => writeln!(body, "state streaming {client}").ok(),
         };
 
@@ -170,9 +172,11 @@ impl ControlServer {
 impl Drop for ControlServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
+
         fs::remove_file(&self.path).ok();
     }
 }
@@ -185,7 +189,9 @@ fn accept_loop(listener: &Listener, context: &ControlContext, stop: &AtomicBool)
                     eprintln!("rusplay-hostd: control: {error}");
                 }
             }
+
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(ACCEPT_POLL),
+
             Err(error) => {
                 eprintln!("rusplay-hostd: control: {error}");
                 thread::sleep(RETRY_DELAY);
@@ -300,6 +306,7 @@ mod tests {
             if streaming.load(Ordering::Acquire) {
                 return Err(HostError::StreamActive);
             }
+
             requested.lock().push(pin);
 
             Ok(())

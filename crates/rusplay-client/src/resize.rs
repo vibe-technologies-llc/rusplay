@@ -55,6 +55,7 @@ impl DisplayAnnouncer {
     pub(crate) fn sent(&mut self, display: ClientDisplay, id: u32) {
         self.sent = display;
         self.in_flight = Some(id);
+
         if self.wanted.is_some_and(|wanted| wanted.display == display) {
             self.wanted = None;
         }

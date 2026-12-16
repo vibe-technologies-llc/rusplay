@@ -125,11 +125,14 @@ fn decomp_tx(
         let sub = t_dim.sub;
 
         decomp_tx(txa, sub, depth + 1, y_off * 2 + 0, x_off * 2 + 0, tx_masks);
+
         if t_dim.w >= t_dim.h {
             decomp_tx(txa, sub, depth + 1, y_off * 2 + 0, x_off * 2 + 1, tx_masks);
         }
+
         if t_dim.h >= t_dim.w {
             decomp_tx(txa, sub, depth + 1, y_off * 2 + 1, x_off * 2 + 0, tx_masks);
+
             if t_dim.w >= t_dim.h {
                 decomp_tx(txa, sub, depth + 1, y_off * 2 + 1, x_off * 2 + 1, tx_masks);
             }
@@ -207,6 +210,7 @@ fn mask_edges_inter(
 
         masks[1][by4][cmp::min(txa_x, a[x]) as usize][sidx].update(|it| it | smask as u16);
     }
+
     if !skip {
         // inner (tx) left|right edges
         for y in 0..h4 {
@@ -219,6 +223,7 @@ fn mask_edges_inter(
             // SAFETY: y < h4 and x == 0 so txa[0][1][y][0] is initialized.
             let step = unsafe { txa[0][1][y][0].assume_init() } as usize;
             let mut x = step;
+
             while x < w4 {
                 // SAFETY: x < w4 and y < h4 so txa[0][0][y][x] is initialized.
                 let rtx = unsafe { txa[0][0][y][x].assume_init() };
@@ -247,6 +252,7 @@ fn mask_edges_inter(
             // SAFETY: x < h4 and y == 0 so txa[1][1][0][x] is initialized.
             let step = unsafe { txa[1][1][0][x].assume_init() } as usize;
             let mut y = step;
+
             while y < h4 {
                 // SAFETY: x < w4 and y < h4 so txa[1][0][y][x] is initialized.
                 let btx = unsafe { txa[1][0][y][x].assume_init() };
@@ -326,6 +332,7 @@ fn mask_edges_intra(
         if inner[0] != 0 {
             masks[0][bx4 + x][twl4c as usize][0].update(|it| it | inner[0]);
         }
+
         if inner[1] != 0 {
             masks[0][bx4 + x][twl4c as usize][1].update(|it| it | inner[1]);
         }
@@ -343,6 +350,7 @@ fn mask_edges_intra(
         if inner[0] != 0 {
             masks[1][by4 + y][thl4c as usize][0].update(|it| it | inner[0]);
         }
+
         if inner[1] != 0 {
             masks[1][by4 + y][thl4c as usize][1].update(|it| it | inner[1]);
         }
@@ -414,6 +422,7 @@ fn mask_edges_chroma(
             if inner[0] != 0 {
                 masks[0][cbx4 + x][twl4c as usize][0].update(|it| it | inner[0]);
             }
+
             if inner[1] != 0 {
                 masks[0][cbx4 + x][twl4c as usize][1].update(|it| it | inner[1]);
             }
@@ -426,10 +435,12 @@ fn mask_edges_chroma(
         let t = 1u32 << cbx4;
         let inner = (((t as u64) << cw4) - (t as u64)) as u32;
         let inner = [(inner & ((1 << hmask) - 1)) as u16, (inner >> hmask) as u16];
+
         for y in (vstep..ch4).step_by(vstep) {
             if inner[0] != 0 {
                 masks[1][cby4 + y][thl4c as usize][0].update(|it| it | inner[0]);
             }
+
             if inner[1] != 0 {
                 masks[1][cby4 + y][thl4c as usize][1].update(|it| it | inner[1]);
             }
@@ -486,6 +497,7 @@ pub(crate) fn rav1d_create_lf_mask_intra(
                 lvl[0] = filter_level[0][0][0];
                 lvl[1] = filter_level[1][0][0];
             }
+
             level_cache_off += b4_stride;
         }
 
@@ -526,6 +538,7 @@ pub(crate) fn rav1d_create_lf_mask_intra(
             lvl[0] = filter_level[2][0][0];
             lvl[1] = filter_level[3][0][0];
         }
+
         level_cache_off += b4_stride;
     }
 
@@ -588,6 +601,7 @@ pub(crate) fn rav1d_create_lf_mask_inter(
                 lvl[0] = filter_level[0][r#ref][is_gmv];
                 lvl[1] = filter_level[1][r#ref][is_gmv];
             }
+
             level_cache_off += b4_stride;
         }
 
@@ -639,6 +653,7 @@ pub(crate) fn rav1d_create_lf_mask_inter(
             lvl[0] = filter_level[2][r#ref][is_gmv];
             lvl[1] = filter_level[3][r#ref][is_gmv];
         }
+
         level_cache_off += b4_stride;
     }
 
@@ -668,6 +683,7 @@ pub fn rav1d_calc_eih(lim_lut: &mut Av1FilterLUT, filter_sharpness: u8) {
             limit >>= sharp + 3 >> 2;
             limit = cmp::min(limit, 9 - sharp);
         }
+
         limit = cmp::max(limit, 1);
 
         lim_lut.i[level as usize] = limit;
@@ -697,6 +713,7 @@ fn calc_lf_value(
         let sh = (base >= 32) as c_int;
 
         lflvl_values[0] = [clip(base + mr_delta.ref_delta[0] as i32 * (1 << sh), 0, 63); 2];
+
         for r in 1..8 {
             for m in 0..2 {
                 let delta = mr_delta.mode_delta[m] + mr_delta.ref_delta[r];
@@ -746,6 +763,7 @@ pub(crate) fn rav1d_calc_lf_values(
     } else {
         None
     };
+
     for s in 0..n_seg {
         let segd = if hdr.segmentation.enabled != 0 {
             Some(&hdr.segmentation.seg_data.d[s])

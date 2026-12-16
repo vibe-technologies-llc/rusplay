@@ -299,6 +299,7 @@ impl fmt::Display for FormatSet {
             if index > 0 {
                 f.write_str(", ")?;
             }
+
             write!(f, "{format}")?;
         }
 
@@ -506,6 +507,7 @@ mod tests {
     #[test]
     fn a_fully_pinned_preference_ranks_exactly_like_closest_to() {
         let pool: Vec<CodecFormat> = CodecFormat::all().collect();
+
         for mask in [
             0x0005_5555_u32,
             0x0002_a2aa,
@@ -519,6 +521,7 @@ mod tests {
                 .filter(|(index, _)| mask & (1 << index) != 0)
                 .map(|(_, format)| *format)
                 .collect::<Vec<_>>());
+
             for preferred in CodecFormat::all() {
                 assert_eq!(
                     available.best_for(FormatPreference::pinned(preferred)),
@@ -726,6 +729,7 @@ mod tests {
 
         for bits in (0..=KNOWN_BITS).step_by(4099) {
             let candidates = FormatSet::from_bits(bits).unwrap();
+
             for preferred in CodecFormat::all() {
                 let chosen = candidates.closest_to(preferred);
 

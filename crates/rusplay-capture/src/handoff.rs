@@ -26,6 +26,7 @@ struct Shared<T> {
 impl<T> Shared<T> {
     fn wake(&self) {
         self.ready.notify_all();
+
         for signal in self.signals.lock().iter() {
             signal.raise();
         }
@@ -123,6 +124,7 @@ impl<T> Publisher<T> {
                     guard.superseded += 1;
                     combine(value, stale)
                 }
+
                 None => value,
             };
 
@@ -151,9 +153,11 @@ impl<T> Subscriber<T> {
             if let Some(value) = state.pending.take() {
                 return Some(value);
             }
+
             if state.closed {
                 return None;
             }
+
             self.shared.ready.wait(&mut state);
         }
     }
@@ -183,6 +187,7 @@ impl<T> Subscriber<T> {
         if waiting {
             signal.raise();
         }
+
         self.shared.signals.lock().push(signal);
     }
 

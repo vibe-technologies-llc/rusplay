@@ -117,6 +117,7 @@ fn backup2x8<BD: BitDepth>(
     let ss_hor = (layout != Rav1dPixelLayout::I444) as c_int;
 
     let x_off = x_off >> ss_hor;
+
     for y in 0..8 >> ss_ver {
         for pl in 1..3 {
             let uv_dst = &mut dst[pl][y];
@@ -186,6 +187,7 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
     let uv_stride: ptrdiff_t = BD::pxstride(f.cur.stride[1]);
 
     let mut bit = false;
+
     for by in (by_start..by_end).step_by(2) {
         let tf = tc.top_pre_cdef_toggle != 0;
         let by_idx = (by & 30) >> 1;
@@ -257,6 +259,7 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
                 uv_sec_lvl <<= bitdepth_min_8;
 
                 let mut bptrs = iptrs;
+
                 for bx in (sbx * sbsz..cmp::min((sbx + 1) * sbsz, f.bw)).step_by(2) {
                     if bx + 2 >= f.bw {
                         edges.remove(CdefEdgeFlags::HAVE_RIGHT);
@@ -275,11 +278,13 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
                         };
 
                         prev_flag = flag;
+
                         if !do_left.is_empty() && edges.contains(CdefEdgeFlags::HAVE_LEFT) {
                             // we didn't backup the prefilter data because it wasn't
                             // there, so do it here instead
                             backup2x8::<BD>(&mut lr_bak[bit as usize], &bptrs, 0, layout, do_left);
                         }
+
                         if edges.contains(CdefEdgeFlags::HAVE_RIGHT) {
                             // backup pre-filter data for next iteration
                             backup2x8::<BD>(&mut lr_bak[!bit as usize], &bptrs, 8, layout, flag);
@@ -357,6 +362,7 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
 
                         if y_pri_lvl != 0 {
                             let adj_y_pri_lvl = adjust_strength(y_pri_lvl, variance);
+
                             if adj_y_pri_lvl != 0 || y_sec_lvl != 0 {
                                 f.dsp.cdef.fb[0].call::<BD>(
                                     bptrs[0],
@@ -385,6 +391,7 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
                                 bd,
                             );
                         }
+
                         if uv_lvl != 0 {
                             if !(layout != Rav1dPixelLayout::I400) {
                                 unreachable!();
@@ -395,6 +402,7 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
                             } else {
                                 0
                             };
+
                             for pl in 1..=2 {
                                 let top_bot = if !have_tt {
                                     None
@@ -473,20 +481,24 @@ pub(crate) fn rav1d_cdef_brow<BD: BitDepth>(
                                 );
                             }
                         }
+
                         bit = !bit;
                         last_skip = false;
                     }
+
                     bptrs[0] += 8usize;
                     bptrs[1] += 8usize >> ss_hor;
                     bptrs[2] += 8usize >> ss_hor;
                     edges.insert(CdefEdgeFlags::HAVE_LEFT);
                 }
             }
+
             iptrs[0] += sbsz as usize * 4;
             iptrs[1] += sbsz as usize * 4 >> ss_hor;
             iptrs[2] += sbsz as usize * 4 >> ss_hor;
             edges.insert(CdefEdgeFlags::HAVE_LEFT);
         }
+
         ptrs[0] += 8 * ptrs[0].pixel_stride::<BD>();
         ptrs[1] += 8 * (ptrs[1].pixel_stride::<BD>() >> ss_ver);
         ptrs[2] += 8 * (ptrs[2].pixel_stride::<BD>() >> ss_ver);

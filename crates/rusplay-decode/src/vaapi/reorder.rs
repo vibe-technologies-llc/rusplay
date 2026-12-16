@@ -59,6 +59,7 @@ impl<T> Reorder<T> {
         }
 
         self.held.push((key, item));
+
         while self.held.len() > self.depth {
             self.release_earliest();
         }

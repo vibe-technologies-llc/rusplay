@@ -159,14 +159,17 @@ impl State {
             match command {
                 Command::Engage => core.engage(),
                 Command::Release => core.release(&mut out),
+
                 Command::SetMode(mode) => {
                     core.set_mode(mode);
                     Transition::Unchanged
                 }
+
                 Command::CycleMode => {
                     core.cycle_mode();
                     Transition::Unchanged
                 }
+
                 Command::HostCursor { visible } => {
                     core.observe_host_cursor(visible, Instant::now());
                     Transition::Unchanged
@@ -186,9 +189,11 @@ impl State {
         let advance = self.core.lock().advance(now, &mut out);
 
         self.apply(advance.transition);
+
         if advance.switched {
             self.sync_pointer_lock();
         }
+
         self.deliver(out);
     }
 
@@ -203,21 +208,27 @@ impl State {
         if let Some(relative) = self.relative.take() {
             relative.destroy();
         }
+
         if let Some(manager) = self.inhibit_manager.take() {
             manager.destroy();
         }
+
         if let Some(device) = self.shape_device.take() {
             device.destroy();
         }
+
         if let Some(manager) = self.shape_manager.take() {
             manager.destroy();
         }
+
         if let Some(pointer) = self.pointer.take().filter(|pointer| pointer.version() >= 3) {
             pointer.release();
         }
+
         if let Some(touch) = self.touch.take().filter(|touch| touch.version() >= 3) {
             touch.release();
         }
+
         if let Some(keyboard) = self
             .keyboard
             .take()
@@ -251,11 +262,13 @@ impl State {
                 self.inhibit_shortcuts();
                 self.hide_cursor();
             }
+
             Transition::Released => {
                 self.sync_pointer_lock();
                 self.restore_shortcuts();
                 self.restore_cursor();
             }
+
             Transition::Unchanged => {}
         }
     }
@@ -353,6 +366,7 @@ impl State {
         if let Some(manager) = &self.relative_manager {
             self.relative = Some(manager.get_relative_pointer(pointer, &self.handle, ()));
         }
+
         if let Some(manager) = &self.shape_manager {
             self.shape_device = Some(manager.get_pointer(pointer, &self.handle, ()));
         }
@@ -399,6 +413,7 @@ impl Dispatch<WlSeat, ()> for State {
         }
 
         let wants_touch = state.core.lock().options().touch;
+
         if capabilities.contains(Capability::Touch) && wants_touch && state.touch.is_none() {
             state.touch = Some(seat.get_touch(handle, ()));
         }
@@ -423,14 +438,18 @@ impl Dispatch<WlPointer, ()> for State {
             } if surface == state.surface => {
                 state.pointer_focused = true;
                 state.enter_serial = Some(serial);
+
                 if state.core.lock().is_engaged() {
                     state.hide_cursor();
                 }
+
                 state.with_core(|core, out| core.pointer_position(surface_x, surface_y, out));
             }
+
             wl_pointer::Event::Leave { surface, .. } if surface == state.surface => {
                 state.pointer_focused = false;
             }
+
             wl_pointer::Event::Motion {
                 surface_x,
                 surface_y,
@@ -438,6 +457,7 @@ impl Dispatch<WlPointer, ()> for State {
             } if state.pointer_focused => {
                 state.with_core(|core, out| core.pointer_position(surface_x, surface_y, out));
             }
+
             wl_pointer::Event::Button {
                 button,
                 state: WEnum::Value(button_state),
@@ -449,6 +469,7 @@ impl Dispatch<WlPointer, ()> for State {
 
                 state.apply(transition);
             }
+
             wl_pointer::Event::Axis {
                 axis: WEnum::Value(axis),
                 value,
@@ -458,6 +479,7 @@ impl Dispatch<WlPointer, ()> for State {
                 Axis::VerticalScroll => state.scroll.continuous.1 += value,
                 _ => {}
             },
+
             wl_pointer::Event::AxisValue120 {
                 axis: WEnum::Value(axis),
                 value120,
@@ -469,6 +491,7 @@ impl Dispatch<WlPointer, ()> for State {
                     _ => {}
                 }
             }
+
             wl_pointer::Event::Frame => state.flush_scroll(),
             _ => {}
         }
@@ -493,14 +516,17 @@ impl Dispatch<WlKeyboard, ()> for State {
                 state.lock_masks = read_keymap(&fd, size)
                     .map_or_else(LockMasks::default, |text| LockMasks::from_keymap(&text));
             }
+
             wl_keyboard::Event::Modifiers { mods_locked, .. } => {
                 let locks = state.lock_masks.locked(mods_locked);
 
                 state.with_core(|core, out| core.set_locks(locks, out));
             }
+
             wl_keyboard::Event::Enter { surface, .. } if surface == state.surface => {
                 state.keyboard_focused = true;
             }
+
             wl_keyboard::Event::Leave { surface, .. } if surface == state.surface => {
                 state.keyboard_focused = false;
 
@@ -508,6 +534,7 @@ impl Dispatch<WlKeyboard, ()> for State {
 
                 state.apply(transition);
             }
+
             wl_keyboard::Event::Key {
                 key,
                 state: WEnum::Value(key_state),
@@ -519,6 +546,7 @@ impl Dispatch<WlKeyboard, ()> for State {
                 state.apply(transition);
                 state.sync_pointer_lock();
             }
+
             _ => {}
         }
     }
@@ -539,12 +567,15 @@ impl Dispatch<WlTouch, ()> for State {
             } if surface == state.surface => {
                 state.with_core(|core, out| core.touch_down(id, x, y, out));
             }
+
             wl_touch::Event::Motion { id, x, y, .. } => {
                 state.with_core(|core, out| core.touch_motion(id, x, y, out));
             }
+
             wl_touch::Event::Up { id, .. } => {
                 state.with_core(|core, out| core.touch_up(id, out));
             }
+
             wl_touch::Event::Cancel => state.with_core(CaptureCore::touch_cancel),
             _ => {}
         }

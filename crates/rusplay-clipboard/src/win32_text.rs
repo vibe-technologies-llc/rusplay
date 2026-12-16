@@ -11,9 +11,11 @@ pub(crate) fn clipboard_units(text: &str) -> Vec<u16> {
         if unit == LINE_FEED && previous != CARRIAGE_RETURN {
             units.push(CARRIAGE_RETURN);
         }
+
         units.push(unit);
         previous = unit;
     }
+
     units.push(TERMINATOR);
     units
 }

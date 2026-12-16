@@ -92,6 +92,7 @@ pub(super) fn run(
 
     let worker = match Worker::create(core, region, gate, app, sink) {
         Ok(worker) => Rc::new(RefCell::new(worker)),
+
         Err(error) => {
             ready.send(Err(error)).ok();
             return Ok(());
@@ -104,6 +105,7 @@ pub(super) fn run(
     let served = serve(&worker, &commands, &stop);
 
     hook::unbind();
+
     if let Ok(mut worker) = worker.try_borrow_mut() {
         worker.shut_down();
     }
@@ -136,6 +138,7 @@ fn serve(
             worker.tick(now);
             next_tick = now + TICK;
         }
+
         worker.sync();
     }
 
@@ -171,6 +174,7 @@ fn pump(worker: &RefCell<Worker>) {
         {
             worker.raw_input(message.lParam);
         }
+
         unsafe { DispatchMessageW(&raw const message) };
     }
 }
@@ -302,14 +306,17 @@ impl Worker {
     fn command(&mut self, command: Command) {
         let transition = self.with_core(|core, out| match command {
             Command::Release => core.release(out),
+
             Command::SetMode(mode) => {
                 core.set_mode(mode);
                 Transition::Unchanged
             }
+
             Command::CycleMode => {
                 core.cycle_mode();
                 Transition::Unchanged
             }
+
             Command::HostCursor { visible } => {
                 core.observe_host_cursor(visible, Instant::now());
                 Transition::Unchanged
@@ -354,9 +361,11 @@ impl Worker {
         self.apply(transition);
         self.hook = None;
         self.swallowed.clear();
+
         if self.clip.take().is_some() {
             unsafe { ClipCursor(ptr::null()) };
         }
+
         self.gate.set_hidden(self.app, false);
     }
 
@@ -389,6 +398,7 @@ impl Worker {
 
             self.apply(transition);
         }
+
         self.foreground = foreground;
 
         foreground
@@ -418,11 +428,13 @@ impl Worker {
 
                 self.key(keyboard.MakeCode, keyboard.Flags);
             }
+
             RIM_TYPEMOUSE => {
                 let mouse = unsafe { data.data.mouse };
 
                 self.mouse(&mouse);
             }
+
             _ => {}
         }
     }
@@ -527,6 +539,7 @@ impl Worker {
         if pressed {
             self.swallowed.insert(virtual_key);
         }
+
         self.drain_raw_input();
 
         let extended = event.flags & LLKHF_EXTENDED != 0;
@@ -564,9 +577,11 @@ impl Worker {
     fn sync_hook(&mut self, wanted: bool) {
         if !wanted {
             self.hook_refused = false;
+
             if self.hook.take().is_some() {
                 self.swallowed.clear();
             }
+
             return;
         }
 
@@ -581,9 +596,11 @@ impl Worker {
     fn sync_clip(&mut self, wanted: bool) {
         if !wanted {
             self.moved = false;
+
             if self.clip.take().is_some() {
                 unsafe { ClipCursor(ptr::null()) };
             }
+
             return;
         }
 

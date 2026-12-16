@@ -103,6 +103,7 @@ impl Quantity<'_> {
         for digit in whole.bytes() {
             digits = push_digit(digits, digit).ok_or(UnitError::TooLarge)?;
         }
+
         for digit in fraction.bytes().take(MAX_FRACTION_DIGITS as usize) {
             digits = push_digit(digits, digit).ok_or(UnitError::TooLarge)?;
             scale += 1;

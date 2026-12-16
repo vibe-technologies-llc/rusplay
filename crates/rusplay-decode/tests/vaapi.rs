@@ -24,10 +24,12 @@ fn open(codec: Codec) -> Option<VaapiDecoder> {
 
     match VaapiDecoder::new(codec, &config) {
         Ok(decoder) => Some(decoder),
+
         Err(error @ DecodeError::CodecUnsupported { .. }) => {
             hardware::unsupported(&error);
             None
         }
+
         Err(error) => panic!("opening the {codec} vaapi decoder: {error}"),
     }
 }
@@ -50,6 +52,7 @@ fn decode_every_packet(
         let output = match decoder.decode(frame) {
             Ok(Some(output)) => output,
             Ok(None) => panic!("no picture for the packet at {:?}", frame.timestamp),
+
             Err(
                 error @ (DecodeError::ChromaUnsupported { .. }
                 | DecodeError::BitDepthUnsupported { .. }),
@@ -57,6 +60,7 @@ fn decode_every_packet(
                 hardware::unsupported(&error);
                 return;
             }
+
             Err(error) => panic!("decoding the packet at {:?}: {error}", frame.timestamp),
         };
 
@@ -89,6 +93,7 @@ fn decode_every_packet(
             DecodedBuffer::Cpu(_) => std::ptr::null(),
         })
         .collect();
+
     for (index, surface) in surfaces.iter().enumerate() {
         assert!(
             !surfaces[..index].contains(surface),

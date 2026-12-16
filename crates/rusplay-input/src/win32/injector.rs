@@ -117,10 +117,12 @@ impl SendInputInjector {
                 self.flush(results);
                 self.desire_locks(locks)
             }
+
             InputEvent::Touch { slot, event } => {
                 self.flush(results);
                 self.touch(slot, event)
             }
+
             other => self.translate(other).map(|keycode| {
                 let end = self.pending.len();
 
@@ -148,12 +150,14 @@ impl SendInputInjector {
                 self.synthetic.push(key);
                 Some(keycode)
             }
+
             InputEvent::PointerMotion { dx, dy } => {
                 mapping::finite(&[dx, dy])?;
                 self.classes.require(Capability::Pointer)?;
                 self.synthetic.extend(self.accumulator.motion(dx, dy)?);
                 None
             }
+
             InputEvent::PointerAbsolute { x, y } => {
                 mapping::finite(&[x, y])?;
                 self.classes.require(Capability::PointerAbsolute)?;
@@ -163,6 +167,7 @@ impl SendInputInjector {
                 self.synthetic.push(Synthetic::MoveTo { x, y });
                 None
             }
+
             InputEvent::PointerButton { button, pressed } => {
                 let button = mapping::button(button, pressed)?;
 
@@ -170,12 +175,14 @@ impl SendInputInjector {
                 self.synthetic.push(button);
                 None
             }
+
             InputEvent::Scroll { dx, dy } => {
                 mapping::finite(&[dx, dy])?;
                 self.classes.require(Capability::Scroll)?;
                 self.accumulator.scroll(dx, dy, &mut self.synthetic)?;
                 None
             }
+
             InputEvent::Gamepad { .. } => return Err(InputError::GamepadUnsupported),
             InputEvent::Locks(_) | InputEvent::Touch { .. } => None,
         };
@@ -205,6 +212,7 @@ impl SendInputInjector {
 
                 TouchChange::of(event, |x, y| map.pixel(x, y))
             }
+
             TouchEvent::Up | TouchEvent::Cancel => probe,
         };
 
@@ -215,6 +223,7 @@ impl SendInputInjector {
         let generation = self.area.generation();
         let area = match self.area_seen {
             Some((seen, bounds)) if seen == generation => bounds,
+
             _ => {
                 let bounds = self.area.bounds();
 
@@ -293,6 +302,7 @@ impl SendInputInjector {
             } else {
                 results[owner.event] = Err(InputError::InjectionBlocked { code });
             }
+
             start = end;
         }
 
@@ -355,9 +365,11 @@ fn send(inputs: &[INPUT]) -> Result<(), usize> {
 fn input(synthetic: Synthetic) -> INPUT {
     match synthetic {
         Synthetic::Key { stroke, pressed } => keyboard(stroke, pressed),
+
         Synthetic::Move { dx, dy } => {
             mouse(dx, dy, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE)
         }
+
         Synthetic::MoveTo { x, y } => mouse(
             x,
             y,
@@ -367,11 +379,13 @@ fn input(synthetic: Synthetic) -> INPUT {
                 | MOUSEEVENTF_ABSOLUTE
                 | MOUSEEVENTF_VIRTUALDESK,
         ),
+
         Synthetic::Button { button, pressed } => {
             let (flags, data) = button_flags(button, pressed);
 
             mouse(0, 0, data, flags)
         }
+
         Synthetic::Wheel { delta } => mouse(0, 0, wheel_data(delta), MOUSEEVENTF_WHEEL),
         Synthetic::HorizontalWheel { delta } => mouse(0, 0, wheel_data(delta), MOUSEEVENTF_HWHEEL),
     }

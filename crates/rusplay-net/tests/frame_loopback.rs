@@ -71,6 +71,7 @@ fn keyframe_survives_a_lossy_loopback_hop() {
         if index % 40 == 7 {
             continue;
         }
+
         sender.send_to(datagram, peer).unwrap();
         sent += 1;
     }

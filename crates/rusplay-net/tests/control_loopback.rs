@@ -120,6 +120,7 @@ fn control_traffic_shares_the_socket_with_media() {
         .send(ControlMessage::BitrateHint { kbps: 50_000 }, Instant::now())
         .unwrap();
     a.channel.flush(&a.transport, addr_b).unwrap();
+
     for datagram in packetizer.packetize(0, false, &frame).unwrap() {
         a.transport.send_to(&datagram, addr_b).unwrap();
     }

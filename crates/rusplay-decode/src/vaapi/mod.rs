@@ -66,6 +66,7 @@ impl VaapiDecoder {
         for &profile in base_profiles {
             supported |= display.has_decoder(profile)?;
         }
+
         if !supported {
             return Err(DecodeError::CodecUnsupported {
                 backend: Backend::Vaapi,
@@ -216,6 +217,7 @@ impl Stream {
     ) -> Result<(&'a mut Self, bool), DecodeError> {
         let (stream, reopened) = match slot.take() {
             Some(stream) if stream.format == format => (stream, false),
+
             previous => {
                 drop(previous);
                 (Self::open(display, codec, format)?, true)

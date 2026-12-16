@@ -57,9 +57,11 @@ pub(crate) fn primaries_from_named(named: WireNamedPrimaries) -> Option<ColorPri
         WireNamedPrimaries::DciP3 => Some(ColorPrimaries::DciP3),
         WireNamedPrimaries::DisplayP3 => Some(ColorPrimaries::DisplayP3),
         WireNamedPrimaries::PalM => Some(ColorPrimaries::Custom(Chromaticities::BT470M)),
+
         WireNamedPrimaries::GenericFilm => {
             Some(ColorPrimaries::Custom(Chromaticities::GENERIC_FILM))
         }
+
         WireNamedPrimaries::AdobeRgb => Some(ColorPrimaries::Custom(Chromaticities::ADOBE_RGB)),
         _ => None,
     }

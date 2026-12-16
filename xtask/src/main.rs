@@ -19,6 +19,7 @@ use crate::{
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
+
         Err(error) => {
             report(&error);
             ExitCode::from(error.exit_code())
@@ -32,6 +33,7 @@ fn run() -> Result<(), XtaskError> {
             print!("{HELP}");
             Ok(())
         }
+
         Command::Check => tasks::check(),
         Command::Format { check } => tasks::format(check),
         Command::Comments { files } => tasks::comments(&files),

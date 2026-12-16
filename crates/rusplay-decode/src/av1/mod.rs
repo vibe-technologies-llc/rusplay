@@ -79,14 +79,18 @@ impl Av1Syntax {
     pub(crate) fn obu(&mut self, unit: &Unit<'_>) -> Result<Progress, DecodeError> {
         Ok(match unit.kind {
             ObuKind::SequenceHeader => self.sequence_header(unit.payload)?,
+
             ObuKind::TemporalDelimiter => {
                 self.frame = None;
                 Progress::Nothing
             }
+
             ObuKind::RedundantFrameHeader if self.frame.is_some() => Progress::Nothing,
+
             ObuKind::RedundantFrameHeader => {
                 return Err(Av1SyntaxError::RedundantFrameHeaderWithoutFrame.into());
             }
+
             ObuKind::FrameHeader | ObuKind::Frame => self.frame_header(unit)?,
             ObuKind::TileGroup => self.tile_group(unit.payload)?,
             ObuKind::Other => Progress::Nothing,
@@ -133,6 +137,7 @@ impl Av1Syntax {
             {
                 return Ok(Progress::Nothing);
             }
+
             return Err(Av1SyntaxError::FrameHeaderDuringFrame.into());
         }
 
@@ -176,6 +181,7 @@ impl Av1Syntax {
         if complete {
             return Ok(Progress::FrameComplete(frame.refresh));
         }
+
         self.frame = Some(frame);
         Ok(Progress::FramePending)
     }
@@ -229,11 +235,13 @@ impl Av1Syntax {
             if next.dropped(unit) {
                 continue;
             }
+
             summary.sequence_header |= unit.kind == ObuKind::SequenceHeader;
             match next.obu(unit)? {
                 Progress::FrameComplete(refresh) | Progress::ShowExisting(Some(refresh)) => {
                     next.refresh(&refresh);
                 }
+
                 _ => {}
             }
         }
@@ -245,6 +253,7 @@ impl Av1Syntax {
     pub(crate) fn forget_after_decode_error(&mut self, packet: PacketSummary) {
         self.slots = Default::default();
         self.frame = None;
+
         if packet.sequence_header {
             self.sequence = None;
         }
@@ -269,6 +278,7 @@ impl Av1Syntax {
                 let spatial = (idc >> (u32::from(layer.spatial_id) + 8)) & 1 == 1;
                 !(temporal && spatial)
             }
+
             _ => false,
         }
     }

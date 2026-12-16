@@ -88,12 +88,14 @@ where
                     job.output = coded.bitstream;
                     (*self.work_done_cb.lock().unwrap())(job);
                 }
+
                 Err(err) => {
                     log::debug!("Error during encode! {:?}", err);
                     *self.state.lock().unwrap() = C2State::C2Error;
                     (*self.error_cb.lock().unwrap())(C2Status::C2BadValue);
                     break;
                 }
+
                 _ => break,
             }
         }
@@ -183,6 +185,7 @@ where
                     (*self.error_cb.lock().unwrap())(C2Status::C2BadValue);
                     break;
                 }
+
                 if job.get_drain() == DrainMode::EOSDrain {
                     *self.state.lock().unwrap() = C2State::C2Stopped;
                 }
@@ -203,6 +206,7 @@ where
                         (*self.error_cb.lock().unwrap())(C2Status::C2BadValue);
                         break;
                     }
+
                     {
                         let tmp_mapping = tmp.map_mut().expect("Failed to map tmp frame!");
                         let tmp_planes = tmp_mapping.get();
@@ -222,6 +226,7 @@ where
 
                 let curr_bitrate = match self.current_tunings.rate_control {
                     ConstantBitrate(bitrate) => bitrate,
+
                     ConstantQuality(_) => {
                         log::debug!("CQ encoding not currently supported");
                         *self.state.lock().unwrap() = C2State::C2Error;
@@ -234,6 +239,7 @@ where
                 if job.bitrate != curr_bitrate || new_framerate != self.current_tunings.framerate {
                     self.current_tunings.rate_control = RateControl::ConstantBitrate(job.bitrate);
                     self.current_tunings.framerate = new_framerate;
+
                     if let Err(err) = self.encoder.tune(self.current_tunings.clone()) {
                         log::debug!("Error adjusting tunings! {:?}", err);
                         *self.state.lock().unwrap() = C2State::C2Error;
@@ -253,6 +259,7 @@ where
                 let encode_result = self.encoder.encode(meta, V4l2VideoFrame(frame));
                 match encode_result {
                     Ok(_) => self.in_flight_queue.push_back(job),
+
                     Err(err) => {
                         log::debug!("Error encoding frame! {:?}", err);
                         *self.state.lock().unwrap() = C2State::C2Error;

@@ -370,6 +370,7 @@ impl Settings {
         if let Some(display) = &hdr.mastering {
             param.parse("master-display", &St2086::of(display).x265_string())?;
         }
+
         if let Some(light) = &hdr.content_light {
             param.parse(
                 "max-cll",
@@ -653,12 +654,14 @@ impl VideoEncoder for X265Encoder {
     fn set_bitrate(&mut self, kbps: u32) -> Result<(), EncodeError> {
         match &mut self.session {
             Some(session) => session.set_bitrate(kbps)?,
+
             None if kbps == 0 => {
                 return Err(EncodeError::BitrateRejected {
                     backend: BACKEND,
                     kbps,
                 });
             }
+
             None => {}
         }
 
@@ -746,6 +749,7 @@ mod tests {
             for depth in [BitDepth::Eight, BitDepth::Ten, BitDepth::Twelve] {
                 let format = pixel(chroma, depth);
                 let video = config(format, X265Config::default());
+
                 if crate::open(&video).is_ok() {
                     testing::check_reconstruction_follows_the_source(&video);
                 }

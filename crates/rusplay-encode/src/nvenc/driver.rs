@@ -134,6 +134,7 @@ impl NvencApi {
         nvenc(NvencCall::GetMaxSupportedVersion, unsafe {
             max_supported(&raw mut supported)
         })?;
+
         if supported < ffi::MAX_SUPPORTED_VERSION {
             return Err(EncodeError::DriverTooOld {
                 backend: BACKEND,
@@ -556,6 +557,7 @@ impl ExternalMemory {
         handle.handle_type = ffi::CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD;
         handle.handle.fd = fd;
         handle.size = self.size;
+
         if self.dedicated {
             handle.flags = ffi::CUDA_EXTERNAL_MEMORY_DEDICATED;
         }
@@ -569,6 +571,7 @@ impl ExternalMemory {
         handle.handle_type = ffi::CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE;
         handle.handle.win32 = [raw, ptr::null_mut()];
         handle.size = self.size;
+
         if self.dedicated {
             handle.flags = ffi::CUDA_EXTERNAL_MEMORY_DEDICATED;
         }

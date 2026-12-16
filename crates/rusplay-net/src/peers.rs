@@ -192,6 +192,7 @@ impl fmt::Display for StoreExposure {
             Self::ReadableByOthers { mode } => {
                 write!(formatter, "is readable by other users (mode {mode:04o})")
             }
+
             Self::OwnedByAnotherUser { uid } => {
                 write!(formatter, "is owned by another user (uid {uid})")
             }
@@ -383,7 +384,9 @@ fn load(path: &Path) -> Result<Loaded, NetError> {
             text.zeroize();
             parsed?
         }
+
         Err(source) if source.kind() == io::ErrorKind::NotFound => Vec::new(),
+
         Err(source) => {
             return Err(NetError::PeerStoreRead {
                 path: path.to_owned(),
@@ -467,6 +470,7 @@ fn default_path(
         StateConvention::Xdg => {
             absolute(environment.home.as_ref()).map(|home| home.join(".local").join("state"))
         }
+
         StateConvention::Apple => absolute(environment.home.as_ref())
             .map(|home| home.join("Library").join("Application Support")),
         StateConvention::Windows => absolute(environment.local_app_data.as_ref()),

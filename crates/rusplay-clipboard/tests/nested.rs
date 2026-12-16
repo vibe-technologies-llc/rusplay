@@ -66,6 +66,7 @@ impl NestedCompositor {
                 hardware::missing("a nested kwin_wayland that opens its socket");
                 return None;
             }
+
             thread::sleep(Duration::from_millis(50));
         }
 
@@ -82,6 +83,7 @@ impl Drop for NestedCompositor {
         if let Some(group) = i32::try_from(self.child.id()).ok().and_then(Pid::from_raw) {
             kill_process_group(group, Signal::TERM).ok();
         }
+
         self.child.wait().ok();
         std::fs::remove_file(&self.socket).ok();
         std::fs::remove_file(self.socket.with_extension("lock")).ok();
@@ -95,6 +97,7 @@ fn next_change(backend: &mut DataControl, within: Duration) -> Option<String> {
         if let Some(text) = backend.poll_change().unwrap() {
             return Some(text);
         }
+
         thread::sleep(Duration::from_millis(10));
     }
 

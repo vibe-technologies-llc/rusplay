@@ -313,6 +313,7 @@ fn present_frame_times(gpu: &Gpu, size: (u32, u32)) {
             "present unpack only {chroma_filter} antiringing {chroma_antiringing} deband {deband:?} {size:?}: {unpack_only:?}"
         );
     }
+
     converter.configure(&gpu.device, unpack).unwrap();
 
     for (name, settings) in present_color_cases() {

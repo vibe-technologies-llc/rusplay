@@ -38,6 +38,7 @@ fn software_reference(format: PixelFormat, packets: &[EncodedFrame]) -> Option<V
         .spawn();
     let mut child = match child {
         Ok(child) => child,
+
         Err(error) => {
             hardware::unsupported(format_args!("the ffmpeg binary: {error}"));
             return None;
@@ -95,6 +96,7 @@ fn motion_frames(depth: BitDepth) -> Option<Vec<Frame>> {
         .output()
     {
         Ok(output) => output,
+
         Err(error) => {
             hardware::unsupported(format_args!("the ffmpeg binary: {error}"));
             return None;
@@ -176,6 +178,7 @@ fn assert_software_reference(name: &str, depth: BitDepth, packets: &[EncodedFram
     let frame_bytes = luma_bytes * 3 / 2;
 
     assert_eq!(expected.len(), frame_bytes * packets.len());
+
     for (index, (packet, expected)) in packets
         .iter()
         .zip(expected.chunks_exact(frame_bytes))

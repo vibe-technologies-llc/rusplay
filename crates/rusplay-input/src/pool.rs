@@ -52,14 +52,17 @@ impl<F: GamepadFactory> GamepadPool<F> {
 
         match event {
             GamepadEvent::Connected if entry.is_some() => Ok(()),
+
             GamepadEvent::Connected => {
                 *entry = Some(self.factory.create(slot)?);
                 Ok(())
             }
+
             GamepadEvent::Disconnected => {
                 *entry = None;
                 Ok(())
             }
+
             other => entry
                 .as_mut()
                 .ok_or(InputError::GamepadNotConnected(slot))?

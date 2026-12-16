@@ -46,6 +46,7 @@ impl fmt::Display for BoolDecoderError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             BoolDecoderError::EndOfInput => write!(f, "end of input reached"),
+
             BoolDecoderError::CannotConvert => {
                 write!(f, "could not convert number of read bits to target type")
             }

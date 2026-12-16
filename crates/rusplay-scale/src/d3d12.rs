@@ -129,6 +129,7 @@ impl SharedTextureImporter {
         if self.cache.len() == IMPORT_CACHE_ENTRIES {
             self.cache.pop_front();
         }
+
         self.cache.push_back((allocation, texture.clone()));
         Ok(texture)
     }
@@ -151,6 +152,7 @@ impl SharedTextureImporter {
         if self.planar_cache.len() == IMPORT_CACHE_ENTRIES {
             self.planar_cache.pop_front();
         }
+
         self.planar_cache.push_back((allocation, planes.clone()));
         Ok(planes)
     }

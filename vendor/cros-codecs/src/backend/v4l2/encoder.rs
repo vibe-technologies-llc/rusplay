@@ -393,8 +393,10 @@ where
         let mut current = SafeExtControl::<C>::from_value(0);
 
         log::trace!("Trying to set control {name}");
+
         match ioctl::g_ext_ctrls(device, ioctl::CtrlWhich::Current, &mut current) {
             Ok(()) => (),
+
             Err(ioctl::ExtControlError {
                 error_idx: _,
                 error: ioctl::ExtControlErrorType::IoctlError(Errno::EINVAL),
@@ -402,6 +404,7 @@ where
                 log::debug!("Setting/getting {name} control is not supported for this device");
                 return Ok(());
             }
+
             Err(ioctl::ExtControlError {
                 error_idx: _,
                 error: ioctl::ExtControlErrorType::IoctlError(error),
@@ -421,6 +424,7 @@ where
 
         match ioctl::s_ext_ctrls(device, ioctl::CtrlWhich::Current, &mut value) {
             Ok(()) => (),
+
             Err(ioctl::ExtControlError {
                 error_idx: _,
                 error: ioctl::ExtControlErrorType::IoctlError(Errno::EINVAL),
@@ -428,6 +432,7 @@ where
                 log::debug!("Setting/getting {name} control is not supported for this device");
                 return Ok(());
             }
+
             Err(ioctl::ExtControlError {
                 error_idx: _,
                 error: ioctl::ExtControlErrorType::IoctlError(error),
@@ -481,6 +486,7 @@ where
                         parm.parm.capture.timeperframe.denominator,
                     );
                 },
+
                 _ => {}
             },
             Err(errno) => log::warn!("{:?}: Failed to set parm: {errno:?}", queue_type.direction()),
@@ -627,6 +633,7 @@ where
             || visible_size.height != output_format.height
         {
             log::info!("The frame visible size is not aligned to coded size, applying selection");
+
             if let Err(err) = Self::apply_selection(&device, visible_size) {
                 log::error!("Failed to set selection: {err:?}");
             }
@@ -712,12 +719,14 @@ where
 
         let buffer = match self.capture_queue.try_dequeue() {
             Ok(buffer) => buffer,
+
             Err(ioctl::DqBufError::IoctlError(
                 err @ ioctl::DqBufIoctlError::NotReady | err @ ioctl::DqBufIoctlError::Eos,
             )) => {
                 log::trace!("Dequeue result: {err:?}");
                 return Ok(None);
             }
+
             Err(err) => return Err(err.into()),
         };
 
@@ -737,6 +746,7 @@ where
             if !buffer.data.is_last() {
                 log::warn!("CAPTURE: Dequeued empty buffer. Skipping it.");
             }
+
             return Ok(None);
         }
 
@@ -773,6 +783,7 @@ where
                     // Drop the finished buffer
                     drop(buffer);
                 }
+
                 Err(ioctl::DqBufError::IoctlError(ioctl::DqBufIoctlError::NotReady)) => break,
                 Err(ioctl::DqBufError::IoctlError(ioctl::DqBufIoctlError::Eos)) => {}
                 Err(err) => return Err(err.into()),
@@ -958,6 +969,7 @@ pub fn v4l2_format_to_frame_layout(format: &v4l2r::Format) -> FrameLayout {
         b"NM12" if layout.planes.len() == 2 => {
             layout.planes[1].buffer_index = 1;
         }
+
         b"NV12" if layout.planes.len() == 1 => {}
         _ => panic!("Unknown format"),
     };

@@ -59,6 +59,7 @@ fn backup_lpf<BD: BitDepth>(
     let mut stripe_h = (64 << (cdef_backup & sb128 as c_int)) - 8 * (row == 0) as c_int >> ss_ver;
 
     src += (stripe_h - 2) as isize * src.pixel_stride::<BD>();
+
     if c.tc.len() == 1 {
         if row != 0 {
             let top = 4 << sb128;
@@ -86,8 +87,10 @@ fn backup_lpf<BD: BitDepth>(
                 );
             }
         }
+
         dst += 4 * dst.pixel_stride::<BD>();
     }
+
     if lr_backup != 0 && frame_hdr.size.width[0] != frame_hdr.size.width[1] {
         while row + stripe_h <= row_h {
             let n_lines = 4 - (row + stripe_h + 1 == h) as c_int;
@@ -148,9 +151,11 @@ fn backup_lpf<BD: BitDepth>(
                         src_w,
                     )
                 }
+
                 dst += dst.pixel_stride::<BD>();
                 src += src.pixel_stride::<BD>();
             }
+
             row += stripe_h; // unmodified stripe_h for the 1st stripe
             stripe_h = 64 >> ss_ver;
             src += (stripe_h - 4) as isize * src.pixel_stride::<BD>();
@@ -217,6 +222,7 @@ pub(crate) fn rav1d_copy_lpf<BD: BitDepth>(
                 bd,
             );
         }
+
         if have_tt != 0 && resize != 0 {
             let cdef_off_y = (sby * 4) as isize * src[0].pixel_stride::<BD>();
             let cdef_plane_y_sz = 4 * f.sbh as isize * src[0].pixel_stride::<BD>();
@@ -249,6 +255,7 @@ pub(crate) fn rav1d_copy_lpf<BD: BitDepth>(
             );
         }
     }
+
     if (seq_hdr.cdef != 0 || restore_planes.intersects(LrRestorePlanes::UV))
         && f.cur.p.layout != Rav1dPixelLayout::I400
     {
@@ -289,6 +296,7 @@ pub(crate) fn rav1d_copy_lpf<BD: BitDepth>(
                     bd,
                 );
             }
+
             if have_tt != 0 && resize != 0 {
                 let cdef_plane_uv_sz = 4 * f.sbh as isize * src[1].pixel_stride::<BD>();
                 let uv_span = cdef_plane_uv_sz - src[1].pixel_stride::<BD>();
@@ -321,6 +329,7 @@ pub(crate) fn rav1d_copy_lpf<BD: BitDepth>(
                 );
             }
         }
+
         if seq_hdr.cdef != 0 || restore_planes.contains(LrRestorePlanes::V) {
             if restore_planes.contains(LrRestorePlanes::V) || resize == 0 {
                 backup_lpf::<BD>(
@@ -348,6 +357,7 @@ pub(crate) fn rav1d_copy_lpf<BD: BitDepth>(
                     bd,
                 );
             }
+
             if have_tt != 0 && resize != 0 {
                 let cdef_plane_uv_sz = 4 * f.sbh as isize * src[2].pixel_stride::<BD>();
                 let uv_span = cdef_plane_uv_sz - src[2].pixel_stride::<BD>();
@@ -402,6 +412,7 @@ fn filter_plane_cols_y<BD: BitDepth>(
     y_dst(w).as_ptr::<BD>(); // Bounds check
 
     let mask = &mask[..w];
+
     for x in 0..w {
         if !have_left && x == 0 {
             continue;
@@ -444,6 +455,7 @@ fn filter_plane_rows_y<BD: BitDepth>(
     let y_dst = |i| y_dst + (i as isize * 4 * y_dst.pixel_stride::<BD>());
 
     y_dst(len - 1).as_ptr::<BD>(); // Bounds check
+
     for i in 0..len {
         let y = i + starty4;
 
@@ -483,6 +495,7 @@ fn filter_plane_cols_uv<BD: BitDepth>(
     v_dst(w).as_ptr::<BD>(); // Bounds check
 
     let mask = &mask[..w];
+
     for x in 0..w {
         if !have_left && x == 0 {
             continue;
@@ -531,6 +544,7 @@ fn filter_plane_rows_uv<BD: BitDepth>(
 
     u_dst(len - 1).as_ptr::<BD>(); // Bounds check
     v_dst(len - 1).as_ptr::<BD>(); // Bounds check
+
     for i in 0..len {
         let y = i + starty4;
 
@@ -612,8 +626,10 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
             y_hmask[cmp::min(idx, lpf_y[(y - starty4) as usize] as usize)][sidx]
                 .update(|it| it | smask);
         }
+
         if f.cur.p.layout != Rav1dPixelLayout::I400 {
             let uv_hmask = &lflvl[x as usize].filter_uv[0][cbx4 as usize];
+
             for y in starty4 >> ss_ver..uv_endy4 {
                 let uv_mask: u32 = 1 << y;
                 let sidx = (uv_mask >= vmax) as usize;
@@ -627,6 +643,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
                     .update(|it| it | smask);
             }
         }
+
         lpf_y_idx += halign;
         lpf_uv_idx += halign >> ss_ver;
         tile_col += 1;
@@ -635,6 +652,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
     // fix lpf strength at tile row boundaries
     if start_of_tile_row != 0 {
         let mut a = &f.a[(f.sb128w * (start_of_tile_row - 1)) as usize..];
+
         for x in 0..f.sb128w {
             let y_vmask = &lflvl[x as usize].filter_y[1][starty4 as usize];
             let w = cmp::min(32, f.w4 - (x << 5)) as u32;
@@ -653,9 +671,11 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
                 y_vmask[cmp::min(idx, *a[0].tx_lpf_y.index(i as usize) as usize)][sidx]
                     .update(|it| it | smask);
             }
+
             if f.cur.p.layout != Rav1dPixelLayout::I400 {
                 let cw: c_uint = w.wrapping_add(ss_hor as c_uint) >> ss_hor;
                 let uv_vmask = &lflvl[x as usize].filter_uv[1][(starty4 >> ss_ver) as usize];
+
                 for i in 0..cw {
                     let uv_mask: u32 = 1 << i;
                     let sidx = (uv_mask >= hmax) as usize;
@@ -669,6 +689,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
                         .update(|it| it | smask);
                 }
             }
+
             a = &a[1..];
         }
     }
@@ -680,6 +701,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
     };
 
     have_left = false;
+
     for x in 0..f.sb128w as usize {
         filter_plane_cols_y::<BD>(
             f,
@@ -693,6 +715,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
         );
         have_left = true;
     }
+
     if frame_hdr.loopfilter.level_u == 0 && frame_hdr.loopfilter.level_v == 0 {
         return;
     }
@@ -703,6 +726,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_cols<BD: BitDepth>(
     };
 
     have_left = false;
+
     for x in 0..f.sb128w as usize {
         filter_plane_cols_uv::<BD>(
             f,
@@ -770,6 +794,7 @@ pub(crate) fn rav1d_loopfilter_sbrow_rows<BD: BitDepth>(
         offset: 4 * f.b4_stride as usize * (sby * sbsz >> ss_ver) as usize,
     };
     let [_, pu, pv] = p;
+
     for x in 0..f.sb128w as usize {
         filter_plane_rows_uv::<BD>(
             f,

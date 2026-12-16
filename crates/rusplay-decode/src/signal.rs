@@ -60,13 +60,16 @@ impl HdrTracker {
                         self.pending.mastering = Some(display);
                     }
                 }
+
                 SEI_CONTENT_LIGHT => {
                     if let Some(light) = content_light_of(message, CONTENT_LIGHT_SEI_LEN) {
                         self.pending.content_light = Some(light);
                     }
                 }
+
                 _ => {}
             }
+
             rest = &after_size[message.len()..];
         }
     }
@@ -82,11 +85,13 @@ impl HdrTracker {
                     self.pending.content_light = Some(light);
                 }
             }
+
             AV1_METADATA_MASTERING_DISPLAY => {
                 if let Some(display) = av1_mastering(body) {
                     self.pending.mastering = Some(display);
                 }
             }
+
             _ => {}
         }
     }
@@ -120,11 +125,13 @@ fn vui_color(
     if let Some(location) = chroma_location {
         color = color.with_vui_chroma_location(location);
     }
+
     if !signal_type_present {
         return color;
     }
 
     color = color.with_full_range(full_range);
+
     if description_present {
         let [primaries, transfer, matrix] = codes.map(|code| u8::try_from(code).unwrap_or(0));
 
@@ -195,6 +202,7 @@ pub(crate) fn unescape(payload: &[u8]) -> Vec<u8> {
             zeros = 0;
             continue;
         }
+
         rbsp.push(byte);
         zeros = if byte == 0 { zeros + 1 } else { 0 };
     }
@@ -207,6 +215,7 @@ fn sei_number(bytes: &[u8]) -> Option<(u32, &[u8])> {
 
     for (index, &byte) in bytes.iter().enumerate() {
         value = value.checked_add(u32::from(byte))?;
+
         if byte != 0xff {
             return Some((value, &bytes[index + 1..]));
         }
@@ -220,6 +229,7 @@ fn leb128(bytes: &[u8]) -> Option<(u64, &[u8])> {
 
     for (index, &byte) in bytes.iter().enumerate().take(8) {
         value |= u64::from(byte & 0x7f) << (7 * index);
+
         if byte & 0x80 == 0 {
             return Some((value, &bytes[index + 1..]));
         }
@@ -288,6 +298,7 @@ mod tests {
         ] {
             message.extend_from_slice(&value.to_be_bytes());
         }
+
         message.extend_from_slice(&10_000_000_u32.to_be_bytes());
         message.extend_from_slice(&50_u32.to_be_bytes());
         message
@@ -301,6 +312,7 @@ mod tests {
             payload.push(u8::try_from(body.len()).unwrap());
             payload.extend_from_slice(body);
         }
+
         payload.push(RBSP_STOP_BYTE);
         payload
     }
@@ -359,6 +371,7 @@ mod tests {
         ] {
             mastering.extend_from_slice(&value.to_be_bytes());
         }
+
         mastering.extend_from_slice(&(1000_u32 << 8).to_be_bytes());
         mastering.extend_from_slice(&(1_u32 << 14).to_be_bytes());
 

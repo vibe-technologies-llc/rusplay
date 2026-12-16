@@ -1468,9 +1468,11 @@ pub(crate) fn dispatch_layers(
     });
 
     compute.set_pipeline(pipeline);
+
     for (index, group) in (0..).zip(groups) {
         compute.set_bind_group(index, *group, &[]);
     }
+
     compute.dispatch_workgroups(
         size.0.div_ceil(pass.workgroup.0),
         size.1.div_ceil(pass.workgroup.1),

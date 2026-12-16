@@ -281,6 +281,7 @@ impl OwnedPicture {
                 .with_full_range(sequence.color_range != 0)
                 .with_av1_chroma_position(sequence.chr);
         }
+
         if let Some(display) = self.0.mastering_display {
             let display = unsafe { display.as_ref() };
 
@@ -291,6 +292,7 @@ impl OwnedPicture {
                 display.min_luminance,
             );
         }
+
         if let Some(light) = self.0.content_light {
             let light = unsafe { light.as_ref() };
 

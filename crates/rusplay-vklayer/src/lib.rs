@@ -31,23 +31,30 @@ fn device_hook(name: &CStr) -> Option<Hook> {
         b"vkGetDeviceProcAddr" => {
             Hook::Always(erase::<vk::PFN_vkGetDeviceProcAddr>(get_device_proc_addr))
         }
+
         b"vkDestroyDevice" => Hook::Always(erase::<vk::PFN_vkDestroyDevice>(destroy_device)),
         b"vkGetDeviceQueue" => Hook::Always(erase::<vk::PFN_vkGetDeviceQueue>(get_device_queue)),
+
         b"vkGetDeviceQueue2" => {
             Hook::WhenNextHas(erase::<vk::PFN_vkGetDeviceQueue2>(get_device_queue2))
         }
+
         b"vkCreateSwapchainKHR" => {
             Hook::WhenNextHas(erase::<vk::PFN_vkCreateSwapchainKHR>(create_swapchain))
         }
+
         b"vkDestroySwapchainKHR" => {
             Hook::WhenNextHas(erase::<vk::PFN_vkDestroySwapchainKHR>(destroy_swapchain))
         }
+
         b"vkQueuePresentKHR" => {
             Hook::WhenNextHas(erase::<vk::PFN_vkQueuePresentKHR>(queue_present))
         }
+
         b"vkSetHdrMetadataEXT" => {
             Hook::WhenNextHas(erase::<vk::PFN_vkSetHdrMetadataEXT>(set_hdr_metadata))
         }
+
         _ => return None,
     };
 

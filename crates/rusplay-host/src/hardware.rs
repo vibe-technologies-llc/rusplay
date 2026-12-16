@@ -53,10 +53,12 @@ pub(crate) fn encoder_supports_configured_format(config: &Config) -> bool {
         {
             true
         }
+
         Ok(_) => {
             unsupported("the configured codec and pixel format");
             false
         }
+
         Err(error)
             if is_hardware(&config.video.encoder)
                 && !matches!(error, EncodeError::BackendNotCompiled { .. }) =>
@@ -64,6 +66,7 @@ pub(crate) fn encoder_supports_configured_format(config: &Config) -> bool {
             missing(error);
             false
         }
+
         Err(error) => {
             unsupported(error);
             false

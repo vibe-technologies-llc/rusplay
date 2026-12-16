@@ -18,9 +18,11 @@ impl QualityState {
             Self::Off => "off",
             Self::Waiting => "waiting",
             Self::Reported => "reported",
+
             Self::Unavailable(QualityUnavailableReason::EncoderUnsupported) => {
                 "encoder-unsupported"
             }
+
             Self::Unavailable(QualityUnavailableReason::HostDisabled) => "host-disabled",
             Self::Unavailable(QualityUnavailableReason::MeasurementFailed) => "measurement-failed",
         }
@@ -65,6 +67,7 @@ impl QualityLink {
 
     pub(crate) fn report(&self, report: QualityReport, now: Instant) {
         let mut inner = self.inner.lock();
+
         if inner.wanted {
             inner.state = QualityState::Reported;
             inner.latest = Some((report, now));
@@ -73,6 +76,7 @@ impl QualityLink {
 
     pub(crate) fn unavailable(&self, reason: QualityUnavailableReason) {
         let mut inner = self.inner.lock();
+
         if inner.wanted {
             inner.state = QualityState::Unavailable(reason);
         }

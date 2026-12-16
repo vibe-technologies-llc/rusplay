@@ -103,10 +103,12 @@ fn feed(
         rest = &rest[obu.bytes_used..];
         match parser.parse_obu(obu).unwrap() {
             ParsedObu::SequenceHeader(header) => sequence = Some(header),
+
             ParsedObu::FrameHeader(header) => {
                 parser.ref_frame_update(&header).unwrap();
                 frame = Some(header);
             }
+
             _ => {}
         }
     }
@@ -490,11 +492,13 @@ fn tiles_split_wide_frames_consistently_with_the_header() {
 
             assert_eq!(u32::from(parameters.width_in_sbs_minus_1[column]) + 1, sbs);
         }
+
         for row in 0..tiles.tile_rows as usize {
             let sbs = (tiles.mi_row_starts[row + 1] - tiles.mi_row_starts[row]).div_ceil(16);
 
             assert_eq!(u32::from(parameters.height_in_sbs_minus_1[row]) + 1, sbs);
         }
+
         if tiles.tile_cols * tiles.tile_rows > 1 {
             assert_eq!(tiles.tile_size_bytes, 4);
         }
@@ -656,9 +660,11 @@ fn picture_parameters_follow_the_stream_state() {
                     }
 
                     stream.commit(&picture);
+
                     if keyframe {
                         last_key = Some(picture);
                     }
+
                     previous = Some(picture);
                 }
             }
@@ -783,7 +789,9 @@ fn an_acknowledged_long_term_frame_is_kept_while_the_other_slot_waits_for_its_ac
     for index in 0..10 {
         encode_headers(&mut stream, &mut parser, &picture(index, index == 0));
     }
+
     stream.acknowledge(OutputIndex(8));
+
     for index in 10..40 {
         let header = encode_headers(&mut stream, &mut parser, &picture(index, false));
 

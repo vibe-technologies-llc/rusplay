@@ -113,11 +113,13 @@ impl LineariseSettings {
         if !self.transfer.is_hdr() || self.output == OutputLight::Encoded {
             return Ok(());
         }
+
         if !self.hdr.reference_white_in_range() {
             return Err(ScaleError::ReferenceWhiteOutOfRange(
                 self.hdr.reference_white_nits,
             ));
         }
+
         if !self.hdr.peak_in_range() {
             return Err(ScaleError::PeakLuminanceOutOfRange(self.hdr.peak_nits));
         }
@@ -130,6 +132,7 @@ impl LineariseSettings {
             (OutputLight::Encoded, _) | (OutputLight::Linear, TransferFunction::Linear) => {
                 TRANSFER_NONE
             }
+
             (OutputLight::Linear, TransferFunction::Srgb) => TRANSFER_SRGB,
             (OutputLight::Linear, TransferFunction::Bt709) => TRANSFER_BT709,
             (OutputLight::Linear, TransferFunction::Pq) => TRANSFER_PQ,
@@ -218,11 +221,13 @@ impl Lineariser {
         if settings == self.settings {
             return Ok(Reconfigured::Unchanged);
         }
+
         settings.validate()?;
 
         if settings.channels.packing != self.settings.channels.packing {
             self.sources.clear();
         }
+
         self.params = params_group(&self.pipelines, device, &settings);
         self.settings = settings;
         Ok(Reconfigured::Parameters)

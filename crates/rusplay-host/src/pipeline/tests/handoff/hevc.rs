@@ -72,6 +72,7 @@ fn decode(depth: BitDepth, packets: &[EncodedFrame]) -> Option<Vec<u8>> {
         .spawn();
     let mut child = match child {
         Ok(child) => child,
+
         Err(error) => {
             hardware::unsupported(format_args!("ffmpeg: {error}"));
             return None;
@@ -129,6 +130,7 @@ fn hevc_handoff_and_readback_match_in_luma_and_chroma() {
             assert_eq!(packets.len(), COUNT as usize);
             assert_eq!(actual.len(), frame_bytes * COUNT as usize);
             assert_eq!(actual.len(), expected.len());
+
             for (index, (actual, expected)) in actual
                 .chunks_exact(frame_bytes)
                 .zip(expected.chunks_exact(frame_bytes))

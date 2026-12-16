@@ -131,11 +131,13 @@ impl DxgiCapture {
 
         match started.recv() {
             Ok(Ok(())) => {}
+
             Ok(Err(error)) => {
                 let _ = thread.join();
 
                 return Err(error);
             }
+
             Err(_) => {
                 let _ = thread.join();
 
@@ -211,6 +213,7 @@ impl CaptureSource for DxgiCapture {
 impl Drop for DxgiCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -248,6 +251,7 @@ impl Worker {
                 let _ = ready.send(Ok(()));
                 opened
             }
+
             Err(error) => {
                 let _ = ready.send(Err(error));
 
@@ -260,6 +264,7 @@ impl Worker {
         while !self.stop.load(Ordering::Acquire) {
             match self.step(&device, &mut duplication) {
                 Ok(()) => lost = 0,
+
                 Err(CaptureError::DuplicationLost) if lost < MAX_LOST_RETRIES => {
                     lost += 1;
                     thread::sleep(LOST_RETRY);
@@ -269,9 +274,11 @@ impl Worker {
                         Err(error) => return self.fail(error),
                     }
                 }
+
                 Err(error) => return self.fail(error),
             }
         }
+
         self.close();
     }
 
@@ -282,6 +289,7 @@ impl Worker {
 
     fn close(&self) {
         self.frames.close();
+
         if let Some(cursor) = &self.cursor {
             cursor.close();
         }
@@ -350,9 +358,11 @@ impl Worker {
         match acquired {
             Ok(()) => {}
             Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(()),
+
             Err(error) if error.code() == DXGI_ERROR_ACCESS_LOST => {
                 return Err(CaptureError::DuplicationLost);
             }
+
             Err(error) => return Err(CaptureError::AcquireFrame(error)),
         }
 
@@ -364,6 +374,7 @@ impl Worker {
             Err(error) if error.code() == DXGI_ERROR_ACCESS_LOST => {
                 Err(CaptureError::DuplicationLost)
             }
+
             Err(error) => Err(CaptureError::AcquireFrame(error)),
             Ok(()) => Ok(()),
         }
@@ -482,6 +493,7 @@ impl Worker {
         Ok(FrameBuffer::Shm {
             data: ShmBytes::recycled(bytes, move |returned| {
                 let mut idle = pool.lock();
+
                 if idle.len() < IDLE_SHM_BUFFERS {
                     idle.push(returned);
                 }
@@ -542,6 +554,7 @@ fn pointer_shape(duplication: &IDXGIOutputDuplication, size: u32) -> Option<crat
         kind if kind == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR.0.cast_unsigned() => {
             PointerKind::Color
         }
+
         kind if kind
             == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR
                 .0
@@ -549,6 +562,7 @@ fn pointer_shape(duplication: &IDXGIOutputDuplication, size: u32) -> Option<crat
         {
             PointerKind::MaskedColor
         }
+
         _ => PointerKind::Monochrome,
     };
 

@@ -315,6 +315,7 @@ fn apply_hdr(param: &mut sys::x264_param_t, hdr: &HdrLevels) {
         target.i_display_max = i64::from(units.max_luminance);
         target.i_display_min = i64::from(units.min_luminance);
     }
+
     if let Some(light) = &hdr.content_light {
         let target = &mut param.content_light_level;
 
@@ -381,9 +382,11 @@ impl ReferenceWindow {
         }
 
         self.pts.push_back(pts);
+
         while u64::try_from(self.pts.len()).unwrap_or(u64::MAX) > self.frames {
             self.pts.pop_front();
         }
+
         self.produced += 1;
     }
 
@@ -394,6 +397,7 @@ impl ReferenceWindow {
         if !held {
             return None;
         }
+
         if last_good.0 + 1 == self.produced {
             return Some(Forget::Nothing);
         }
@@ -547,6 +551,7 @@ impl Session {
                     raw(1, 2 * chroma_width * sample, chroma_height).bytes(sample, 0)
                 },
             },
+
             sys::X264_CSP_I420 | sys::X264_CSP_I422 | sys::X264_CSP_I444 => {
                 let chroma = |index| raw(index, chroma_width * sample, chroma_height);
                 ReconPlanes::Planar([
@@ -555,6 +560,7 @@ impl Session {
                     unsafe { chroma(2).bytes(sample, 0) },
                 ])
             }
+
             code => {
                 return Err(EncodeError::ReconstructionLayoutUnknown {
                     backend: BACKEND,
@@ -574,9 +580,11 @@ impl Session {
     fn recover(&mut self, last_good: OutputIndex) -> Option<OutputIndex> {
         match self.window.as_ref()?.plan(last_good)? {
             Forget::Nothing => {}
+
             Forget::From(pts) => {
                 let status =
                     unsafe { sys::x264_encoder_invalidate_reference(self.handle.as_ptr(), pts) };
+
                 if status < 0 {
                     return None;
                 }
@@ -717,12 +725,14 @@ impl VideoEncoder for X264Encoder {
     fn set_bitrate(&mut self, kbps: u32) -> Result<(), EncodeError> {
         match &mut self.session {
             Some(session) => session.set_bitrate(kbps)?,
+
             None if kbps == 0 => {
                 return Err(EncodeError::BitrateRejected {
                     backend: BACKEND,
                     kbps,
                 });
             }
+
             None => {}
         }
 
@@ -894,7 +904,9 @@ mod tests {
         for index in 0..4 {
             encoder.encode(&testing::frame(format, index)).unwrap();
         }
+
         encoder.request_keyframe();
+
         for index in 4..8 {
             encoder.encode(&testing::frame(format, index)).unwrap();
         }
@@ -1048,6 +1060,7 @@ mod tests {
             for depth in [BitDepth::Eight, BitDepth::Ten] {
                 let format = pixel(chroma, depth);
                 let video = config(format, X264Config::default());
+
                 if crate::open(&video).is_ok() {
                     testing::check_reconstruction_follows_the_source(&video);
                 }

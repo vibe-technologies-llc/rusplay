@@ -46,6 +46,7 @@ impl CursorMessage {
     pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), ProtocolError> {
         if let Some(image) = &self.image {
             let expected = CursorImage::pixel_bytes(image.width, image.height);
+
             if image.rgba.len() != expected {
                 return Err(ProtocolError::CursorImageSizeMismatch {
                     expected,
@@ -59,6 +60,7 @@ impl CursorMessage {
         if self.visible {
             flags |= VISIBLE;
         }
+
         if self.image.is_some() {
             flags |= HAS_IMAGE;
         }
@@ -69,10 +71,12 @@ impl CursorMessage {
         out.extend_from_slice(&self.space.width.to_be_bytes());
         out.extend_from_slice(&self.space.height.to_be_bytes());
         out.push(flags);
+
         if let Some(image) = &self.image {
             for field in [image.width, image.height, image.hotspot_x, image.hotspot_y] {
                 out.extend_from_slice(&field.to_be_bytes());
             }
+
             out.extend_from_slice(&image.rgba);
         }
         Ok(())

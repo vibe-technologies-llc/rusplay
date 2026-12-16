@@ -51,9 +51,11 @@ impl Kernel {
             | ScaleFilter::EwaRobidouxSharp => 2.0,
             ScaleFilter::Lanczos3 => 3.0,
             ScaleFilter::Lanczos4 => 4.0,
+
             ScaleFilter::EwaLanczos | ScaleFilter::EwaGinseng | ScaleFilter::EwaHann => {
                 JINC_THIRD_ZERO
             }
+
             ScaleFilter::EwaLanczosSharp => JINC_THIRD_ZERO * EWA_LANCZOS_SHARP_BLUR,
         }
     }
@@ -71,14 +73,18 @@ impl Kernel {
             ScaleFilter::Hermite => bc_spline(HERMITE, x),
             ScaleFilter::CatmullRom => bc_spline(CATMULL_ROM, x),
             ScaleFilter::Mitchell => bc_spline(MITCHELL, x),
+
             ScaleFilter::Lanczos2 | ScaleFilter::Lanczos3 | ScaleFilter::Lanczos4 => {
                 sinc(x) * sinc(x / radius)
             }
+
             ScaleFilter::EwaLanczos => jinc(x) * jinc(x * JINC_FIRST_ZERO / radius),
+
             ScaleFilter::EwaLanczosSharp => {
                 let unblurred = x / EWA_LANCZOS_SHARP_BLUR;
                 jinc(unblurred) * jinc(unblurred * JINC_FIRST_ZERO / JINC_THIRD_ZERO)
             }
+
             ScaleFilter::EwaGinseng => jinc(x) * sinc(x / radius),
             ScaleFilter::EwaHann => jinc(x) * (0.5 + 0.5 * (PI * x / radius).cos()),
             ScaleFilter::EwaRobidoux => bc_spline(ROBIDOUX, x),
