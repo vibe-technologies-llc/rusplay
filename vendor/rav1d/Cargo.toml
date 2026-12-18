@@ -99,7 +99,7 @@ version = "0.7.35"
 features = ["derive"]
 
 [build-dependencies.cc]
-version = "1.14.0"
+version = "1.15.0"
 
 [build-dependencies.nasm-rs]
 version = "0.3"

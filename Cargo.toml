@@ -94,9 +94,9 @@ wayland-protocols-wlr = { version = "0.3.12", default-features = false }
 windows = { version = "0.62.2", default-features = false, features = ["std"] }
 windows-sys = { version = "0.101.0", default-features = false }
 wgpu = { version = "31.0.1", default-features = false }
-zbus = { version = "6.6.0", default-features = false }
+zbus = { version = "6.7.0", default-features = false }
 zeroize = { version = "1.9.2", default-features = false }
-zip = { version = "9.9.0", default-features = false }
+zip = { version = "9.10.0", default-features = false }
 
 [patch.crates-io]
 cros-codecs.path = "vendor/cros-codecs"
