@@ -42,6 +42,7 @@ impl SourceRefresh {
         *self.0.lock()
     }
 
+    #[cfg(any(windows, all(feature = "pipewire", target_os = "linux")))]
     pub(crate) fn set(&self, rate: Option<FrameRate>) {
         *self.0.lock() = rate;
     }
