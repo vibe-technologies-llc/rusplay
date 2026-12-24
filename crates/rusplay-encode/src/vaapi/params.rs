@@ -11,12 +11,14 @@ const QUALITY_LEVEL: &str = "quality-level";
 const PRESET: &str = "preset";
 const PRE_ENCODE: &str = "pre-encode";
 const VBAQ: &str = "vbaq";
+const PALETTE: &str = "palette";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct VaapiParams {
     pub(super) intra_refresh_frames: Option<u32>,
     pub(super) quality_level: Option<u32>,
     pub(super) radeonsi: QualityOverrides,
+    pub(super) palette: Option<bool>,
 }
 
 fn invalid(key: &str, value: &str) -> EncodeError {
@@ -60,6 +62,7 @@ impl VaapiParams {
 
                 PRE_ENCODE => parsed.radeonsi.pre_encode = Some(flag(key, value)?),
                 VBAQ => parsed.radeonsi.vbaq = Some(flag(key, value)?),
+                PALETTE => parsed.palette = Some(flag(key, value)?),
 
                 _ => {
                     return Err(EncodeError::UnknownParameter {
@@ -125,6 +128,14 @@ impl VaapiParams {
             Err(driver_lacks(key))
         }
     }
+
+    pub(super) fn palette(&self, offered: bool) -> Result<bool, EncodeError> {
+        match self.palette {
+            Some(true) if !offered => Err(driver_lacks(PALETTE)),
+            Some(wanted) => Ok(wanted),
+            None => Ok(offered),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -149,10 +160,15 @@ mod tests {
 
     #[test]
     fn known_keys_parse() {
-        let parsed = parsed(&[("intra-refresh-frames", "30"), ("quality-level", "2")]);
+        let parsed = parsed(&[
+            ("intra-refresh-frames", "30"),
+            ("quality-level", "2"),
+            ("palette", "off"),
+        ]);
 
         assert_eq!(parsed.intra_refresh_frames, Some(30));
         assert_eq!(parsed.quality_level, Some(2));
+        assert_eq!(parsed.palette, Some(false));
     }
 
     #[test]
@@ -190,6 +206,7 @@ mod tests {
             ("preset", "fastest"),
             ("vbaq", "maybe"),
             ("pre-encode", "2"),
+            ("palette", "8"),
         ] {
             let error = VaapiParams::parse(&params(&[(bad_key, bad_value)])).unwrap_err();
 
@@ -269,6 +286,24 @@ mod tests {
                 Ok(None)
             ));
         }
+    }
+
+    #[test]
+    fn the_palette_follows_the_driver_unless_the_user_sets_it() {
+        for (pairs, offered, palette) in [
+            (vec![], true, true),
+            (vec![], false, false),
+            (vec![("palette", "on")], true, true),
+            (vec![("palette", "off")], true, false),
+            (vec![("palette", "off")], false, false),
+        ] {
+            assert_eq!(parsed(&pairs).palette(offered).unwrap(), palette);
+        }
+
+        assert!(matches!(
+            parsed(&[("palette", "on")]).palette(false),
+            Err(EncodeError::DriverParameterUnsupported { ref key, .. }) if key == "palette"
+        ));
     }
 
     #[test]

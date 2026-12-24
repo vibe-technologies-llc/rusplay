@@ -1,5 +1,6 @@
 mod compare;
 mod measure;
+mod palette;
 
 use std::{
     fs::File,

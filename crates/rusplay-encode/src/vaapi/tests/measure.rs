@@ -24,6 +24,11 @@ const WHITE: u64 = 235;
 const OBJECTS: usize = 3;
 const GRAIN_SEED: u64 = 1000;
 const GRAIN_LEVELS: u64 = 3;
+const PAGE_FRAMES: usize = 4;
+const GLYPH_CELL: (usize, usize) = (9, 19);
+const GLYPH_SEED: u64 = 40;
+const GLYPH_EDGE_SEED: u64 = 300;
+const NEUTRAL_CHROMA: u64 = 128;
 
 fn lattice(x: usize, y: usize, seed: u64) -> u64 {
     let mut value = (x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
@@ -62,6 +67,74 @@ fn tinted(x: usize, y: usize, seed: u64) -> u64 {
     88 + (octave(x, y, 64, seed) * 2 + octave(x, y, 16, seed + 1)) * 80 / (3 * 255)
 }
 
+fn blended(ground: u64, ink: u64, coverage: u64) -> u64 {
+    (ground * (256 - coverage) + ink * coverage) / 256
+}
+
+fn glyph_coverage(shape: u64, x: usize, y: usize) -> u64 {
+    let antialiasing = lattice(x, y, GLYPH_EDGE_SEED + shape);
+    let solid = 256 - antialiasing / 4;
+    let edge = antialiasing / 2;
+
+    let stem = match x {
+        1 | 6 => solid,
+        2 | 5 => edge,
+        _ => 0,
+    };
+    let bar = match y {
+        3 | 9 | 15 => solid,
+        4 | 8 | 14 => edge,
+        _ => 0,
+    };
+
+    let right = usize::from(x > 3);
+    let lower = usize::from(y > 9);
+    let has = |segment: usize| (shape >> segment) & 1 != 0;
+
+    let on_stem = (3..=15).contains(&y) && has(right + 2 * lower);
+    let on_bar = (1..=6).contains(&x) && has(4 + y.div_ceil(6).min(3));
+
+    [(on_stem, stem), (on_bar, bar)]
+        .into_iter()
+        .filter_map(|(drawn, coverage)| drawn.then_some(coverage))
+        .max()
+        .unwrap_or(0)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TextSample {
+    coverage: u64,
+    colour: u64,
+}
+
+fn text_at(x: usize, y: usize, page: usize, scale: usize) -> TextSample {
+    let (x, y) = (x / scale, y / scale);
+
+    let (column, row) = (x / GLYPH_CELL.0, y / GLYPH_CELL.1);
+    let seed = GLYPH_SEED + page as u64;
+
+    let shape = lattice(column, row, seed);
+    let line_end = 20 + lattice(row, page, seed) / 3;
+    let blank = column as u64 >= line_end || lattice(column, row, seed + 100).is_multiple_of(6);
+
+    TextSample {
+        coverage: if blank {
+            0
+        } else {
+            glyph_coverage(shape, x % GLYPH_CELL.0, y % GLYPH_CELL.1)
+        },
+        colour: lattice(column / 8, row, seed + 200) % 3,
+    }
+}
+
+const fn page_luma(page: usize) -> (u64, u64) {
+    if page.is_multiple_of(2) {
+        (44, 176)
+    } else {
+        (WHITE, 40)
+    }
+}
+
 struct Canvas {
     width: usize,
     samples: Vec<u8>,
@@ -94,8 +167,18 @@ fn orbit(radius: usize, step: usize) -> (usize, usize) {
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Content {
+    Game,
+    Text,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Layer {
+    Page {
+        number: usize,
+        text: TextSample,
+    },
     Hud,
     Object {
         number: usize,
@@ -109,7 +192,8 @@ enum Layer {
     Ground,
 }
 
-struct Scene {
+pub(super) struct Scene {
+    content: Content,
     resolution: Resolution,
     radius: usize,
     luma: Canvas,
@@ -118,12 +202,13 @@ struct Scene {
 }
 
 impl Scene {
-    fn new(resolution: Resolution) -> Self {
+    pub(super) fn new(content: Content, resolution: Resolution) -> Self {
         let (width, height) = (resolution.width as usize, resolution.height as usize);
         let radius = height / 36;
         let margin = 2 * radius + 1;
 
         Self {
+            content,
             resolution,
             radius,
             luma: Canvas::new(width + margin, height + margin, textured),
@@ -164,6 +249,16 @@ impl Scene {
         let horizon = height / 3;
         let side = self.object_side();
 
+        if self.content == Content::Text {
+            let number = index / PAGE_FRAMES;
+            let scale = height.div_ceil(FULL_HD.height as usize);
+
+            return Layer::Page {
+                number,
+                text: text_at(x, y, number, scale),
+            };
+        }
+
         if x < width / 5 && y >= height - height / 8 {
             return Layer::Hud;
         }
@@ -201,6 +296,12 @@ impl Scene {
         let grained = |value: u64| value + lattice(x, y, GRAIN_SEED + index as u64) % GRAIN_LEVELS;
 
         match self.layer(x, y, index) {
+            Layer::Page { number, text } => {
+                let (paper, ink) = page_luma(number);
+
+                blended(paper, ink, text.coverage)
+            }
+
             Layer::Hud if (x / 3 + y / 12).is_multiple_of(2) => 220,
             Layer::Hud => 30,
             Layer::Object {
@@ -231,14 +332,18 @@ impl Scene {
         let ground = canvas.at(x + pan_across / 2, y + pan_down / 2);
 
         match self.layer(2 * x, 2 * y, index) {
-            Layer::Hud => 128,
+            Layer::Page { text, .. } => {
+                blended(NEUTRAL_CHROMA, tint + 24 * text.colour, text.coverage)
+            }
+
+            Layer::Hud => NEUTRAL_CHROMA,
             Layer::Object { number, .. } => tint + 24 * number as u64,
             Layer::Sky { weight } => ((tint + 40) * weight + ground * (256 - weight)) / 256,
             Layer::Veil | Layer::Ground => ground,
         }
     }
 
-    fn frame(&self, index: usize, depth: BitDepth) -> Frame {
+    pub(super) fn frame(&self, index: usize, depth: BitDepth) -> Frame {
         let (width, height) = self.size();
         let widening = depth.bits() - 8;
         let bytes = bytes_per_sample(depth);
@@ -506,7 +611,13 @@ impl DepthSources {
     }
 }
 
-fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[Variant]) {
+fn compare(
+    content: Content,
+    codec: Codec,
+    resolution: Resolution,
+    bitrate_kbps: u32,
+    variants: &[Variant],
+) {
     if !device_present() {
         return;
     }
@@ -519,7 +630,7 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
         return;
     };
     let display = Display::open(&VaapiConfig::default().device).unwrap();
-    let scene = Scene::new(resolution);
+    let scene = Scene::new(content, resolution);
 
     let sources = DepthSources::new(&display, &scene, variants);
 
@@ -572,7 +683,7 @@ fn compare(codec: Codec, resolution: Resolution, bitrate_kbps: u32, variants: &[
     }
 
     println!(
-        "{codec} {resolution} CBR {bitrate_kbps} kbps at {FRAME_RATE} fps: {} timed and {} scored frames per configuration",
+        "{content:?} {codec} {resolution} CBR {bitrate_kbps} kbps at {FRAME_RATE} fps: {} timed and {} scored frames per configuration",
         tallies[0].times.len(),
         tallies[0].scores.len(),
     );
@@ -637,7 +748,13 @@ fn quality_mode_variants() -> Vec<Variant> {
 #[ignore = "measures the radeonsi quality modes on the VAAPI device"]
 fn radeonsi_quality_mode_times_and_scores() {
     for (codec, resolution, bitrate_kbps) in measured_cases() {
-        compare(codec, resolution, bitrate_kbps, &quality_mode_variants());
+        compare(
+            Content::Game,
+            codec,
+            resolution,
+            bitrate_kbps,
+            &quality_mode_variants(),
+        );
     }
 }
 
@@ -666,6 +783,7 @@ fn refresh_variants(codec: Codec, resolution: Resolution) -> Vec<Variant> {
 fn intra_refresh_cadence_times_and_scores() {
     for (codec, resolution, bitrate_kbps) in measured_cases() {
         compare(
+            Content::Game,
             codec,
             resolution,
             bitrate_kbps,
@@ -690,7 +808,50 @@ fn depth_variants() -> Vec<Variant> {
 fn eight_bit_source_depth_times_and_scores() {
     for (codec, resolution, bitrate_kbps) in measured_cases() {
         if codec != Codec::H264 {
-            compare(codec, resolution, bitrate_kbps, &depth_variants());
+            compare(
+                Content::Game,
+                codec,
+                resolution,
+                bitrate_kbps,
+                &depth_variants(),
+            );
         }
+    }
+}
+
+fn palette_variants() -> Vec<Variant> {
+    [
+        ("off", "first"),
+        ("on", "first"),
+        ("off", "second"),
+        ("on", "second"),
+    ]
+    .into_iter()
+    .map(|(palette, encoder)| {
+        Variant::eight_bit(
+            format!("palette {palette}, {encoder} encoder"),
+            vec![("palette", palette.to_owned())],
+        )
+    })
+    .collect()
+}
+
+#[test]
+#[ignore = "measures AV1 palette coding on the VAAPI device"]
+fn av1_palette_times_and_scores() {
+    for (content, resolution, bitrate_kbps) in [
+        (Content::Text, FULL_HD, FULL_HD_KBPS / 2),
+        (Content::Text, FULL_HD, FULL_HD_KBPS),
+        (Content::Game, FULL_HD, FULL_HD_KBPS),
+        (Content::Text, ULTRA_HD, ULTRA_HD_KBPS),
+        (Content::Game, ULTRA_HD, ULTRA_HD_KBPS),
+    ] {
+        compare(
+            content,
+            Codec::Av1,
+            resolution,
+            bitrate_kbps,
+            &palette_variants(),
+        );
     }
 }

@@ -471,10 +471,46 @@ paths:
   driver's `VAConfigAttribEncQualityRange`, sent on keyframes), whose meaning is the driver's: a
   level trading speed against quality on Intel, the bits below on radeonsi; and, on radeonsi
   only, `preset` (`speed`, `balanced`, `quality`, `high-quality`), `vbaq` and `pre-encode`
-  (`true`/`false`, `1`/`0`, `on`/`off`), which build that value. A named key on another driver,
+  (`true`/`false`, `1`/`0`, `on`/`off`), which build that value; and, for AV1, `palette` (the same
+  switch values, below). A named key on another driver,
   or one whose value is above the driver's range, is `DriverParameterUnsupported`; a named key
   together with `quality-level` is `ConflictingParameters`; another key is `UnknownParameter`, a
   bad value `InvalidParameterValue`; all at open.
+- AV1 palette (screen content tools): the encoder codes blocks of few colours, text above all, with
+  a palette when the driver reports `support_palette_mode` in `VAConfigAttribEncAV1`
+  (`av1::offers_palette`), which radeonsi does. `palette = "off"` turns it off, and `"on"` where
+  the driver lacks it is `DriverParameterUnsupported`; the key is ignored for H.264 and HEVC, which
+  a negotiated codec can fall back to. The sequence header then forces the tools on
+  (`seq_force_screen_content_tools` 1, no integer motion vectors), so no frame header carries the
+  choice, a keyframe codes `allow_intrabc` 0, and `VAEncPictureParameterBufferAV1` sets
+  `palette_mode_enable` and `allow_screen_content_tools`. Intra block copy is not used: Mesa 26.3.3
+  reports it unsupported and always writes `allow_intrabc` 0.
+  - Measured on an RX 9070 XT (radeonsi, Mesa 26.3.3, VCN 5) with the harness of the intra refresh
+    cadences above, on its scene and on pages of synthetic text that change every four frames, two
+    encoders per arm (their scores are identical, their medians both shown), on a machine busy with
+    other builds (load 40 to 87, GPU above 90%)
+    (`cargo nextest run -p rusplay-encode --all-features --lib --run-ignored only --no-capture
+    av1_palette_times_and_scores`). Median ms, kbit/s, luma PSNR / luma XPSNR / chroma XPSNR in dB:
+
+    | AV1, CBR at 60 fps | Palette off | Palette on |
+    |---|---|---|
+    | Text 1920x1080, 10 Mbps | 2.73, 2.72 ms, 10148: 31.52 / 37.57 / 42.64 | 2.83, 2.75 ms, 11703: 38.92 / 45.02 / 44.60 |
+    | Text 1920x1080, 20 Mbps | 2.76, 2.83 ms, 22750: 40.62 / 46.69 / 47.26 | 2.77, 2.80 ms, 21721: 47.09 / 53.28 / 51.03 |
+    | Game 1920x1080, 20 Mbps | 2.65, 2.67 ms, 21437: 37.57 / 38.28 / 48.47 | 2.69, 2.66 ms, 21441: 37.57 / 38.29 / 48.47 |
+    | Text 3840x2160, 80 Mbps | 6.70, 6.85 ms, 88639: 54.46 / 62.18 / 60.46 | 6.48, 6.66 ms, 66411: 61.13 / 68.87 / 61.90 |
+    | Game 3840x2160, 80 Mbps | 5.63, 5.60 ms, 84940: 38.12 / 41.25 / 49.61 | 5.60, 5.76 ms, 84926: 38.12 / 41.25 / 49.61 |
+
+  - The same comparison on an editor and a browser page drawn with real antialiased fonts agrees:
+    windows switching every four frames gain 8.4 dB of luma XPSNR at 1080p 10 Mbps, 5.3 dB at
+    20 Mbps, 4.5 dB in 10-bit and 5.7 dB at 4K 30 Mbps, and at constant QP 20 take 38% fewer bits
+    for 1.1 dB more. A code listing scrolling two lines a frame gains 3.6 dB at 1.5 Mbps. Where the
+    bitrate already gives more than 68 dB (typing, scrolling at 5 Mbps and up at 1080p) the palette
+    takes 6 to 13% fewer bits and scores 0.4 to 0.7 dB lower. Chroma can lose: the listing at
+    constant QP 20 drops from 52.6 to 46.2 dB of chroma XPSNR while its luma gains 1.3 dB.
+  - rav1d and `VaapiDecoder` decode these streams bit-identically to the encoder's reconstruction,
+    every plane, at 8 and 10 bits
+    (`text_takes_fewer_bits_with_the_palette_and_decodes_to_the_reconstruction`). No other driver
+    or GPU generation has been measured.
 - radeonsi quality modes (`vaapi/radeonsi.rs`): on radeonsi `quality_level` is not a level. Mesa
   reads it as `vlVaQualityBits` (`frontends/va/va_private.h`, `encode.c`): bit 0 marks a setting,
   bits 1 and 2 are the preset (0 speed, 1 balanced, 2 quality, 3 high quality, which is quality
@@ -572,8 +608,8 @@ paths:
   codecs, that exactly the frames `RefreshCadence` names stand out in size (each larger than
   the frames before and after it, four times the others on average); the two `an_h264_frame_lost_*`
   tests are the healing above, and `radeonsi_quality_modes_encode` decodes streams opened with the
-  named keys (skipped visibly on another driver). `vaapi/tests/measure.rs` holds the two ignored
-  measurements and their scene. `src/loss.rs` (encode a run, drop packets, `recover`, check the decoded rest) reuses
+  named keys (skipped visibly on another driver). `vaapi/tests/measure.rs` holds the ignored
+  measurements and their scenes (`Content::Game`, `Content::Text`). `src/loss.rs` (encode a run, drop packets, `recover`, check the decoded rest) reuses
   this file's pattern frames, PSNR and VAAPI decode for the x264 recovery tests. Every hardware test skips visibly (`src/hardware.rs`) when the codec or
   the format is missing, and fails under `RUSPLAY_REQUIRE_HW=1` when the render node is missing.
 

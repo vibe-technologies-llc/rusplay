@@ -12,8 +12,5 @@
 # Input
 - [M] `input-fewer-thread-hops`: an input event wakes five threads between capture and injection: capture thread to the client input stage's channel, the host control thread to the input stage's channel, and the input stage to the injector thread and back. Run the host's per-session input stage on the injector thread, fed directly by the control stage, and pack and send on the capturing thread on the client with the stage kept for timers, without losing the coalescing of motion that piles up behind a send
 
-# Video encode
-- [S] `encode-av1-screen-content`: the AV1 sequence header the VAAPI encoder writes has `seq_choose_screen_content_tools` off and `seq_force_screen_content_tools` 0 (`vaapi/av1.rs`, asserted in `vaapi/header_tests/av1.rs`), so palette mode and intra block copy are never offered to the VCN firmware on desktop text. Try `allow_screen_content_tools` on radeonsi (Mesa passes `palette_mode_enable` through), measure encode time and XPSNR on a text capture, and keep it only if it costs no latency
-
 # Scaling
 - [M] `scale-hdr-upscale-ringing`: for an HDR colour target the client turns the sigmoid off (`present.rs`, PQ and HLG light runs above 1) and `scaling.upscale.antiringing` defaults to 0, so an upscaled stream is resampled in plain linear light: a 1D Lanczos3 2x model of a 2 to 1000 cd/m² edge swings the dark side between -58 (clipped to black) and +32 cd/m². Add a PQ shaping stage beside the sigmoid in `rusplay-scale` (`shaping.wgsl`, `shaping.rs`, fused in the scaler like the sigmoid), which holds the dark side within 1.1 to 2.6 cd/m² in the same model but overshoots the bright side, so pair it with anti-ringing for that route; check on a live HDR compositor, which this path has not run on

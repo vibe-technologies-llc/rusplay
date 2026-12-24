@@ -178,6 +178,7 @@ pub(super) fn stream_info(format: PixelFormat, resolution: Resolution) -> Stream
         qp: None,
         siting: ChromaSiting::default(),
         long_term_references: true,
+        palette: true,
     }
 }
 

@@ -12,7 +12,8 @@ use crate::{
     obu::temporal_delimiter,
     vaapi::{
         Picture,
-        av1::{Av1Profile, Av1Stream, TileLayout},
+        av1::{Av1Profile, Av1Stream, TileLayout, offers_palette},
+        ffi,
         va::INVALID_SURFACE,
     },
 };
@@ -213,7 +214,9 @@ fn sequence_header_carries_every_field_the_writer_sets() {
             assert!(!sequence.enable_jnt_comp);
             assert!(!sequence.enable_ref_frame_mvs);
             assert!(!sequence.seq_choose_screen_content_tools);
-            assert_eq!(sequence.seq_force_screen_content_tools, 0);
+            assert_eq!(sequence.seq_force_screen_content_tools, 1);
+            assert!(!sequence.seq_choose_integer_mv);
+            assert_eq!(sequence.seq_force_integer_mv, 0);
             assert_eq!(sequence.order_hint_bits_minus_1, 7);
             assert_eq!(sequence.order_hint_bits, 8);
             assert!(!sequence.enable_superres);
@@ -318,7 +321,7 @@ fn key_frame_header_carries_every_field_the_writer_sets() {
                 assert!(header.show_frame);
                 assert!(header.error_resilient_mode);
                 assert!(!header.disable_cdf_update);
-                assert_eq!(header.allow_screen_content_tools, 0);
+                assert_eq!(header.allow_screen_content_tools, 1);
                 assert!(!header.frame_size_override_flag);
                 assert_eq!(header.order_hint, 0);
                 assert_eq!(header.primary_ref_frame, 7);
@@ -370,13 +373,14 @@ fn inter_frame_header_carries_every_field_the_writer_sets() {
                 assert!(header.show_frame);
                 assert!(!header.error_resilient_mode);
                 assert!(!header.disable_cdf_update);
-                assert_eq!(header.allow_screen_content_tools, 0);
+                assert_eq!(header.allow_screen_content_tools, 1);
                 assert!(!header.frame_size_override_flag);
                 assert_eq!(header.order_hint, order_hint);
                 assert_eq!(header.primary_ref_frame, 0);
                 assert_eq!(header.refresh_frame_flags, 1);
                 assert!(!header.frame_refs_short_signaling);
                 assert_eq!(header.ref_frame_idx, [0; 7]);
+                assert_eq!(header.force_integer_mv, 0);
                 assert!(!header.allow_high_precision_mv);
                 assert!(!header.is_filter_switchable);
                 assert_eq!(header.interpolation_filter, InterpolationFilter::EightTap);
@@ -397,6 +401,63 @@ fn inter_frame_header_carries_every_field_the_writer_sets() {
             }
         }
     }
+}
+
+#[test]
+fn a_stream_without_the_palette_signals_no_screen_content_tools() {
+    for case in supported() {
+        for resolution in RESOLUTIONS {
+            let mut info = stream_info(case.format, resolution);
+
+            info.palette = false;
+
+            let mut stream = Av1Stream::new(case.profile, info);
+
+            let parsed = parse(&stream, &[(true, 0), (false, 1)]);
+
+            assert!(!parsed.sequence.seq_choose_screen_content_tools);
+            assert_eq!(parsed.sequence.seq_force_screen_content_tools, 0);
+            assert_eq!(parsed.sequence.order_hint_bits, 8);
+
+            for (header, picture) in parsed
+                .frames
+                .iter()
+                .zip([picture(0, true), picture(1, false)])
+            {
+                stream.begin(&picture);
+
+                let order_hint = Av1Stream::order_hint(&picture);
+                let (_, offsets) = stream.frame_header(picture.keyframe, order_hint);
+
+                let parameters = stream.picture_parameters(&picture, order_hint, offsets);
+                let flags = unsafe { parameters.picture_flags.bits };
+
+                stream.commit(&picture);
+
+                assert_eq!(header.allow_screen_content_tools, 0);
+                assert_eq!(header.quantization_params.base_q_idx, 128);
+                assert_eq!(header.frame_width, resolution.width);
+                assert_eq!(flags.palette_mode_enable(), 0);
+                assert_eq!(flags.allow_screen_content_tools(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_palette_is_offered_only_where_the_driver_says_so() {
+    let mut only_the_palette = ffi::VAConfigAttribValEncAV1 { value: 0 };
+    let mut all_but_the_palette = ffi::VAConfigAttribValEncAV1 { value: u32::MAX };
+
+    unsafe {
+        only_the_palette.bits.set_support_palette_mode(1);
+        all_but_the_palette.bits.set_support_palette_mode(0);
+    }
+
+    assert!(offers_palette(Some(unsafe { only_the_palette.value })));
+    assert!(!offers_palette(Some(unsafe { all_but_the_palette.value })));
+    assert!(!offers_palette(Some(0)));
+    assert!(!offers_palette(None));
 }
 
 #[test]
@@ -642,6 +703,12 @@ fn picture_parameters_follow_the_stream_state() {
                         flags.error_resilient_mode() == 1,
                         header.error_resilient_mode
                     );
+                    assert_eq!(
+                        flags.allow_screen_content_tools(),
+                        header.allow_screen_content_tools
+                    );
+                    assert_eq!(flags.palette_mode_enable(), 1);
+                    assert_eq!(flags.allow_intrabc() == 1, header.allow_intrabc);
                     assert_eq!(modes.tx_mode(), header.tx_mode as u32);
                     assert_eq!(tile_group.obu_has_size_field(), 1);
 

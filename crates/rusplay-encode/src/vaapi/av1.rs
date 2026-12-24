@@ -208,6 +208,14 @@ pub(super) struct FrameHeaderOffsets {
     pub(super) total_bits: u32,
 }
 
+pub(super) fn offers_palette(av1_features: Option<u32>) -> bool {
+    let features = ffi::VAConfigAttribValEncAV1 {
+        value: av1_features.unwrap_or(0),
+    };
+
+    unsafe { features.bits.support_palette_mode() != 0 }
+}
+
 pub(super) fn obu(kind: u8, payload: Vec<u8>, size_field_bytes: usize) -> Vec<u8> {
     let mut bytes = vec![(kind << 3) | 0b010];
 
@@ -409,7 +417,13 @@ impl Av1Stream {
         header.flag(false);
         header.flag(false);
         header.flag(false);
-        header.flag(false);
+        header.flag(self.info.palette);
+
+        if self.info.palette {
+            header.flag(false);
+            header.flag(false);
+        }
+
         header.bits(u64::from(ORDER_HINT_BITS - 1), 3);
         header.flag(false);
         header.flag(true);
@@ -480,6 +494,10 @@ impl Av1Stream {
 
         if keyframe {
             self.render_size(&mut header);
+
+            if self.info.palette {
+                header.flag(false);
+            }
         } else {
             header.bits(0, 3);
             header.bits(u64::from(self.plan.refresh), 8);
@@ -655,6 +673,8 @@ impl Av1Stream {
             FRAME_TYPE_INTER
         }));
         flags.set_error_resilient_mode(u32::from(picture.keyframe));
+        flags.set_palette_mode_enable(u32::from(self.info.palette));
+        flags.set_allow_screen_content_tools(u32::from(self.info.palette));
 
         let modes = unsafe { &mut parameters.mode_control_flags.bits };
 

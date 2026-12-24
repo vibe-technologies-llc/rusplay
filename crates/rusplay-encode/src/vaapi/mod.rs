@@ -79,6 +79,7 @@ struct StreamInfo {
     peak_kbps: u32,
     qp: Option<u8>,
     long_term_references: bool,
+    palette: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -355,6 +356,7 @@ struct Device {
     intra_refresh: Option<IntraRefresh>,
     quality_level: Option<u32>,
     long_term_references: bool,
+    palette: bool,
 }
 
 impl Device {
@@ -377,6 +379,7 @@ impl Device {
             quality_levels,
             max_width,
             max_height,
+            av1_features,
         ] = display.attributes(
             profile,
             selection.entrypoint,
@@ -387,6 +390,7 @@ impl Device {
                 ffi::VAConfigAttribType_VAConfigAttribEncQualityRange,
                 ffi::VAConfigAttribType_VAConfigAttribMaxPictureWidth,
                 ffi::VAConfigAttribType_VAConfigAttribMaxPictureHeight,
+                ffi::VAConfigAttribType_VAConfigAttribEncAV1,
             ],
         )?;
 
@@ -446,6 +450,10 @@ impl Device {
         }
 
         let long_term_references = driver_honours_long_term(&vendor);
+        let palette = match selection.profile {
+            CodecProfile::Av1(_) => params.palette(av1::offers_palette(av1_features))?,
+            CodecProfile::H264(_) | CodecProfile::Hevc(_) => false,
+        };
 
         Ok(Self {
             selection,
@@ -456,6 +464,7 @@ impl Device {
             intra_refresh,
             quality_level,
             long_term_references,
+            palette,
         })
     }
 }
@@ -503,7 +512,7 @@ impl Settings {
         }
     }
 
-    fn info(&self, resolution: Resolution, long_term_references: bool) -> StreamInfo {
+    fn info(&self, resolution: Resolution, device: &Device) -> StreamInfo {
         StreamInfo {
             resolution,
             format: self.format,
@@ -512,7 +521,8 @@ impl Settings {
             frame_rate: self.frame_rate,
             peak_kbps: self.peak_kbps(),
             qp: self.qp(),
-            long_term_references,
+            long_term_references: device.long_term_references,
+            palette: device.palette,
         }
     }
 }
@@ -646,10 +656,7 @@ impl Session {
         let coded = context.coded(usize::try_from(capacity).unwrap_or(usize::MAX))?;
 
         Ok(Self {
-            stream: Stream::new(
-                device.selection.profile,
-                settings.info(resolution, device.long_term_references),
-            ),
+            stream: Stream::new(device.selection.profile, settings.info(resolution, device)),
             coded,
             pool: FramePool::default(),
             context,
