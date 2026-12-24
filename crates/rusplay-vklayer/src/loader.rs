@@ -194,3 +194,45 @@ pub(crate) unsafe fn dispatch_key<T: vk::Handle>(handle: T) -> usize {
 
     unsafe { pointer.read() }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::mem::{offset_of, size_of};
+
+    use super::*;
+
+    const WORD: usize = size_of::<usize>();
+
+    #[test]
+    fn the_loader_structs_follow_the_c_layout_on_either_word_size() {
+        let negotiation = [
+            offset_of!(NegotiateLayerInterface, s_type),
+            offset_of!(NegotiateLayerInterface, p_next),
+            offset_of!(NegotiateLayerInterface, loader_layer_interface_version),
+            offset_of!(NegotiateLayerInterface, get_instance_proc_addr),
+            offset_of!(NegotiateLayerInterface, get_device_proc_addr),
+            offset_of!(NegotiateLayerInterface, get_physical_device_proc_addr),
+        ];
+        let instance = [
+            offset_of!(LayerInstanceCreateInfo, s_type),
+            offset_of!(LayerInstanceCreateInfo, p_next),
+            offset_of!(LayerInstanceCreateInfo, function),
+            offset_of!(LayerInstanceCreateInfo, u),
+        ];
+        let device = [
+            offset_of!(LayerDeviceCreateInfo, s_type),
+            offset_of!(LayerDeviceCreateInfo, p_next),
+            offset_of!(LayerDeviceCreateInfo, function),
+            offset_of!(LayerDeviceCreateInfo, u),
+        ];
+
+        assert_eq!(
+            negotiation,
+            [0, WORD, 2 * WORD, 3 * WORD, 4 * WORD, 5 * WORD]
+        );
+        assert_eq!(instance, [0, WORD, 2 * WORD, 3 * WORD]);
+        assert_eq!(device, [0, WORD, 2 * WORD, 3 * WORD]);
+        assert_eq!(size_of::<LayerInstanceLink>(), 3 * WORD);
+        assert_eq!(size_of::<LayerDeviceLink>(), 3 * WORD);
+    }
+}

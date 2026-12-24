@@ -443,6 +443,72 @@ mod tests {
     }
 
     #[test]
+    fn layer_messages_have_one_byte_layout_on_every_word_size() {
+        let hello = [&[1, 1, 0, 0x92, 0x10, 0, 0, 12][..], b"witcher3.exe"].concat();
+        let swapchain = [
+            &[2, 7, 0, 0, 0, 0, 0x0F, 0, 0, 0x70, 0x08, 0, 0][..],
+            b"XB30",
+            &[1, 0, 0, 0, 0, 0, 0, 2],
+            &[0x48, 0x60, 0x9C, 0x3B],
+            &[4],
+        ]
+        .concat();
+        let buffer = [
+            &[3, 7, 0, 0, 0, 3, 2][..],
+            &[0, 0, 0, 0, 0, 0x3C, 0, 0],
+            &[0, 0x40, 0xFA, 0x01, 0, 1, 0, 0],
+        ]
+        .concat();
+        let frame = [
+            &[4, 7, 0, 0, 0, 1][..],
+            &[0xFC, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
+        ]
+        .concat();
+        let metadata = [
+            &[5, 7, 0, 0, 0][..],
+            &[0x48, 0x8A, 0x08, 0x39, 0x34, 0x21, 0xAA, 0x9B],
+            &[0x96, 0x19, 0xFC, 0x08, 0x13, 0x3D, 0x42, 0x40],
+            &[0x80, 0x96, 0x98, 0, 50, 0, 0, 0],
+            &[0xE8, 0x03, 0x90, 0x01],
+        ]
+        .concat();
+        let retire = vec![6, 7, 0, 0, 0];
+
+        let encoded: Vec<Vec<u8>> = layer_messages()
+            .iter()
+            .map(|message| message.encode().unwrap())
+            .collect();
+
+        assert_eq!(encoded, [hello, swapchain, buffer, frame, metadata, retire]);
+    }
+
+    #[test]
+    fn host_messages_have_one_byte_layout_on_every_word_size() {
+        let formats = HostMessage::Formats {
+            fourcc: u32::from_le_bytes(*b"XB48"),
+            modifiers: vec![0, 0x0200_0000_0000_0001],
+        };
+        let release = HostMessage::Release {
+            generation: 0x0102_0304,
+            slot: 2,
+        };
+
+        assert_eq!(
+            formats.encode().unwrap(),
+            [
+                &[64][..],
+                b"XB48",
+                &[2, 0],
+                &[0; 8],
+                &[1, 0, 0, 0, 0, 0, 0, 2]
+            ]
+            .concat()
+        );
+        assert_eq!(HostMessage::Ready.encode().unwrap(), [65]);
+        assert_eq!(release.encode().unwrap(), [66, 4, 3, 2, 1, 2]);
+    }
+
+    #[test]
     fn every_truncation_of_a_message_is_refused() {
         for message in layer_messages() {
             let bytes = message.encode().unwrap();

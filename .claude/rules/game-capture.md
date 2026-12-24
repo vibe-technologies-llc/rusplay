@@ -56,6 +56,8 @@ swapchain keeps all of its bits.
 - Host to layer: `Formats { fourcc, modifiers }` once per format it can import (the GPU's
   `DmaBufImporter::modifiers`, never the implicit modifier), then `Ready`, then
   `Release { generation, slot }` whenever a frame's `BufferLease` drops.
+- Every field is written little-endian at a fixed width, never as a struct or a `usize`, so a
+  32-bit layer and a 64-bit host agree; tests pin the exact bytes of every message.
 - `Swapchain` carries the raw `VkColorSpaceKHR` value and the raw fourcc, so a colour space or a
   format learnt later needs no new `PROTOCOL_VERSION`: a layer that predates it already sends it,
   a host that predates it reads the space as `Other` and refuses it, and never announces the
@@ -98,10 +100,18 @@ swapchain keeps all of its bits.
   `PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1` (`DXVK_HDR=1` on older Protons), then HDR in the
   game. KWin's Wayland surfaces offer `HDR10_ST2084`, `EXTENDED_SRGB_LINEAR` and 10-bit sRGB
   formats; an XWayland (X11 WSI) game sees only 8-bit sRGB.
-- Installed by `cargo xtask install-vk-layer` (the library under `$XDG_DATA_HOME/rusplay/`, the
-  manifest under `$XDG_DATA_HOME/vulkan/implicit_layer.d/`), or by the Arch package
-  (`/usr/lib/rusplay/`, `dist/vulkan/rusplay_game_capture.json`, which a test keeps identical to
-  what xtask writes). 32-bit games need an i686 build, which is not made.
+- A 64-bit and a 32-bit (`i686-unknown-linux-gnu`) build, one manifest each:
+  `rusplay_game_capture.json` (`VK_LAYER_RUSPLAY_game_capture`, `library_arch` 64) and
+  `rusplay_game_capture.x86.json` (`VK_LAYER_RUSPLAY_game_capture_x86`, `library_arch` 32,
+  manifest format 1.2.1). The loader skips the manifest of the other word size; a loader too
+  old for `library_arch` finds two differently named layers and fails to load the wrong one, as
+  with other layers built for both. Both read the same environment variables and speak to the same host.
+- Installed by `cargo xtask install-vk-layer` (the libraries under `$XDG_DATA_HOME/rusplay/` and
+  `$XDG_DATA_HOME/rusplay/lib32/`, the manifests under
+  `$XDG_DATA_HOME/vulkan/implicit_layer.d/`), or by the Arch packages: `rusplay`
+  (`/usr/lib/rusplay/`) and, from its own PKGBUILD so that `rusplay` never needs multilib,
+  `lib32-rusplay-vklayer` (`dist/arch/lib32`, `/usr/lib32/rusplay/`). A test keeps the manifests in
+  `dist/vulkan/` identical to what xtask writes.
 
 ## Host
 
@@ -176,7 +186,7 @@ swapchain keeps all of its bits.
 
 ## Tests
 
-- `rusplay-gamecap`: protocol round trips, limits, truncation, the socket's stale and live
+- `rusplay-gamecap`: protocol round trips, exact bytes, limits, truncation, the socket's stale and live
   handling and descriptor passing.
 - `rusplay-capture/src/game/tests.rs`: a fake layer over a real socket (formats then `Ready`,
   leased frames releasing on drop, supersede, refusal, an unsignalled fence, the newest
@@ -190,3 +200,6 @@ swapchain keeps all of its bits.
   `DmaBufImporter` and reads the cleared colour back. The 10-bit, 16-bit, HDR10, scRGB and linear cases skip
   visibly where the surface does not offer them, which Mesa's headless WSI does not (it has 8-bit
   sRGB only); a GPU-less machine skips them all.
+- `cargo nextest run -p rusplay-gamecap -p rusplay-vklayer --target i686-unknown-linux-gnu` runs
+  the same tests as 32-bit processes, `present.rs` building and loading the 32-bit layer; it needs
+  the i686 standard library, a 32-bit linker and a 32-bit Vulkan driver.

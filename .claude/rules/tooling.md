@@ -33,7 +33,8 @@ paths:
   byte literals including `'"'` and `'\u{…}'`, carried across lines), TOML has its own (basic,
   literal and both multi-line strings). It reports `path:line: text` on stdout. With no files it
   walks the tree in sorted order, skipping every directory named `target` or `.git` and the
-  root-relative `vendor`, `dist/arch/src`, `dist/arch/pkg` and `.claude/worktrees`.
+  root-relative `vendor`, `dist/arch/src`, `dist/arch/pkg`, the same two under
+  `dist/arch/lib32` and `.claude/worktrees`.
 - **`.claude/hooks/rust-edit.sh`** runs `rust-formatter` on an edited `.rs` file, then
   `cargo xtask comments <file>` on any edited `.rs`, `.wgsl` or `.toml` outside `vendor/`. Exit 1
   blocks the edit with the report; any other failure (xtask not compiling, for one) is a
@@ -58,7 +59,9 @@ paths:
 - **`cargo xtask install-vk-layer`** (`xtask/src/vklayer.rs`) builds `rusplay-vklayer` in release,
   copies the library to `$XDG_DATA_HOME/rusplay/` through a staged rename (a running game keeps
   its mapped copy) and writes the implicit layer manifest to
-  `$XDG_DATA_HOME/vulkan/implicit_layer.d/` (`game-capture.md`).
+  `$XDG_DATA_HOME/vulkan/implicit_layer.d/` (`game-capture.md`). It then does the same for the
+  32-bit layer when `rustc` has the `i686-unknown-linux-gnu` standard library and links an empty
+  library for it; otherwise it says which of the two is missing (`X86Gap`) and still succeeds.
 - **`cargo xtask package-windows`** (`xtask/src/package.rs`) builds `rusplay.exe` and
   `rusplay-hostd.exe` for `x86_64-pc-windows-msvc` in release with `WINDOWS_FEATURES` (through
   `cargo xwin` off Windows) and zips them with `LICENSE` and the font licences into

@@ -86,8 +86,8 @@ the `decode` bitstream parsers (through its `fuzzing` feature).
 | App on macOS | `cargo build --release -p rusplay-app --features software` (cpal and flac are defaults) |
 | Windows release zip | `cargo xtask package-windows` (through `cargo xwin` off Windows; the `release-windows` skill) |
 | Cross-lint the portable crates | `cargo clippy --target x86_64-pc-windows-msvc` or `--target aarch64-apple-darwin` with the excludes and features of `xtask/src/platform.rs` |
-| Arch package of the working tree | `makepkg -si` in `dist/arch` |
-| Install the game capture Vulkan layer for this user | `cargo xtask install-vk-layer` |
+| Arch package of the working tree | `makepkg -si` in `dist/arch`; the 32-bit game capture layer in `dist/arch/lib32` (multilib) |
+| Install the game capture Vulkan layer for this user | `cargo xtask install-vk-layer` (the 32-bit one too where the i686 target links) |
 | Regenerate the overlay fonts | `cargo xtask overlay-fonts` (needs fontTools and the Arch `inter-font` and `ttf-jetbrains-mono` packages) |
 
 `cargo xtask` runs from the repository root. CI (`.github/workflows/ci.yml`) runs the format

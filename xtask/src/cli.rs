@@ -27,7 +27,8 @@ Commands:
                          (through cargo-xwin off Windows) and zip them with the licences into
                          target/package/
   install-vk-layer       Build the game capture Vulkan layer in release and install it with its
-                         implicit layer manifest under $XDG_DATA_HOME (~/.local/share)
+                         implicit layer manifest under $XDG_DATA_HOME (~/.local/share), and the
+                         32-bit one where the i686 target can be built and linked
   help                   Print this help
 ";
 

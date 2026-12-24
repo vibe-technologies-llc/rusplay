@@ -1,9 +1,10 @@
 {
-    "file_format_version": "1.2.0",
+    "file_format_version": "1.2.1",
     "layer": {
         "name": "VK_LAYER_RUSPLAY_game_capture",
         "type": "GLOBAL",
         "library_path": "/usr/lib/rusplay/librusplay_vklayer.so",
+        "library_arch": "64",
         "api_version": "1.3.0",
         "implementation_version": "1",
         "description": "Rusplay game capture: hands presented swapchain images to the Rusplay host",

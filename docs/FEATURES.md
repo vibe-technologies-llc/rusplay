@@ -34,4 +34,4 @@
 # Game capture
 - [M] `game-capture-cursor`: move the desktop cursor into the game frame's space while a game is captured (the game's size and position on its output), or hide it when the game draws its own
 - [M] `game-capture-display`: with several displays, switch the display the game is on rather than the lead one, from the surface's output
-- [S] `game-capture-i686`: build and package a 32-bit layer for 32-bit games
+- [S] `game-capture-live-check`: run a 32-bit Proton game with the 32-bit layer inside Steam's container, and a native Vulkan game on a KWin surface in `BT709_LINEAR` and `R16G16B16A16_UNORM`; the 32-bit layer and those formats have only been checked with a test application on a headless surface

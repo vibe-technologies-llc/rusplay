@@ -1,0 +1,49 @@
+pkgname=lib32-rusplay-vklayer
+pkgver=0.1.0.r451.gc8c621a
+pkgrel=1
+pkgdesc='Rusplay game capture Vulkan layer for 32-bit games'
+arch=('x86_64')
+license=('AGPL-3.0-only')
+depends=(
+  'lib32-gcc-libs'
+  'lib32-glibc'
+  'lib32-vulkan-icd-loader'
+)
+makedepends=('cargo' 'gcc' 'git' 'lib32-rust-libs')
+optdepends=('rusplay: the host that receives the frames')
+options=('!lto' '!debug')
+
+_root=$(realpath "$startdir/../../..")
+_target=i686-unknown-linux-gnu
+
+_target_dir() {
+  printf '%s' "${CARGO_TARGET_DIR:-$srcdir/target}"
+}
+
+pkgver() {
+  cd "$_root"
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$_root"
+  cargo fetch --locked --target "$_target"
+}
+
+build() {
+  cd "$_root"
+  CARGO_TARGET_DIR=$(_target_dir) cargo build --frozen --release \
+    --target "$_target" -p rusplay-vklayer
+}
+
+package() {
+  cd "$_root"
+
+  install -Dm755 "$(_target_dir)/$_target/release/librusplay_vklayer.so" \
+    "$pkgdir/usr/lib32/rusplay/librusplay_vklayer.so"
+  install -Dm644 dist/vulkan/rusplay_game_capture.x86.json \
+    "$pkgdir/usr/share/vulkan/implicit_layer.d/rusplay_game_capture.x86.json"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

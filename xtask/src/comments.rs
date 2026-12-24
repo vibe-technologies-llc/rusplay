@@ -6,10 +6,12 @@ use std::{
 use crate::error::XtaskError;
 
 const SKIPPED_DIRECTORY_NAMES: [&str; 2] = ["target", ".git"];
-const SKIPPED_PATHS: [&str; 4] = [
+const SKIPPED_PATHS: [&str; 6] = [
     "vendor",
     "dist/arch/src",
     "dist/arch/pkg",
+    "dist/arch/lib32/src",
+    "dist/arch/lib32/pkg",
     ".claude/worktrees",
 ];
 
@@ -392,6 +394,7 @@ mod tests {
         assert!(is_skipped(Path::new("fuzz/target")));
         assert!(is_skipped(Path::new("vendor")));
         assert!(is_skipped(Path::new("dist/arch/src")));
+        assert!(is_skipped(Path::new("dist/arch/lib32/src")));
         assert!(!is_skipped(Path::new("crates/vendor")));
         assert!(!is_skipped(Path::new("crates/rusplay-core")));
     }

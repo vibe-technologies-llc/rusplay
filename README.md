@@ -72,6 +72,10 @@ The version is the workspace version plus the commit count and hash. Cargo build
 after a change is incremental; `makepkg -C` starts clean. Enable the headless host for your user
 with `systemctl --user enable --now rusplay-hostd`.
 
+Capturing 32-bit games needs a 32-bit build of the game capture Vulkan layer, packaged on its own
+as `lib32-rusplay-vklayer` because it needs the multilib repository: `makepkg -si` in
+`dist/arch/lib32`.
+
 ## Running
 
 Start the host first, then connect from the client app.

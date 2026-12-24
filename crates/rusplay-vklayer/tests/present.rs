@@ -24,6 +24,11 @@ use rusplay_scale::{DmaBuf, DmaBufFormat, DmaBufImporter, DmaBufPlane};
 
 const LAYER_NAME: &str = "VK_LAYER_RUSPLAY_game_capture";
 const LAYER_LIBRARY: &str = "librusplay_vklayer.so";
+const LAYER_BUILD_TARGET: &[&str] = if cfg!(target_arch = "x86") {
+    &["--target", "i686-unknown-linux-gnu"]
+} else {
+    &[]
+};
 const EXTENT: vk::Extent2D = vk::Extent2D {
     width: 96,
     height: 64,
@@ -155,6 +160,7 @@ fn layer_library() -> Option<PathBuf> {
             "--lib",
             "--message-format=json",
         ])
+        .args(LAYER_BUILD_TARGET)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .ok()
