@@ -230,10 +230,17 @@ paths:
     leaves the announcement pending and the control stage sends it on its next pass; an
     undeliverable announcement that is still the latest is sent again.
   - `rusplay-host-send` passes each encoded frame's `VideoFrameHeader` to the packetizer as a
-    prefix (`packetize_into`, one reused 8-byte buffer, the frame is not joined) into one reused
+    prefix (`begin_frame`, one reused 13-byte buffer, the frame is not joined) into one reused
     `DatagramArena`, owns the video `Packetizer` (created after the keys are installed, FEC
     blocks of up to 32 data shards with `network.fec_overhead_percent` parity) and sends each
-    frame with `send_arena`, which seals the datagrams in place. With `network.pacing` a frame is sent at
+    frame with `send_arena`, which seals the datagrams in place. The first burst leaves before any parity exists:
+    `encode_parity_until` encodes FEC blocks in the waits between bursts instead of sleeping, and
+    a burst that reaches parity still missing sends the datagrams that are ready, then encodes the
+    rest it needs. `BurstPlan` is computed from the whole frame's datagram count and bytes, parity
+    included, so the pacing is that of a frame packetized up front. A frame that fits one burst and
+    one `sendmmsg` (`MAX_DATAGRAMS_PER_CALL`, 64) is encoded first and leaves whole, because a
+    second call would cost about 1 µs on every small frame. `network.pacing = false` is one burst
+    of everything, data first. With `network.pacing` a frame is sent at
     `network.pacing_bitrate_multiple` times the bitrate in force (`Counters::bitrate_target`,
     read per frame, so a hint changes the pacing with the encoder), in bursts at least 250 µs
     apart, and never over more than `network.pacing_window_percent` of the frame interval, the

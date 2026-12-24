@@ -484,12 +484,21 @@ paths:
   `reed_solomon_simd::ReedSolomonEncoder` (`begin(block, shard_len)` resets it, `add` takes each
   shard, `finish` yields the recovery shards as slices) whose shards are copied straight into the
   arena slots, so no parity `Vec` exists; a test holds the parity equal to
-  `reed_solomon_simd::encode` on the padded shards. The host passes the 8-byte
+  `reed_solomon_simd::encode` on the padded shards. The host passes the 13-byte
   `VideoFrameHeader` as the prefix, so a frame is never copied into a joined buffer.
   `send_batch` reads the session cipher once per batch, not once per datagram.
 - `packetize_into(&mut DatagramArena, frame, keyframe, prefix, body)` is the allocation-free path
   (`packetize` and `packetize_prefixed` are wrappers that return plain `Vec`s from a throwaway
-  arena). It clears the arena and writes every datagram into one reused buffer, each slot laid
+  arena). It is `begin_frame` followed by `encode_up_to(usize::MAX)`. `begin_frame` writes the data
+  datagrams only and returns `FrameDatagrams`, which borrows the packetizer, the arena and the
+  frame, knows the frame's full datagram count and plain bytes (`count`, `plain_bytes`, parity
+  included) and appends the parity of one FEC block per `encode_next_block`, so a sender puts the
+  data on the wire before Reed-Solomon runs (`host.md`, the send stage). `ready` is how many
+  datagrams the arena holds. Both ways produce the same datagrams, order and sequence numbers;
+  parity never encoded because the frame was abandoned takes no sequence number. The receiver
+  only sees parity later than before: a frame with parity outstanding is not ended by its last
+  data fragment (below), so parity later than the reorder grace still recovers it (tested).
+  `begin_frame` clears the arena and writes every datagram into one reused buffer, each slot laid
   out as `PacketHeader`, 8 reserved counter bytes, body (`FecHeader` and payload for parity), 16
   reserved tag bytes. `Transport::send_arena(arena, range, peer)` seals the range in place
   (`SessionCipher::seal_in_place` fills the counter and tag, once per slot however often a range is

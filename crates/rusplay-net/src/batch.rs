@@ -12,7 +12,7 @@ use std::{
 
 use crate::{DatagramArena, NetError, Transport, transport::seal_with};
 
-const MAX_MESSAGES_PER_CALL: usize = 64;
+pub const MAX_DATAGRAMS_PER_CALL: usize = 64;
 const MIN_READ_TIMEOUT: Duration = Duration::from_micros(1);
 const TRUNCATION_PROBE: usize = if cfg!(target_os = "linux") { 0 } else { 1 };
 
@@ -107,9 +107,9 @@ impl Transport {
 
         let mut sent = 0;
 
-        for first in (range.start..range.end).step_by(MAX_MESSAGES_PER_CALL) {
-            let count = (range.end - first).min(MAX_MESSAGES_PER_CALL);
-            let wire: [[IoSlice<'_>; 2]; MAX_MESSAGES_PER_CALL] = std::array::from_fn(|index| {
+        for first in (range.start..range.end).step_by(MAX_DATAGRAMS_PER_CALL) {
+            let count = (range.end - first).min(MAX_DATAGRAMS_PER_CALL);
+            let wire: [[IoSlice<'_>; 2]; MAX_DATAGRAMS_PER_CALL] = std::array::from_fn(|index| {
                 if index < count {
                     arena.wire(first + index)
                 } else {

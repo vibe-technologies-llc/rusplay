@@ -18,7 +18,7 @@ mod transport;
 
 pub use crate::{
     arena::DatagramArena,
-    batch::RecvBatch,
+    batch::{MAX_DATAGRAMS_PER_CALL, RecvBatch},
     busy::busy_reply,
     control::{CONTROL_WINDOW, ControlChannel, ControlConfig, ControlEvent},
     discovery::{
@@ -29,7 +29,7 @@ pub use crate::{
     fec::{BlockEncoding, FecBlock, FecEncoder, FecScheme},
     host_id::load_or_create_host_id,
     pacer::Pacer,
-    packetizer::{Packetizer, shard_len_for},
+    packetizer::{FrameDatagrams, Packetizer, shard_len_for},
     pairing::{
         MAX_PIN_DIGITS, MIN_PIN_DIGITS, PairingInitiator, PairingOutcome, PairingResponder,
         PairingStep, PairingTiming, Pin, ResponderOutput, pair_as_client, pair_as_host,

@@ -8,7 +8,6 @@
 
 # Networking
 - [S] `net-dscp-marking`: neither socket sets a DSCP or `SO_PRIORITY` (`Transport::bind` in `rusplay-net/src/transport.rs` sets only the buffer sizes), so on Wi-Fi the client's input and control datagrams share the best-effort queue with everything else. Add a `network` option, off by default, applied with `set_ip_tos`/`set_ipv6_tclass`, and measure input round trip on a busy Wi-Fi link with and without it before choosing a default; it does nothing on plain wired links
-- [S] `net-parity-after-data`: `Packetizer::packetize_into` encodes every FEC block before the first datagram of the frame leaves, an estimated 0.05 to 0.2 ms on a P-frame and more on a keyframe. Send the data range first and encode parity while it is paced
 
 # Input
 - [M] `input-fewer-thread-hops`: an input event wakes five threads between capture and injection: capture thread to the client input stage's channel, the host control thread to the input stage's channel, and the input stage to the injector thread and back. Run the host's per-session input stage on the injector thread, fed directly by the control stage, and pack and send on the capturing thread on the client with the stage kept for timers, without losing the coalescing of motion that piles up behind a send

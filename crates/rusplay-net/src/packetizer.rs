@@ -1,6 +1,8 @@
+use std::vec;
+
 use rusplay_protocol::{FecHeader, PacketFlags, PacketHeader, ProtocolVersion, StreamKind};
 
-use crate::{DatagramArena, FecEncoder, FecScheme, NetError};
+use crate::{DatagramArena, FecBlock, FecEncoder, FecScheme, NetError};
 
 #[derive(Clone, Debug)]
 pub struct Packetizer {
@@ -89,113 +91,177 @@ impl Packetizer {
         prefix: &[u8],
         body: &[u8],
     ) -> Result<(), NetError> {
+        self.begin_frame(arena, frame, keyframe, prefix, body)?
+            .encode_up_to(usize::MAX)
+    }
+
+    pub fn begin_frame<'a>(
+        &'a mut self,
+        arena: &'a mut DatagramArena,
+        frame: u32,
+        keyframe: bool,
+        prefix: &'a [u8],
+        body: &'a [u8],
+    ) -> Result<FrameDatagrams<'a>, NetError> {
         arena.clear();
 
-        let data = Payload { prefix, body };
+        let payload = Payload { prefix, body };
 
-        if data.is_empty() {
+        if payload.is_empty() {
             return Err(NetError::EmptyFrame);
         }
 
-        let fragment_count = u16::try_from(data.len().div_ceil(self.shard_len))
+        let too_large = || NetError::FrameTooLarge {
+            bytes: payload.len(),
+            max_bytes: self.max_frame_bytes(),
+        };
+        let fragment_count = u16::try_from(payload.len().div_ceil(self.shard_len))
             .ok()
             .filter(|count| *count <= self.max_fragments)
-            .ok_or_else(|| NetError::FrameTooLarge {
-                bytes: data.len(),
-                max_bytes: self.max_frame_bytes(),
-            })?;
-        let frame_bytes = u32::try_from(data.len()).map_err(|_| NetError::FrameTooLarge {
-            bytes: data.len(),
-            max_bytes: self.max_frame_bytes(),
-        })?;
-
-        let base_flags = if keyframe {
-            PacketFlags::KEYFRAME
-        } else {
-            PacketFlags::empty()
-        };
+            .ok_or_else(too_large)?;
+        let frame_bytes = u32::try_from(payload.len()).map_err(|_| too_large())?;
 
         let blocks = self.scheme.blocks(fragment_count);
         let parity_count: usize = blocks
             .iter()
             .map(|block| usize::from(block.parity_shards))
             .sum();
+        let parity_count = u16::try_from(parity_count).map_err(|_| too_large())?;
 
-        for index in 0..usize::from(fragment_count) {
-            let flags = if index + 1 == usize::from(fragment_count) {
-                base_flags.with(PacketFlags::LAST_FRAGMENT)
+        let flags = if keyframe {
+            PacketFlags::KEYFRAME
+        } else {
+            PacketFlags::empty()
+        };
+
+        for index in 0..fragment_count {
+            let fragment_flags = if index + 1 == fragment_count {
+                flags.with(PacketFlags::LAST_FRAGMENT)
             } else {
-                base_flags
+                flags
             };
-            let header = self.next_header(self.stream, flags, frame, index, fragment_count);
+            let header = header(
+                &mut self.next_sequence,
+                self.stream,
+                fragment_flags,
+                frame,
+                (index, fragment_count),
+            );
 
-            let (start, end) = data.shard_bounds(index, self.shard_len);
+            let (start, end) = payload.shard_bounds(usize::from(index), self.shard_len);
 
-            data.copy_range(start, end, arena.push(&header, None, end - start)?);
+            payload.copy_range(start, end, arena.push(&header, None, end - start)?);
         }
 
-        let fec_packet_count =
-            u16::try_from(parity_count).map_err(|_| NetError::FrameTooLarge {
-                bytes: data.len(),
-                max_bytes: self.max_frame_bytes(),
-            })?;
-        let mut fec_index = 0usize;
+        Ok(FrameDatagrams {
+            packetizer: self,
+            arena,
+            payload,
+            blocks: blocks.into_iter(),
+            frame,
+            flags,
+            frame_bytes,
+            fragment_count,
+            parity_count,
+            next_parity: 0,
+        })
+    }
+}
 
-        let shard_len = self.shard_len;
-        let stream = self.stream;
+#[derive(Debug)]
+pub struct FrameDatagrams<'a> {
+    packetizer: &'a mut Packetizer,
+    arena: &'a mut DatagramArena,
+    payload: Payload<'a>,
+    blocks: vec::IntoIter<FecBlock>,
+    frame: u32,
+    flags: PacketFlags,
+    frame_bytes: u32,
+    fragment_count: u16,
+    parity_count: u16,
+    next_parity: u16,
+}
 
-        for block in &blocks {
-            let first = usize::from(block.first_fragment);
-            let mut encoding = self.encoder.begin(block, shard_len)?;
+impl FrameDatagrams<'_> {
+    pub fn count(&self) -> usize {
+        usize::from(self.fragment_count) + usize::from(self.parity_count)
+    }
 
-            for index in first..first + usize::from(block.data_shards) {
-                encoding.add(data.shard(index, shard_len, &mut self.scratch))?;
-            }
+    pub fn plain_bytes(&self) -> usize {
+        let parity_len = PacketHeader::SIZE + FecHeader::SIZE + self.packetizer.shard_len;
 
-            let result = encoding.finish()?;
+        self.payload.len()
+            + usize::from(self.fragment_count) * PacketHeader::SIZE
+            + usize::from(self.parity_count) * parity_len
+    }
 
-            for (parity_index, shard) in result.recovery_iter().enumerate() {
-                let header = header(
-                    &mut self.next_sequence,
-                    StreamKind::Fec,
-                    base_flags,
-                    frame,
-                    (fec_index, fec_packet_count),
-                );
-                let fec_header = FecHeader {
-                    protects: stream,
-                    first_fragment: block.first_fragment,
-                    data_shards: block.data_shards,
-                    parity_shards: block.parity_shards,
-                    parity_index: u8::try_from(parity_index).unwrap_or(u8::MAX),
-                    frame_bytes,
-                };
+    pub fn ready(&self) -> usize {
+        self.arena.len()
+    }
 
-                arena
-                    .push(&header, Some(&fec_header), shard.len())?
-                    .copy_from_slice(shard);
-                fec_index += 1;
-            }
+    pub fn is_complete(&self) -> bool {
+        self.blocks.len() == 0
+    }
+
+    pub const fn arena(&mut self) -> &mut DatagramArena {
+        self.arena
+    }
+
+    pub fn encode_up_to(&mut self, ready: usize) -> Result<(), NetError> {
+        while !self.is_complete() && self.ready() < ready {
+            self.encode_next_block()?;
         }
 
         Ok(())
     }
 
-    fn next_header(
-        &mut self,
-        stream: StreamKind,
-        flags: PacketFlags,
-        frame: u32,
-        index: usize,
-        count: u16,
-    ) -> PacketHeader {
-        header(
-            &mut self.next_sequence,
+    pub fn encode_next_block(&mut self) -> Result<(), NetError> {
+        let Some(block) = self.blocks.next() else {
+            return Ok(());
+        };
+
+        let Packetizer {
             stream,
-            flags,
-            frame,
-            (index, count),
-        )
+            shard_len,
+            next_sequence,
+            encoder,
+            scratch,
+            ..
+        } = &mut *self.packetizer;
+
+        let first = usize::from(block.first_fragment);
+        let mut encoding = encoder.begin(&block, *shard_len)?;
+
+        for index in first..first + usize::from(block.data_shards) {
+            encoding.add(self.payload.shard(index, *shard_len, scratch))?;
+        }
+
+        let result = encoding.finish()?;
+
+        for (parity_index, shard) in (0..block.parity_shards).zip(result.recovery_iter()) {
+            let header = header(
+                next_sequence,
+                StreamKind::Fec,
+                self.flags,
+                self.frame,
+                (self.next_parity, self.parity_count),
+            );
+            let fec_header = FecHeader {
+                protects: *stream,
+                first_fragment: block.first_fragment,
+                data_shards: block.data_shards,
+                parity_shards: block.parity_shards,
+                parity_index,
+                frame_bytes: self.frame_bytes,
+            };
+
+            self.arena
+                .push(&header, Some(&fec_header), shard.len())?
+                .copy_from_slice(shard);
+            self.next_parity += 1;
+        }
+
+        Ok(())
     }
 }
 
@@ -204,7 +270,7 @@ fn header(
     stream: StreamKind,
     flags: PacketFlags,
     frame: u32,
-    (index, count): (usize, u16),
+    (index, count): (u16, u16),
 ) -> PacketHeader {
     let sequence = *next_sequence;
 
@@ -216,7 +282,7 @@ fn header(
         flags,
         sequence,
         frame,
-        fragment_index: u16::try_from(index).unwrap_or(u16::MAX),
+        fragment_index: index,
         fragment_count: count,
     }
 }
@@ -518,6 +584,60 @@ mod tests {
                 video(scheme).packetize(6, true, &joined).unwrap()
             );
         }
+    }
+
+    #[test]
+    fn the_data_is_ready_before_any_parity_and_the_whole_frame_is_counted_up_front() {
+        let shard_len = video(FecScheme::None).shard_len();
+        let body = vec![9; shard_len * 9 + 7];
+
+        for scheme in [FecScheme::None, FecScheme::for_overhead(4, 50)] {
+            let whole = video(scheme)
+                .packetize_prefixed(6, true, &[1; 8], &body)
+                .unwrap();
+
+            let mut packetizer = video(scheme);
+            let mut arena = DatagramArena::new();
+
+            let mut frame = packetizer
+                .begin_frame(&mut arena, 6, true, &[1; 8], &body)
+                .unwrap();
+
+            let count = frame.count();
+            let plain_bytes = frame.plain_bytes();
+            let data = frame.arena().to_vecs();
+
+            frame.encode_up_to(usize::MAX).unwrap();
+
+            assert_eq!(data.len(), 10);
+            assert_eq!(data, whole[..10]);
+            assert_eq!(count, whole.len());
+            assert_eq!(plain_bytes, whole.iter().map(Vec::len).sum::<usize>());
+            assert_eq!(frame.arena().to_vecs(), whole);
+        }
+    }
+
+    #[test]
+    fn parity_is_encoded_one_block_at_a_time_up_to_what_is_asked_for() {
+        let mut packetizer = video(FecScheme::for_overhead(4, 50));
+
+        let body = vec![9; packetizer.shard_len() * 12];
+        let mut arena = DatagramArena::new();
+
+        let mut frame = packetizer
+            .begin_frame(&mut arena, 0, false, &[], &body)
+            .unwrap();
+
+        let mut ready = vec![frame.ready()];
+
+        for wanted in [12, 13, 14, 15, 18, 18] {
+            frame.encode_up_to(wanted).unwrap();
+            ready.push(frame.ready());
+        }
+
+        assert_eq!(ready, [12, 12, 14, 14, 16, 18, 18]);
+        assert!(frame.is_complete());
+        assert_eq!(packetizer.next_sequence(), 18);
     }
 
     #[test]

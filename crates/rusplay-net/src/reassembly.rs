@@ -915,7 +915,7 @@ fn is_newer(a: u32, b: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FecScheme, Packetizer};
+    use crate::{DatagramArena, FecScheme, Packetizer};
 
     const MAX_DATAGRAM: usize = 100;
     const SHARD_LEN: usize = 74;
@@ -1558,6 +1558,41 @@ mod tests {
         assert_eq!(frames(&events)[0].data, data);
         assert_eq!(frames(&events)[0].recovered_fragments, 2);
         assert_eq!(lost(&events).len(), 0);
+    }
+
+    #[test]
+    fn parity_encoded_long_after_the_data_left_still_recovers_each_frame() {
+        let mut tx = packetizer(StreamKind::Video, FecScheme::for_overhead(4, 50));
+        let mut rx = reassembler(StreamKind::Video);
+        let mut arena = DatagramArena::new();
+        let mut now = Instant::now();
+
+        for number in 0..3 {
+            let data = frame_data(SHARD_LEN * 9 + 5, 40 + number);
+            let mut frame = tx
+                .begin_frame(&mut arena, u32::from(number), false, &[], &data)
+                .unwrap();
+
+            let fragments = frame.arena().to_vecs();
+
+            frame.encode_up_to(usize::MAX).unwrap();
+
+            let parity = frame.arena().to_vecs().split_off(fragments.len());
+
+            let mut early = feed(&mut rx, now, fragments.iter().skip(1));
+
+            now += GRACE * 10;
+            early.extend(poll(&mut rx, now));
+
+            let late = feed(&mut rx, now, &parity);
+
+            assert_eq!(frames(&early).len(), 0);
+            assert_eq!(lost(&early).len(), 0);
+            assert_eq!(lost(&late).len(), 0);
+            assert_eq!(frames(&late).len(), 1);
+            assert_eq!(frames(&late)[0].data, data);
+            assert_eq!(frames(&late)[0].recovered_fragments, 1);
+        }
     }
 
     #[test]

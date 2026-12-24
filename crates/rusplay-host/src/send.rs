@@ -9,7 +9,9 @@ use std::{
 };
 
 use rusplay_core::FrameRate;
-use rusplay_net::{DatagramArena, FecScheme, Pacer, Packetizer, Transport};
+use rusplay_net::{
+    DatagramArena, FecScheme, FrameDatagrams, MAX_DATAGRAMS_PER_CALL, Pacer, Packetizer, Transport,
+};
 use rusplay_protocol::{StreamKind, VideoFrameHeader};
 
 use crate::{HostError, datagrams::SEND_RETRY_WAIT, encode::Outgoing, shared::Shared};
@@ -190,7 +192,8 @@ fn send_frame(
         recovers_from: outgoing.recovers_from,
     }
     .write(header);
-    packetizer.packetize_into(
+
+    let mut frame = packetizer.begin_frame(
         arena,
         outgoing.number,
         outgoing.frame.keyframe,
@@ -198,16 +201,23 @@ fn send_frame(
         &outgoing.frame.data,
     )?;
 
-    let sent = match pacing {
-        Some(pacing) => send_paced(arena, pacing, outgoing.suspensions, links)?,
-        None => send_all(arena, 0..arena.len(), outgoing.suspensions, links)?,
-    };
+    let count = frame.count();
+    let plan = pacing.map_or_else(
+        || BurstPlan::single(count),
+        |pacing| BurstPlan::new(count, frame.plain_bytes(), pacing),
+    );
+
+    if plan.leaves_in_one_call(count) {
+        frame.encode_up_to(count)?;
+    }
+
+    let sent = send_bursts(&mut frame, plan, outgoing.suspensions, links)?;
 
     let counters = &links.shared.counters;
 
     counters.datagrams_sent.add(sent as u64);
 
-    if sent != arena.len() {
+    if sent != count {
         counters.frames_dropped.increment();
         return Ok(());
     }
@@ -221,41 +231,67 @@ fn send_frame(
     Ok(())
 }
 
-fn send_paced(
-    arena: &mut DatagramArena,
-    pacing: FramePacing,
+fn send_bursts(
+    frame: &mut FrameDatagrams<'_>,
+    plan: BurstPlan,
     suspensions: u32,
     links: &SendLinks,
 ) -> Result<usize, HostError> {
-    let count = arena.len();
-    let plan = BurstPlan::new(count, arena.plain_bytes(0..count), pacing);
+    let count = frame.count();
     let started = Instant::now();
     let mut sent_bytes = 0;
     let mut sent = 0;
 
-    for (index, first) in (0..count).step_by(plan.datagrams_per_burst).enumerate() {
-        if index > 0 {
-            let due = started + plan.pacer.interval_for(sent_bytes);
-            let wait = due.saturating_duration_since(Instant::now());
-
-            if !wait.is_zero() {
-                thread::sleep(wait);
-            }
+    while sent < count {
+        if sent > 0 {
+            encode_parity_until(frame, started + plan.pacer.interval_for(sent_bytes))?;
         }
 
-        let burst = first..count.min(first + plan.datagrams_per_burst);
-        let progress = send_all(arena, burst.clone(), suspensions, links)?;
+        let burst = sent..count.min(sent + plan.datagrams_per_burst);
+        let progress = send_burst(frame, burst.clone(), suspensions, links)?;
 
         sent += progress;
 
         if progress != burst.len() {
-            return Ok(sent);
+            break;
         }
 
-        sent_bytes += arena.plain_bytes(burst);
+        sent_bytes += frame.arena().plain_bytes(burst);
     }
 
     Ok(sent)
+}
+
+fn encode_parity_until(frame: &mut FrameDatagrams<'_>, due: Instant) -> Result<(), HostError> {
+    while !frame.is_complete() && Instant::now() < due {
+        frame.encode_next_block()?;
+    }
+
+    let wait = due.saturating_duration_since(Instant::now());
+
+    if !wait.is_zero() {
+        thread::sleep(wait);
+    }
+
+    Ok(())
+}
+
+fn send_burst(
+    frame: &mut FrameDatagrams<'_>,
+    burst: Range<usize>,
+    suspensions: u32,
+    links: &SendLinks,
+) -> Result<usize, HostError> {
+    let ready = burst.start..burst.end.min(frame.ready());
+    let sent = send_all(frame.arena(), ready.clone(), suspensions, links)?;
+
+    if sent != ready.len() || ready.end == burst.end {
+        return Ok(sent);
+    }
+
+    frame.encode_up_to(burst.end)?;
+
+    Ok(sent + send_all(frame.arena(), ready.end..burst.end, suspensions, links)?)
 }
 
 fn send_all(
@@ -292,6 +328,17 @@ struct BurstPlan {
 }
 
 impl BurstPlan {
+    fn single(datagrams: usize) -> Self {
+        Self {
+            datagrams_per_burst: datagrams.max(1),
+            pacer: Pacer::from_kbps(0),
+        }
+    }
+
+    fn leaves_in_one_call(self, datagrams: usize) -> bool {
+        datagrams <= self.datagrams_per_burst.min(MAX_DATAGRAMS_PER_CALL)
+    }
+
     fn new(datagrams: usize, bytes: usize, pacing: FramePacing) -> Self {
         let span = pacing.span(bytes);
         let bursts = usize::try_from(span.as_nanos() / MIN_BURST_GAP.as_nanos())
@@ -371,6 +418,19 @@ mod tests {
             pacing.window(Some(Duration::from_millis(33))),
             Duration::from_millis(8)
         );
+    }
+
+    #[test]
+    fn only_a_frame_that_fits_one_burst_and_one_call_leaves_in_one_call() {
+        let paced = BurstPlan {
+            datagrams_per_burst: 8,
+            pacer: Pacer::from_kbps(1_000),
+        };
+
+        assert!(paced.leaves_in_one_call(8));
+        assert!(!paced.leaves_in_one_call(9));
+        assert!(BurstPlan::single(64).leaves_in_one_call(64));
+        assert!(!BurstPlan::single(65).leaves_in_one_call(65));
     }
 
     #[test]

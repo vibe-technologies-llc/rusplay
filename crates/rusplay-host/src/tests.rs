@@ -7,6 +7,7 @@ mod media;
 mod microphone;
 #[cfg(target_os = "linux")]
 mod priority;
+mod send_order;
 mod service;
 mod virtual_output;
 

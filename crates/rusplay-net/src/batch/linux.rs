@@ -11,7 +11,7 @@ use rustix::{
     net::{MMsgHdr, SendAncillaryBuffer, SendFlags, addr::SocketAddrArg, sendmmsg},
 };
 
-use super::{MAX_MESSAGES_PER_CALL, RecvBatch};
+use super::{MAX_DATAGRAMS_PER_CALL, RecvBatch};
 use crate::{NetError, Transport};
 
 const SOCKADDR_LEN: usize = 28;
@@ -89,19 +89,20 @@ impl Transport {
         let mut sent = 0;
 
         while sent < wire.len() {
-            let chunk = &wire[sent..wire.len().min(sent + MAX_MESSAGES_PER_CALL)];
-            let mut controls: [SendAncillaryBuffer<'_, '_, '_>; MAX_MESSAGES_PER_CALL] =
+            let chunk = &wire[sent..wire.len().min(sent + MAX_DATAGRAMS_PER_CALL)];
+            let mut controls: [SendAncillaryBuffer<'_, '_, '_>; MAX_DATAGRAMS_PER_CALL] =
                 std::array::from_fn(|_| SendAncillaryBuffer::default());
 
             let mut controls = controls.iter_mut();
 
-            let mut messages: [MMsgHdr<'_>; MAX_MESSAGES_PER_CALL] = std::array::from_fn(|index| {
-                MMsgHdr::new_with_addr(
-                    &address,
-                    &chunk[index.min(chunk.len() - 1)],
-                    controls.next().unwrap(),
-                )
-            });
+            let mut messages: [MMsgHdr<'_>; MAX_DATAGRAMS_PER_CALL] =
+                std::array::from_fn(|index| {
+                    MMsgHdr::new_with_addr(
+                        &address,
+                        &chunk[index.min(chunk.len() - 1)],
+                        controls.next().unwrap(),
+                    )
+                });
 
             match sendmmsg(
                 self.socket(),
