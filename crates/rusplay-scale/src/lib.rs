@@ -27,6 +27,7 @@ mod scaler;
 mod scrgb;
 mod shaping;
 mod sigmoid;
+mod stacked;
 mod table;
 mod taps;
 #[cfg(test)]

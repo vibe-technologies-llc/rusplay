@@ -6,10 +6,13 @@ use crate::{
     TapTable,
     deband::{DebandPlane, NEIGHBOUR_STEPS, PlaneTolerance, chroma_shift, pair_weight},
     polar::{PolarGeometry, polar_footprint},
-    scaler::Axis,
+    scaler::{Axis, resolution_pair},
     shaping::Shaping,
+    stacked::StackedPicture,
     testing::{Image, quantize_f16},
 };
+
+const STACKED_GAIN: f64 = 0.25;
 
 pub(crate) fn resample_separable(
     source: &Image,
@@ -343,6 +346,11 @@ pub(crate) fn convert(source: &Image, settings: &ConvertSettings) -> SamplePlane
         let rgb = encode_texel(settings, source.texel(x, y));
         [dot(rows[1], rgb), dot(rows[2], rgb)]
     };
+
+    if let Some(stacked) = settings.layout.stacked(settings.resolution) {
+        return stacked_planes(settings, stacked, &luma, &chroma_at);
+    }
+
     let filtered = if settings.polar_chroma() {
         polar_chroma_plane(settings, &chroma_at)
     } else {
@@ -365,14 +373,98 @@ pub(crate) fn convert(source: &Image, settings: &ConvertSettings) -> SamplePlane
     };
     match settings.layout {
         PlaneLayout::Planar | PlaneLayout::PlanarHigh => vec![luma, component(0), component(1)],
-        PlaneLayout::SemiPlanar => vec![
-            luma,
-            chroma
-                .iter()
-                .map(|row| row.iter().flatten().copied().collect())
-                .collect(),
-        ],
+
+        PlaneLayout::SemiPlanar | PlaneLayout::Stacked => {
+            vec![
+                luma,
+                chroma
+                    .iter()
+                    .map(|row| row.iter().flatten().copied().collect())
+                    .collect(),
+            ]
+        }
     }
+}
+
+fn stacked_planes(
+    settings: &ConvertSettings,
+    stacked: StackedPicture,
+    luma: &[Vec<u32>],
+    chroma_at: &dyn Fn(i64, i64) -> [f64; 2],
+) -> SamplePlanes {
+    let (width, height) = (stacked.coded.width as usize, stacked.coded.height as usize);
+    let (tile_width, lower_row) = (stacked.tile_width as usize, stacked.lower_row as usize);
+    let code = |value: f64| quantize(settings, value, settings.quantization().chroma);
+    let quad_at = |column: usize, row: usize| {
+        let (x, y) = (
+            i64::try_from(2 * column).unwrap_or_default(),
+            i64::try_from(2 * row).unwrap_or_default(),
+        );
+        [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(x, y)| chroma_at(x, y))
+    };
+    let vertical = |quad: [[f64; 2]; 4], component: usize, lower: bool| {
+        let [top_left, top_right, bottom_left, bottom_right] = quad.map(|pair| pair[component]);
+
+        let (top, bottom) = (top_left + top_right, bottom_left + bottom_right);
+
+        if lower {
+            (top - bottom) / 2.0 * STACKED_GAIN
+        } else {
+            (top + bottom) / 4.0
+        }
+    };
+    let horizontal = |quad: [[f64; 2]; 4], component: usize, row: usize| {
+        (quad[2 * row][component] - quad[2 * row + 1][component]) * STACKED_GAIN
+    };
+
+    let coded_luma = (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| {
+                    if y < lower_row {
+                        return luma[y.min(luma.len() - 1)][x.min(luma[0].len() - 1)];
+                    }
+
+                    let row = y - lower_row;
+                    let quad = quad_at(x % tile_width, row / 2);
+                    code(horizontal(quad, x / tile_width, row % 2))
+                })
+                .collect()
+        })
+        .collect();
+    let coded_chroma = (0..height / 2)
+        .map(|y| {
+            (0..width)
+                .map(|sample| {
+                    let lower = y >= lower_row / 2;
+                    let row = if lower { y - lower_row / 2 } else { y };
+                    code(vertical(quad_at(sample / 2, row), sample % 2, lower))
+                })
+                .collect()
+        })
+        .collect();
+
+    vec![coded_luma, coded_chroma]
+}
+
+fn unstacked_chroma(
+    planes: &SamplePlanes,
+    stacked: StackedPicture,
+    (x, y): (usize, usize),
+    dequantize: &dyn Fn(u32) -> f64,
+) -> [f64; 2] {
+    let (tile_width, lower_row) = (stacked.tile_width as usize, stacked.lower_row as usize);
+    let (column, row) = (x / 2, y / 2);
+
+    [0, 1].map(|component| {
+        let tile = dequantize(planes[0][lower_row + y][component * tile_width + column]);
+        let upper = dequantize(planes[1][row][2 * column + component]);
+        let lower = dequantize(planes[1][lower_row / 2 + row][2 * column + component]);
+
+        let across = if x % 2 == 0 { tile } else { -tile };
+        let down = if y % 2 == 0 { lower } else { -lower };
+        upper + (across + down) / (2.0 * STACKED_GAIN)
+    })
 }
 
 pub(crate) fn unpack(bytes: &[u8], layout: &FrameLayout) -> SamplePlanes {
@@ -482,10 +574,14 @@ fn dequantized_planes(
     let interleaved = layout.planes[1].content == PlaneContent::CbCr;
     let dequantize = |code: u32, (scale, offset): (f64, f64)| (f64::from(code) - offset) / scale;
 
+    let (width, height) = resolution_pair(settings.resolution);
+
     let luma_plane: Vec<Vec<[f64; 1]>> = planes[0]
         .iter()
+        .take(height as usize)
         .map(|row| {
             row.iter()
+                .take(width as usize)
                 .map(|&code| [dequantize(code, quantization.luma)])
                 .collect()
         })
@@ -494,6 +590,12 @@ fn dequantized_planes(
         .map(|y| {
             (0..chroma_width as usize)
                 .map(|x| {
+                    if let Some(stacked) = settings.layout.stacked(settings.resolution) {
+                        return unstacked_chroma(planes, stacked, (x, y), &|code| {
+                            dequantize(code, quantization.chroma)
+                        });
+                    }
+
                     let (cb, cr) = if interleaved {
                         (planes[1][y][2 * x], planes[1][y][2 * x + 1])
                     } else {

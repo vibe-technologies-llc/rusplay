@@ -1,6 +1,6 @@
 #[cfg(target_os = "linux")]
 use ash::vk;
-use rusplay_core::{PixelFormat, Resolution, TransferFunction};
+use rusplay_core::{ChromaSubsampling, PixelFormat, Resolution, TransferFunction};
 #[cfg(target_os = "linux")]
 use rustix::io::Errno;
 use thiserror::Error;
@@ -48,6 +48,10 @@ pub enum ScaleError {
     RowAlignmentInvalid(u32),
     #[error("extent alignment {0} is not a power of two")]
     ExtentAlignmentInvalid(u32),
+    #[error("a stacked frame carries 4:4:4 chroma, not {0}")]
+    StackedChroma(ChromaSubsampling),
+    #[error("a stacked frame pads its extent to at most 64 samples, not {0}")]
+    StackedExtentAlignment(u32),
     #[error("a frame of {bytes} bytes exceeds the addressable 16 GiB")]
     FrameTooLarge { bytes: u64 },
     #[error("reference white {0} cd/m² is outside 0..=10000")]

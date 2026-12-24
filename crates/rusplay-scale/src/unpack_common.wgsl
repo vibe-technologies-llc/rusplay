@@ -23,6 +23,8 @@ struct Params {
     tile_size: vec2<u32>,
     phase_rows: u32,
     antiringing: f32,
+    stacked_tile: u32,
+    stacked_row: u32,
 }
 
 const TRANSFER_SRGB: u32 = 1u;

@@ -2,6 +2,8 @@
 mod dmabuf;
 #[cfg(target_os = "linux")]
 mod handoff;
+#[cfg(target_os = "linux")]
+mod stacked;
 
 use rusplay_capture::DrmFourcc;
 use rusplay_core::{BitDepth, ChromaSubsampling, ColorPrimaries, TransferFunction, pq_from_nits};

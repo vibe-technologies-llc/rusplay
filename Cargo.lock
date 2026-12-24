@@ -5236,6 +5236,7 @@ dependencies = [
  "rusplay-priority",
  "rusplay-protocol",
  "rusplay-scale",
+ "swash",
  "tempfile",
  "thiserror 2.0.21",
  "wgpu",

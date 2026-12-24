@@ -152,6 +152,31 @@ paths:
   visible count) and its stride covers the padded width, and the shaders fill the padding by
   repeating the last column and row, for an encoder that reads whole coded blocks.
   `ColorConverter::encode` refuses a frame created for another layout (`FrameLayoutMismatch`).
+- `PlaneLayout::Stacked` (`stacked.rs`, `convert_stacked.wgsl`) carries 4:4:4 in a semi-planar 4:2:0
+  picture twice as tall, for an encoder with no wider chroma. No session uses it yet
+  (`video-packed-444` in `docs/FEATURES.md`). `format` stays the 4:4:4 the picture carries, and
+  `coded_resolution()` and `coded_format()` on `ConvertSettings`, `RgbConvertSettings` and
+  `PlaneLayout` are what the codec sees. Per 2x2 quad of the
+  picture:
+
+  | Coded plane | Upper half | Lower half, from `lower_row` |
+  |---|---|---|
+  | Luma | luma | `STACKED_GAIN * (left - right)` per luma row, Cb tile at column 0, Cr tile at `tile_width` |
+  | Chroma | the quad's average | `STACKED_GAIN * (top average - bottom average)` |
+
+  - The upper half alone is a normal 4:2:0 picture, centre sited in both axes (`chroma_filter` and
+    `chroma_siting` are not used). The two tiles keep every row, so a vertical scroll has the same
+    motion vector in the luma and in the tiles.
+  - `tile_width` and `lower_row` round up to 64 (`STACKED_BLOCK`), so no coding tree block spans two
+    of the parts. 2560x1440 codes as 2560x2912, 3840x2160 as 3840x4336, 1366x768 as 1408x1536.
+    `extent_alignment` above 64 is `StackedExtentAlignment`, and chroma other than 4:4:4 is
+    `StackedChroma`.
+  - `STACKED_GAIN` (`stacked.wgsl`, shared by both directions) is 0.25: half of the 0.5 that would
+    use the whole code range. The differences then cost fewer bits and the rate control leaves
+    more to the luma. The numbers are in `video-encode.md`.
+  - Packing is one dispatch, each invocation owning one quad row's words in all four parts.
+    Unpacking is a branch of `chroma_at` in `unpack_codes.wgsl`, so all three input modules, the
+    debanding, the LUT and the chain take a stacked frame as they take 4:4:4.
 - Y'CbCr to RGB on the client is `RgbConverter` (`unpack.rs`, `unpack_*.wgsl`), reading a
   `YuvFrame` upload buffer laid out by `FrameLayout::packed` (planar or semi-planar, any depth).
   `unpack_chroma` applies the horizontal chroma taps straight from the buffer into an `rg32float`
@@ -191,7 +216,7 @@ paths:
   clamp): `unpack_buffer.wgsl` reads the upload buffer, `unpack_planes.wgsl` reads two unsigned
   integer plane textures, and `unpack_common.wgsl` dequantises either. `RgbConverter::encode`
   takes a `YuvFrame`, `RgbConverter::encode_planes` an imported `NV12`/`P010` `DmaBufTexture`
-  (settings must be 4:2:0 `SemiPlanar` at the matching depth, else `DmaBufFormatMismatch`; the
+  (settings must be 4:2:0 `SemiPlanar`, or `Stacked`, at the matching depth, else `DmaBufFormatMismatch`; the
   planes may be larger than the frame, as decoder surfaces are, and are read only up to it). Both
   paths produce identical output, which a test checks bit for bit.
 - A third input, `unpack_normalized.wgsl`, reads two float plane views (`NormalizedPlanes`:
@@ -200,7 +225,7 @@ paths:
   float sampling). It turns each sample back into its integer code (`round(v * 255)` or
   `round(v * 65535)`, then the same `sample_shift` and `max_code`), so the rest of the unpack is
   the integer path's. `RgbConverter::encode_normalized_planes`, `_with_lut` and `_with_chain`
-  take it (4:2:0 `SemiPlanar` of the planes' own format, else `NormalizedPlanesMismatch`; planes
+  take it (4:2:0 `SemiPlanar`, or `Stacked`, of the planes' own format, else `NormalizedPlanesMismatch`; planes
   smaller than the frame are `PlanesTooSmall`), and a test requires 8- and 10-bit output identical
   to the buffer path. `device_descriptor` asks for `TEXTURE_FORMAT_16BIT_NORM` everywhere and for
   `TEXTURE_FORMAT_NV12` and `TEXTURE_FORMAT_P010` on Windows, when the adapter has them.

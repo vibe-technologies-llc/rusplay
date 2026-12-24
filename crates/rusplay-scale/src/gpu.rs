@@ -25,6 +25,12 @@ const CONVERT_DIRECT_SHADER: &str = concat!(
     include_str!("convert_common.wgsl"),
     include_str!("convert_direct.wgsl")
 );
+const CONVERT_STACKED_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("convert_common.wgsl"),
+    include_str!("stacked.wgsl"),
+    include_str!("convert_stacked.wgsl")
+);
 const CONVERT_ROWS_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("convert_common.wgsl"),
@@ -39,6 +45,7 @@ const UNPACK_CHROMA_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
@@ -46,6 +53,7 @@ const UNPACK_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
@@ -53,6 +61,7 @@ const UNPACK_RGB_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
     include_str!("unpack_rgb.wgsl")
@@ -61,6 +70,7 @@ const UNPACK_RGB_LUT_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("color_lut_storage.wgsl"),
@@ -72,6 +82,7 @@ const UNPACK_PLANES_CHROMA_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
@@ -79,6 +90,7 @@ const UNPACK_PLANES_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
@@ -86,6 +98,7 @@ const UNPACK_PLANES_RGB_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
     include_str!("unpack_rgb.wgsl")
@@ -94,6 +107,7 @@ const UNPACK_PLANES_RGB_LUT_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("color_lut_storage.wgsl"),
@@ -105,6 +119,7 @@ const UNPACK_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("color_common.wgsl"),
     include_str!("color_tone.wgsl"),
@@ -118,6 +133,7 @@ const UNPACK_PLANES_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("color_common.wgsl"),
     include_str!("color_tone.wgsl"),
@@ -131,6 +147,7 @@ const UNPACK_NORMALIZED_CHROMA_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
@@ -138,6 +155,7 @@ const UNPACK_NORMALIZED_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
@@ -145,6 +163,7 @@ const UNPACK_NORMALIZED_RGB_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
     include_str!("unpack_rgb.wgsl")
@@ -153,6 +172,7 @@ const UNPACK_NORMALIZED_RGB_LUT_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("color_lut_storage.wgsl"),
@@ -164,6 +184,7 @@ const UNPACK_NORMALIZED_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("color_common.wgsl"),
     include_str!("color_tone.wgsl"),
@@ -218,6 +239,7 @@ const DEBAND_BUFFER_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("deband.wgsl")
 );
@@ -225,6 +247,7 @@ const DEBAND_PLANES_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("deband.wgsl")
 );
@@ -232,6 +255,7 @@ const DEBAND_NORMALIZED_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("deband.wgsl")
 );
@@ -792,6 +816,7 @@ pub(crate) struct ConvertPipelines {
     pub params_layout: wgpu::BindGroupLayout,
     pub table_layout: wgpu::BindGroupLayout,
     pub direct: ShaderPass,
+    pub stacked: ShaderPass,
     pub rows: ShaderPass,
     pub full: ShaderPass,
     pub polar_chroma: ShaderPass,
@@ -831,6 +856,15 @@ impl ConvertPipelines {
             &[source_layout, &output_layout, &params_layout],
             CONVERT_DIRECT_SHADER,
             "convert_direct",
+            CONVERT_WORKGROUP,
+            &[],
+        );
+        let stacked = compute_pipeline(
+            device,
+            "rusplay-convert-stacked",
+            &[source_layout, &output_layout, &params_layout],
+            CONVERT_STACKED_SHADER,
+            "convert_stacked",
             CONVERT_WORKGROUP,
             &[],
         );
@@ -887,6 +921,7 @@ impl ConvertPipelines {
             params_layout,
             table_layout,
             direct,
+            stacked,
             rows,
             full,
             polar_chroma,

@@ -579,6 +579,47 @@ paths:
   2160p). HEVC gains about 0.15 dB of luma, AV1 holds luma XPSNR and gains 0.9 to 1.75 dB of
   chroma XPSNR. The scene starts in 8-bit Y'CbCr, so this is only the codec's share; the larger
   gain of a 10-bit stream for an 8-bit RGB source is the conversion's (`auto.md`).
+- 4:4:4 stacked in a 4:2:0 picture (`PlaneLayout::Stacked`, `scaling.md`) is measured by
+  `crates/rusplay-host/src/pipeline/tests/stacked.rs`, through the real VAAPI encoder and decoder:
+  `cargo nextest run -p rusplay-host --all-features --run-ignored only --no-capture
+  stacked_chroma_scores_and_times`. It runs plain 4:2:0 and stacked in turn on every frame of
+  text, UI and game scenes, still, flipping pages every 45 frames and scrolling 13 pixels a frame.
+  RX 9070 XT, Mesa 26.3.3, HEVC Main10, CBR at the same target, 60 fps, mean PSNR in dB, 4:2:0 then
+  stacked. "Coded Y" is the decoded luma plane, "shown Y", Cb and Cr are the unpacked picture:
+
+  | Scene | Target | Spent Mbit/s | Coded Y | Shown Y | Cb | Cr |
+  |---|---|---|---|---|---|---|
+  | Text scroll 1440p | 20 | 16.8 / 17.4 | 55.5 / 50.2 | 51.6 / 49.2 | 37.0 / 39.8 | 39.4 / 41.2 |
+  | Text scroll 1440p | 40 | 31.6 / 35.1 | 60.1 / 55.3 | 53.2 / 53.6 | 37.3 / 42.8 | 39.9 / 43.7 |
+  | Text scroll 1440p | 80 | 45.6 / 74.4 | 64.2 / 60.3 | 53.8 / 57.9 | 37.4 / 47.0 | 40.0 / 47.1 |
+  | Text flip 1440p | 40 | 14.6 / 20.8 | 58.1 / 57.0 | 52.5 / 55.6 | 37.1 / 46.3 | 39.7 / 46.1 |
+  | Text static 1440p | 40 | 11.9 / 16.9 | 64.0 / 62.8 | 53.4 / 59.4 | 36.9 / 47.7 | 39.6 / 47.3 |
+  | UI scroll 1440p | 40 | 36.2 / 36.9 | 49.8 / 44.7 | 43.8 / 43.1 | 32.4 / 34.5 | 29.2 / 33.1 |
+  | UI scroll 1440p | 80 | 71.1 / 74.6 | 55.4 / 49.3 | 44.8 / 47.4 | 32.7 / 37.2 | 29.5 / 36.1 |
+  | Game scroll 1440p | 40 | 31.2 / 29.5 | 53.2 / 48.7 | 53.2 / 48.7 | 49.3 / 52.4 | 46.3 / 51.7 |
+  | Text scroll 2160p | 40 | 34.8 / 34.5 | 59.0 / 53.8 | 53.6 / 52.3 | 38.8 / 42.2 | 41.5 / 43.2 |
+  | Text scroll 2160p | 80 | 60.1 / 72.2 | 63.5 / 59.5 | 54.7 / 57.1 | 39.0 / 46.3 | 41.7 / 46.8 |
+  | UI scroll 2160p | 80 | 74.3 / 73.7 | 53.6 / 47.9 | 46.0 / 46.0 | 34.4 / 36.6 | 31.3 / 35.4 |
+  | Game scroll 2160p | 80 | 65.0 / 55.9 | 53.7 / 48.7 | 53.7 / 48.7 | 50.3 / 52.8 | 47.7 / 52.1 |
+
+  - The two luma columns disagree, and both are true. The stacked luma plane is coded 4 to 6 dB
+    worse at 40 to 80 Mbit/s while a whole screen of text or UI scrolls, because the lower half
+    takes its bits, and about 1 dB worse on 1440p pages that flip. On screen that loss is hidden: a 4:2:0 picture's upsampled chroma leaves the
+    RGB range around coloured detail and is clipped, which costs it more luma than the coding
+    does. Game content has little to clip, so it shows the whole loss.
+  - The luma bar was judged on the shown picture. Judged on the coded plane, scrolling text fails it.
+  - It pays from about 40 Mbit/s at 1440p and 80 Mbit/s at 2160p. Below that, scrolling text loses
+    1.4 to 2.4 dB of shown luma for 1.7 to 3.4 dB of chroma. It is for desktops, not games.
+  - The encoder adds 1.0 to 1.8 ms a frame at 1440p and 2.7 to 3.5 ms at 2160p, the decoder 0.6 to
+    1.3 ms and 1.0 to 2.2 ms. Packing and unpacking at 1440p took no longer than for 4:2:0. The sum went from 5.9
+    to 7.8 ms a frame at 1440p in the quietest run. Other work loaded the machine throughout (load
+    average 28 to 100), and with the GPU busy the shader times are mostly queueing.
+  - Rejected: raw samples below (every other chroma sample as it is), which gave text scroll 1440p
+    at 40 Mbit/s 48.5 shown Y and 45.2 / 45.4 chroma, 5 dB of luma for 2 dB of chroma. The
+    differences at a gain of 0.5 gave 51.7 and 43.8 / 44.1 there. Of eight gain pairs tried on the
+    1440p scenes, 0.25 for both and 0.35 for the horizontal with 0.25 for the vertical scored within
+    0.2 dB of each other in scrolling luma, and 0.18 lost more chroma than it returned in luma.
+    The gain was picked on those scenes; the 2160p runs came after it.
 - `vaapi/tests/compare.rs` compares HEVC 8-bit and 10-bit motion and long-term reference
   recovery byte-for-byte against FFmpeg software decoding, including both chroma planes.
   `pipeline/tests/handoff/hevc.rs` in the host compares GPU handoff and readback streams

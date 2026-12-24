@@ -20,6 +20,8 @@ struct Params {
     hdr: vec4<f32>,
     luma_extent: vec2<u32>,
     chroma_extent: vec2<u32>,
+    stacked_tile: u32,
+    stacked_row: u32,
 }
 
 const TRANSFER_SRGB: u32 = 1u;
@@ -93,6 +95,10 @@ fn encoded_ycc(texel: vec4<f32>) -> vec3<f32> {
 fn quantize(value: f32, quant: vec2<f32>) -> u32 {
     let code = clamp(round(value * quant.x + quant.y), 0.0, f32(params.max_code));
     return u32(code) << params.sample_shift;
+}
+
+fn quantize_chroma(value: vec2<f32>) -> vec2<u32> {
+    return vec2<u32>(quantize(value.x, params.chroma_quant), quantize(value.y, params.chroma_quant));
 }
 
 fn samples_per_word() -> u32 {

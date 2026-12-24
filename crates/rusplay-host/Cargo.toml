@@ -44,8 +44,9 @@ wgpu.workspace = true
 
 [dev-dependencies]
 rusplay-client = { workspace = true, features = ["software"] }
-rusplay-decode = { workspace = true, features = ["software"] }
+rusplay-decode = { workspace = true, features = ["software", "vaapi"] }
 rusplay-scale = { workspace = true, features = ["udmabuf"] }
+swash.workspace = true
 tempfile.workspace = true
 
 [lints]

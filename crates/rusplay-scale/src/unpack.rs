@@ -109,6 +109,14 @@ impl RgbConvertSettings {
         )
     }
 
+    pub fn coded_resolution(&self) -> Resolution {
+        self.layout.coded_resolution(self.resolution)
+    }
+
+    pub fn coded_format(&self) -> PixelFormat {
+        self.layout.coded_format(self.format)
+    }
+
     pub fn chroma_size(&self) -> (u32, u32) {
         chroma_size(self.resolution, self.format.chroma)
     }
@@ -391,8 +399,7 @@ impl RgbConverter {
         fused: Fused,
         target: &wgpu::TextureView,
     ) -> Result<(), ScaleError> {
-        if source.format != self.settings.format || self.settings.layout != PlaneLayout::SemiPlanar
-        {
+        if source.format != self.settings.coded_format() || self.settings.layout.is_planar() {
             return Err(ScaleError::NormalizedPlanesMismatch {
                 found: source.format,
                 format: self.settings.format,
@@ -401,7 +408,7 @@ impl RgbConverter {
         }
 
         let found = source.resolution;
-        let needed = self.settings.resolution;
+        let needed = self.settings.coded_resolution();
 
         if found.width < needed.width || found.height < needed.height {
             return Err(ScaleError::PlanesTooSmall { found, needed });
@@ -478,8 +485,8 @@ impl RgbConverter {
             layout: self.settings.layout,
         };
 
-        if source.format().pixel_format() != Some(self.settings.format)
-            || self.settings.layout != PlaneLayout::SemiPlanar
+        if source.format().pixel_format() != Some(self.settings.coded_format())
+            || self.settings.layout.is_planar()
         {
             return Err(mismatch);
         }
@@ -493,7 +500,7 @@ impl RgbConverter {
         };
 
         let found = source.resolution();
-        let needed = self.settings.resolution;
+        let needed = self.settings.coded_resolution();
 
         if found.width < needed.width || found.height < needed.height {
             return Err(ScaleError::DmaBufTooSmall { found, needed });
@@ -1066,7 +1073,16 @@ fn params_bytes(
         horizontal_taps,
         vertical.taps_per_pixel,
     ];
-    let shaping = [settings.chroma_antiringing.to_bits(), 0, 0];
+    let (stacked_tile, stacked_row) = settings
+        .layout
+        .stacked(settings.resolution)
+        .map_or((0, 0), |stacked| (stacked.tile_width, stacked.lower_row));
+
+    let shaping = [
+        settings.chroma_antiringing.to_bits(),
+        stacked_tile,
+        stacked_row,
+    ];
 
     Ok(words
         .iter()

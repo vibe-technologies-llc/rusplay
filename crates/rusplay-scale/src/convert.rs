@@ -12,6 +12,7 @@ use crate::{
     },
     polar::{PolarGeometry, PolarPlan},
     scaler::{GroupCache, resolution_pair},
+    stacked::StackedPicture,
 };
 
 pub const DEFAULT_ROW_ALIGNMENT: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -35,6 +36,37 @@ pub enum PlaneLayout {
     Planar,
     PlanarHigh,
     SemiPlanar,
+    Stacked,
+}
+
+impl PlaneLayout {
+    pub(crate) fn stacked(self, picture: Resolution) -> Option<StackedPicture> {
+        match self {
+            Self::Planar | Self::PlanarHigh | Self::SemiPlanar => None,
+
+            Self::Stacked => Some(StackedPicture::new(picture)),
+        }
+    }
+
+    pub fn coded_resolution(self, picture: Resolution) -> Resolution {
+        self.stacked(picture)
+            .map_or(picture, |stacked| stacked.coded)
+    }
+
+    pub fn coded_format(self, format: PixelFormat) -> PixelFormat {
+        match self {
+            Self::Planar | Self::PlanarHigh | Self::SemiPlanar => format,
+
+            Self::Stacked => PixelFormat {
+                chroma: ChromaSubsampling::Yuv420,
+                ..format
+            },
+        }
+    }
+
+    pub(crate) const fn is_planar(self) -> bool {
+        matches!(self, Self::Planar | Self::PlanarHigh)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -176,8 +208,16 @@ impl ConvertSettings {
         chroma_size(self.resolution, self.format.chroma)
     }
 
+    pub fn coded_resolution(&self) -> Resolution {
+        self.layout.coded_resolution(self.resolution)
+    }
+
+    pub fn coded_format(&self) -> PixelFormat {
+        self.layout.coded_format(self.format)
+    }
+
     pub fn extent(&self) -> Resolution {
-        padded_extent(self.resolution, self.extent_alignment)
+        padded_extent(self.coded_resolution(), self.extent_alignment)
     }
 
     pub fn quantization(&self) -> Quantization {
@@ -318,9 +358,16 @@ impl FrameLayout {
             return Err(ScaleError::ExtentAlignmentInvalid(extent_alignment));
         }
 
+        if layout.stacked(resolution).is_some() {
+            StackedPicture::check(format, extent_alignment)?;
+        }
+
+        let resolution = layout.coded_resolution(resolution);
+        let format = layout.coded_format(format);
         let depth = format.depth;
         let bytes_per_sample = if depth.bits() <= 8 { 1 } else { 2 };
         let extent = padded_extent(resolution, extent_alignment);
+
         let luma = PlaneShape {
             visible: resolution_pair(resolution),
             padded: resolution_pair(extent),
@@ -336,7 +383,10 @@ impl FrameLayout {
                 (PlaneContent::Cb, chroma),
                 (PlaneContent::Cr, chroma),
             ],
-            PlaneLayout::SemiPlanar => &[(PlaneContent::Luma, luma), (PlaneContent::CbCr, chroma)],
+
+            PlaneLayout::SemiPlanar | PlaneLayout::Stacked => {
+                &[(PlaneContent::Luma, luma), (PlaneContent::CbCr, chroma)]
+            }
         };
 
         let mut planes = Vec::with_capacity(shapes.len());
@@ -373,8 +423,8 @@ impl FrameLayout {
             depth,
             bytes_per_sample,
             alignment: match (layout, bytes_per_sample) {
-                (PlaneLayout::SemiPlanar | PlaneLayout::PlanarHigh, 2) => SampleAlignment::High,
-                _ => SampleAlignment::Low,
+                (PlaneLayout::Planar, _) | (_, 1) => SampleAlignment::Low,
+                _ => SampleAlignment::High,
             },
         })
     }
@@ -528,6 +578,10 @@ enum ChromaPath {
     Direct {
         group: wgpu::BindGroup,
     },
+    Stacked {
+        group: wgpu::BindGroup,
+        blocks: (u32, u32),
+    },
     Rows {
         rows_group: wgpu::BindGroup,
         pack: PackStage,
@@ -625,7 +679,20 @@ impl ConvertPlan {
             &params_bytes(settings, layout, &horizontal, &vertical)?,
         );
 
-        let path = if settings.format.chroma == ChromaSubsampling::Yuv444 {
+        let path = if let Some(stacked) = settings.layout.stacked(settings.resolution) {
+            ChromaPath::Stacked {
+                group: buffer_group(
+                    device,
+                    "rusplay-convert-stacked",
+                    &pipelines.convert.params_layout,
+                    &[&params],
+                ),
+                blocks: (
+                    stacked.tile_width * layout.bytes_per_sample / 4,
+                    stacked.lower_row / 2,
+                ),
+            }
+        } else if settings.format.chroma == ChromaSubsampling::Yuv444 {
             ChromaPath::Direct {
                 group: buffer_group(
                     device,
@@ -740,6 +807,14 @@ impl ConvertPlan {
                 self.luma_words,
             ),
 
+            ChromaPath::Stacked { group, blocks } => gpu::dispatch(
+                encoder,
+                "rusplay-convert-stacked",
+                &pipelines.convert.stacked,
+                &[source_group, output_group, group],
+                *blocks,
+            ),
+
             ChromaPath::Rows { rows_group, pack } => {
                 gpu::dispatch(
                     encoder,
@@ -783,7 +858,12 @@ fn params_bytes(
     let (width, height) = resolution_pair(settings.resolution);
     let (chroma_width, chroma_height) = settings.chroma_size();
     let extent = settings.extent();
-    let (chroma_extent_width, chroma_extent_height) = chroma_size(extent, settings.format.chroma);
+    let (chroma_extent_width, chroma_extent_height) =
+        chroma_size(extent, settings.coded_format().chroma);
+    let (stacked_tile, stacked_row) = settings
+        .layout
+        .stacked(settings.resolution)
+        .map_or((0, 0), |stacked| (stacked.tile_width, stacked.lower_row));
     let word = |bytes: u64| {
         u32::try_from(bytes / WORD_BYTES).map_err(|_| ScaleError::FrameTooLarge { bytes })
     };
@@ -837,6 +917,10 @@ fn params_bytes(
         extent.height,
         chroma_extent_width,
         chroma_extent_height,
+        stacked_tile,
+        stacked_row,
+        0,
+        0,
     ];
 
     Ok(words.iter().flat_map(|word| word.to_ne_bytes()).collect())
