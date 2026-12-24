@@ -47,10 +47,10 @@ paths:
   `last_good` and returns `Recovery::Reference(index)` naming the output it will reference
   (at or before `last_good`), after which no output between that one and the recovery frame is
   referenced again. VAAPI AV1 implements it with its long-term slots, VAAPI H.264/HEVC with two
-  long-term pictures on the drivers it is verified on (both below), and x264 with
-  `x264_encoder_invalidate_reference` (under Software encoders); the default implementation,
-  which every other backend uses today (x265, SVT-AV1, NVENC, and x264 when its configuration
-  does not allow it), requests a keyframe and returns `Recovery::Keyframe`, so behaviour stays
+  long-term pictures on the drivers it is verified on (both below), x264 with
+  `x264_encoder_invalidate_reference` and SVT-AV1 with managed references (both under Software
+  encoders); x265 and NVENC use the default implementation, and x264 and SVT-AV1 do the same when
+  their configuration does not allow it: it requests a keyframe and returns `Recovery::Keyframe`, so behaviour stays
   that of a keyframe request; the software backends' tests hold it
   (`check_recovery_falls_back_to_a_keyframe`). A recovery is also a keyframe request while one is
   already pending. Remaining per-backend reference recovery is in `docs/FEATURES.md`
@@ -132,7 +132,8 @@ paths:
   comes out of the call that submitted it. Only IDR slices count as `keyframe`.
 - SVT-AV1 is 4:2:0 only (other chroma is `ChromaUnsupported`) at 8 or 10 bits. `low_latency`
   selects CBR, the low-delay prediction structure (`pred-struct=1`), no lookahead, no scene-cut
-  keyframes, IDR-only random access and `rtc`; with it off the library defaults apply and frames
+  keyframes, IDR-only random access and `rtc`, and the flat structure where managed references are
+  taken (below); with it off the library defaults apply and frames
   may come out several calls late. In low-delay mode `svt_av1_enc_get_packet` blocks until the
   frame just sent is out, which is what keeps one frame in flight; outside it the call is polled
   and any queued packets are returned one per `encode`. A host cannot time that blocking call out,
@@ -174,17 +175,37 @@ paths:
   packets after output 14 and 12, decodes the rest through `rusplay-decode`'s VAAPI decoder
   (needs the `vaapi` feature and a render node) and checks 34 dB luma PSNR and no IDR, and
   `the_same_loss_without_recovery_does_not_decode` shows the stream without `recover` fails.
-- SVT-AV1 keeps the keyframe fallback. 4.2.0 has a managed reference API (`EbSvtAv1.h`):
-  `max_managed_refs` (1 to 4) with the `REF_STORE_EVENT`, `REF_CLEAR_EVENT` and `REF_USE_EVENT`
-  private-data nodes (`SvtAv1RefFrameCmd { pic_id }`), where STORE locks the current
-  reconstruction in the DPB under a non-zero id, USE predicts the current frame from that anchor
-  only, CLEAR releases it and a keyframe releases all. It needs `LOW_DELAY`, CBR and events on
-  base-layer pictures: at `hierarchical_levels` 1 and 2 the library logs "ignoring events on
-  non-base frame" and a later USE is a no-op, so the structure must be flat (level 0), and
-  low-latency mode leaves the level unset (the library resolves it to 2). An implementation with
-  the VAAPI AV1 anchor policy decoded correctly through rav1d with the packets after the loss
-  dropped, but was removed because level 0 hung the 4.2.0 library; `video-ltr-svt-av1` in
-  `docs/FEATURES.md` holds what to redo on 4.3.0.
+- SVT-AV1 reference recovery (`svt_av1/anchors.rs`, `Anchors`) uses the library's managed
+  references: `max_managed_refs` 2 and the `REF_STORE_EVENT`, `REF_CLEAR_EVENT` and
+  `REF_USE_EVENT` private-data nodes (`PictureEvents`, chained with the rate change on the input
+  picture; the payload's `pic_id` is the `OutputIndex` plus one, because zero is reserved). STORE
+  locks the current reconstruction, USE predicts the picture from that anchor only and refreshes
+  every unlocked slot, CLEAR releases one, and the library applies CLEAR before STORE, so a
+  replaced anchor costs one input. A keyframe releases all, including one the library chose, so
+  `commit` takes the output's own `keyframe`.
+  - Policy, that of `vaapi/av1.rs`: two anchors, one replaced every 8 outputs
+    (`ANCHOR_INTERVAL`), never the newest acknowledged one, and the other only once it is
+    acknowledged, no ack has come at all, or it waited 40 outputs (`ANCHOR_STALE`).
+    `recover(last_good)` picks the newest anchor at or before `last_good` within 60 outputs
+    (`MAX_RECOVERY_DISTANCE`, below half of the library's 7-bit order hint), and the next input
+    USEs it and CLEARs the newer anchor. With `last_good` the newest output nothing is sent.
+    The library drops an event it cannot apply with an error line and no error code, so `Anchors`
+    mirrors its slots, which `random_losses_never_send_the_library_an_event_it_drops` holds.
+  - Events count only on base-layer pictures, so this needs `hierarchical_levels` 0
+    (`FLAT_STRUCTURE`), set before the user's `params`. A param that raises the levels turns
+    managed references off. The flat structure also evens out frame sizes: against the library's
+    own 2 levels (FFmpeg's libsvtav1, presets 8 and 10, three synthetic 720p60 clips at 8 Mbps), its
+    largest frame after the first ten was 5 to 49% smaller, with luma XPSNR between 0.4 dB lower
+    and 0.3 dB higher.
+  - `svt_av1_enc_set_parameter` refuses managed references for presets below 9 (more than two
+    references) and with switch frames. `Session::open` then opens again without them and
+    without the flat default, and `recover` is a keyframe; the library's refusal is one error
+    line in the log.
+  - Managed references put frame ids in the bitstream, which rav1d and the VAAPI decoder both
+    take. `a_stream_with_dropped_packets_decodes_after_recovery_without_a_keyframe` (needs the
+    `vaapi` feature for the shared helpers) decodes through both, and
+    `repeated_recoveries_decode_to_the_encoders_own_reconstruction` holds rav1d's output
+    bit-identical to the encoder's across six losses.
 - x265 has no reference recovery. The public API (`x265.h`, 4.3) offers `x265_encoder_intra_refresh`
   (starts a new intra refresh sweep, which needs `bIntraRefresh` and heals the picture over a
   whole sweep rather than at the next frame, so it cannot honour the contract that the next

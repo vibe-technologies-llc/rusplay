@@ -14,11 +14,12 @@ use rusplay_core::{
 };
 
 use crate::{
-    Backend, EncodeError, VideoEncoder,
+    Backend, EncodeError, OutputIndex, Recovery, VideoEncoder,
     hdr::St2086,
     input::{YuvFrame, bytes_per_sample},
     reconstruction::ReconstructionSlot,
     software::{CParam, ReconPlanes, picture},
+    svt_av1::anchors::{Anchors, MANAGED_REFERENCES, ReferencePlan},
 };
 
 #[allow(
@@ -34,12 +35,16 @@ mod sys {
     include!(concat!(env!("OUT_DIR"), "/svt_av1.rs"));
 }
 
+mod anchors;
 mod log;
 
 const BACKEND: Backend = Backend::SvtAv1;
 const VALIDATION_RESOLUTION: Resolution = Resolution::new(64, 64);
 const MIN_BUFFER_MS: u64 = 40;
 const MIN_BUFFER_LEVEL_MS: u64 = 20;
+
+const FLAT_LEVELS: u32 = 0;
+const FLAT_STRUCTURE: (&str, &str) = ("hierarchical-levels", "0");
 
 const LOW_LATENCY_DEFAULTS: [(&str, &str); 4] = [
     ("lookahead", "0"),
@@ -239,6 +244,95 @@ impl Handle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum References {
+    Managed,
+    LibraryChosen,
+}
+
+impl References {
+    fn structure(self) -> Option<(&'static str, &'static str)> {
+        (self == Self::Managed).then_some(FLAT_STRUCTURE)
+    }
+
+    const fn anchor_limit(self) -> u8 {
+        match self {
+            Self::Managed => MANAGED_REFERENCES,
+            Self::LibraryChosen => 0,
+        }
+    }
+
+    const fn anchors(self) -> Option<Anchors> {
+        match self {
+            Self::Managed => Some(Anchors::new()),
+            Self::LibraryChosen => None,
+        }
+    }
+}
+
+fn reference_command(output: OutputIndex) -> sys::SvtAv1RefFrameCmd {
+    let nonzero_id = output.0 % u64::from(u32::MAX) + 1;
+
+    sys::SvtAv1RefFrameCmd {
+        pic_id: u32::try_from(nonzero_id).unwrap_or(u32::MAX),
+    }
+}
+
+fn size_of_u32<T>() -> u32 {
+    u32::try_from(mem::size_of::<T>()).unwrap_or(0)
+}
+
+#[derive(Default)]
+struct PictureEvents {
+    rate: Option<sys::SvtAv1RateInfo>,
+    references: [Option<(sys::PrivDataType, sys::SvtAv1RefFrameCmd)>; 3],
+    nodes: [sys::EbPrivDataNode; 4],
+}
+
+impl PictureEvents {
+    fn new(rate: Option<sys::SvtAv1RateInfo>, plan: ReferencePlan) -> Self {
+        let command = |kind, output: Option<OutputIndex>| {
+            output.map(|output| (kind, reference_command(output)))
+        };
+
+        Self {
+            rate,
+            references: [
+                command(sys::PrivDataType_REF_CLEAR_EVENT, plan.clear),
+                command(sys::PrivDataType_REF_STORE_EVENT, plan.store),
+                command(sys::PrivDataType_REF_USE_EVENT, plan.predict_from),
+            ],
+            nodes: Default::default(),
+        }
+    }
+
+    fn link(&mut self) -> *mut sys::EbPrivDataNode {
+        let rate = self.rate.iter_mut().map(|rate| sys::EbPrivDataNode {
+            node_type: sys::PrivDataType_RATE_CHANGE_EVENT,
+            data: ptr::from_mut(rate).cast::<c_void>(),
+            size: size_of_u32::<sys::SvtAv1RateInfo>(),
+            next: ptr::null_mut(),
+        });
+        let references = self
+            .references
+            .iter_mut()
+            .flatten()
+            .map(|(node_type, command)| sys::EbPrivDataNode {
+                node_type: *node_type,
+                data: ptr::from_mut(command).cast::<c_void>(),
+                size: size_of_u32::<sys::SvtAv1RefFrameCmd>(),
+                next: ptr::null_mut(),
+            });
+
+        rate.chain(references)
+            .zip(&mut self.nodes)
+            .fold(ptr::null_mut(), |next, (event, node)| {
+                *node = sys::EbPrivDataNode { next, ..event };
+                ptr::from_mut(node)
+            })
+    }
+}
+
 struct Settings {
     config: SvtAv1Config,
     pixel_format: PixelFormat,
@@ -247,6 +341,7 @@ struct Settings {
     frame_rate: FrameRate,
     vbv_frames: u8,
     bitrate_kbps: u32,
+    references: References,
 }
 
 pub(crate) fn supports(format: PixelFormat) -> bool {
@@ -275,7 +370,7 @@ impl Settings {
             });
         }
 
-        let settings = Self {
+        let mut settings = Self {
             config: config.clone(),
             pixel_format: format,
             color: video.color,
@@ -283,11 +378,20 @@ impl Settings {
             frame_rate: video.stream_frame_rate(),
             vbv_frames: video.vbv_frames,
             bitrate_kbps: video.bitrate_kbps,
+            references: References::LibraryChosen,
         };
 
         let (_handle, mut library_config) = Handle::create(VALIDATION_RESOLUTION)?;
 
-        settings.apply(&mut library_config, VALIDATION_RESOLUTION)?;
+        settings.apply(
+            &mut library_config,
+            VALIDATION_RESOLUTION,
+            References::Managed,
+        )?;
+
+        if config.low_latency && library_config.hierarchical_levels == FLAT_LEVELS {
+            settings.references = References::Managed;
+        }
 
         Ok(settings)
     }
@@ -300,6 +404,7 @@ impl Settings {
         &self,
         config: &mut sys::EbSvtAv1EncConfiguration,
         resolution: Resolution,
+        references: References,
     ) -> Result<(), EncodeError> {
         config.enc_mode = i8::try_from(self.config.preset).unwrap_or(i8::MAX);
         config.rate_control_mode = if self.config.low_latency {
@@ -320,7 +425,10 @@ impl Settings {
             config.optimal_buffer_level_ms = level;
             config.starting_buffer_level_ms = level;
 
-            for (key, value) in LOW_LATENCY_DEFAULTS {
+            for (key, value) in LOW_LATENCY_DEFAULTS
+                .into_iter()
+                .chain(references.structure())
+            {
                 parse(config, key, value)?;
             }
         }
@@ -365,6 +473,7 @@ impl Settings {
         }
 
         config.recon_enabled = self.reconstructs();
+        config.max_managed_refs = references.anchor_limit();
 
         Ok(())
     }
@@ -449,15 +558,30 @@ struct Session {
     bytes_per_sample: usize,
     blocking_output: bool,
     ready: VecDeque<EncodedFrame>,
+    anchors: Option<Anchors>,
     sequence_qp: u32,
     pending_bitrate_kbps: Option<u32>,
 }
 
 impl Session {
     fn open(settings: &Settings, resolution: Resolution) -> Result<Self, EncodeError> {
+        match Self::open_with(settings, resolution, settings.references) {
+            Err(EncodeError::OpenFailed { .. }) if settings.references == References::Managed => {
+                Self::open_with(settings, resolution, References::LibraryChosen)
+            }
+
+            outcome => outcome,
+        }
+    }
+
+    fn open_with(
+        settings: &Settings,
+        resolution: Resolution,
+        references: References,
+    ) -> Result<Self, EncodeError> {
         let (mut handle, mut config) = Handle::create(resolution)?;
 
-        settings.apply(&mut config, resolution)?;
+        settings.apply(&mut config, resolution, references)?;
         handle.start(&mut config, resolution)?;
 
         Ok(Self {
@@ -469,6 +593,7 @@ impl Session {
             bytes_per_sample: bytes_per_sample(settings.pixel_format.depth),
             blocking_output: config.pred_structure == sys::PredStructure_LOW_DELAY,
             ready: VecDeque::new(),
+            anchors: references.anchors(),
             sequence_qp: config.qp,
             pending_bitrate_kbps: None,
         })
@@ -495,21 +620,23 @@ impl Session {
             cr_stride: strides[2],
         };
 
-        let mut rate = sys::SvtAv1RateInfo {
-            seq_qp: self.sequence_qp,
-            target_bit_rate: 0,
-        };
-        let mut rate_node = sys::EbPrivDataNode::default();
+        let rate = self
+            .pending_bitrate_kbps
+            .map(bits_per_second)
+            .transpose()?
+            .map(|target_bit_rate| sys::SvtAv1RateInfo {
+                seq_qp: self.sequence_qp,
+                target_bit_rate,
+            });
+        let plan = self
+            .anchors
+            .as_ref()
+            .map_or_else(ReferencePlan::default, |anchors| anchors.plan(keyframe));
+
+        let mut events = PictureEvents::new(rate, plan);
         let mut header = sys::EbBufferHeaderType::default();
 
-        if let Some(kbps) = self.pending_bitrate_kbps {
-            rate.target_bit_rate = bits_per_second(kbps)?;
-            rate_node.node_type = sys::PrivDataType_RATE_CHANGE_EVENT;
-            rate_node.data = (&raw mut rate).cast::<c_void>();
-            rate_node.size = u32::try_from(mem::size_of::<sys::SvtAv1RateInfo>()).unwrap_or(0);
-            header.p_app_private = (&raw mut rate_node).cast::<c_void>();
-        }
-
+        header.p_app_private = events.link().cast::<c_void>();
         header.size = u32::try_from(mem::size_of::<sys::EbBufferHeaderType>()).unwrap_or(0);
         header.p_buffer = (&raw mut samples).cast::<u8>();
         header.n_filled_len = u32::try_from(total).unwrap_or(u32::MAX);
@@ -534,6 +661,11 @@ impl Session {
         self.pending_bitrate_kbps = None;
 
         let encoded = self.receive()?;
+
+        if let Some((anchors, output)) = self.anchors.as_mut().zip(encoded.as_ref()) {
+            anchors.commit(plan, output.keyframe);
+        }
+
         let latest = self.drain_reconstructions();
 
         if encoded.is_some() {
@@ -647,6 +779,10 @@ impl SvtAv1Encoder {
             reconstruction: ReconstructionSlot::Idle,
         })
     }
+
+    fn anchors(&mut self) -> Option<&mut Anchors> {
+        self.session.as_mut()?.anchors.as_mut()
+    }
 }
 
 impl VideoEncoder for SvtAv1Encoder {
@@ -693,6 +829,28 @@ impl VideoEncoder for SvtAv1Encoder {
 
     fn take_reconstruction(&mut self) -> Result<Option<SamplePicture>, EncodeError> {
         self.reconstruction.take()
+    }
+
+    fn acknowledge(&mut self, output: OutputIndex) {
+        if let Some(anchors) = self.anchors() {
+            anchors.acknowledge(output);
+        }
+    }
+
+    fn recover(&mut self, last_good: OutputIndex) -> Recovery {
+        let keyframe_pending = self.keyframe_pending;
+        let reference = self
+            .anchors()
+            .filter(|_| !keyframe_pending)
+            .and_then(|anchors| anchors.recover(last_good));
+
+        if let Some(reference) = reference {
+            return Recovery::Reference(reference);
+        }
+
+        self.request_keyframe();
+
+        Recovery::Keyframe
     }
 
     fn set_bitrate(&mut self, kbps: u32) -> Result<(), EncodeError> {
@@ -829,19 +987,152 @@ mod tests {
     }
 
     #[test]
-    fn recovery_without_reference_support_is_a_keyframe() {
-        testing::check_recovery_falls_back_to_a_keyframe(
-            &config(
-                pixel(ChromaSubsampling::Yuv420, BitDepth::Eight),
-                SvtAv1Config::default(),
-            ),
-            contains_sequence_header,
+    fn a_configuration_without_managed_references_recovers_with_a_keyframe() {
+        let format = pixel(ChromaSubsampling::Yuv420, BitDepth::Eight);
+        let refused_preset = SvtAv1Config {
+            preset: 8,
+            ..SvtAv1Config::default()
+        };
+
+        for config in [
+            config(format, refused_preset),
+            with_params(&[("hierarchical-levels", "2")]),
+            with_params(&[("sframe-dist", "32")]),
+        ] {
+            testing::check_recovery_falls_back_to_a_keyframe(&config, contains_sequence_header);
+        }
+    }
+
+    #[test]
+    fn every_preset_opens_whether_or_not_it_takes_managed_references() {
+        let format = pixel(ChromaSubsampling::Yuv420, BitDepth::Eight);
+
+        for (preset, managed) in [(0, false), (7, false), (8, false), (9, true), (13, true)] {
+            let video = config(
+                format,
+                SvtAv1Config {
+                    preset,
+                    ..SvtAv1Config::default()
+                },
+            );
+            let VideoEncoderConfig::SvtAv1(svt) = &video.encoder else {
+                return;
+            };
+
+            let mut encoder = SvtAv1Encoder::new(&video, svt, ChromaSiting::default()).unwrap();
+
+            assert_eq!(encoder.anchors().is_some(), managed, "preset {preset}");
+        }
+    }
+
+    #[test]
+    fn the_flat_structure_comes_with_managed_references_and_yields_to_a_parameter() {
+        let levels = |pairs: &[(&str, &str)], references| {
+            let config = with_params(pairs);
+            let VideoEncoderConfig::SvtAv1(svt) = &config.encoder else {
+                unreachable!("the test configuration is SVT-AV1");
+            };
+
+            let settings = Settings::new(&config, svt, ChromaSiting::default()).unwrap();
+            let (_handle, mut library) = Handle::create(testing::TEST_RESOLUTION).unwrap();
+            let library_default = library.hierarchical_levels;
+
+            settings
+                .apply(&mut library, testing::TEST_RESOLUTION, references)
+                .unwrap();
+
+            (library.hierarchical_levels != library_default).then_some(library.hierarchical_levels)
+        };
+        let one_level = [("hierarchical-levels", "1")];
+
+        assert_eq!(levels(&[], References::Managed), Some(FLAT_LEVELS));
+        assert_eq!(levels(&[], References::LibraryChosen), None);
+        assert_eq!(levels(&one_level, References::Managed), Some(1));
+        assert_eq!(levels(&one_level, References::LibraryChosen), Some(1));
+    }
+
+    #[test]
+    fn picture_events_chain_every_event_with_its_payload() {
+        let rate = sys::SvtAv1RateInfo {
+            seq_qp: 30,
+            target_bit_rate: 5_000_000,
+        };
+        let plan = ReferencePlan {
+            store: Some(OutputIndex(41)),
+            clear: Some(OutputIndex(u64::from(u32::MAX))),
+            predict_from: Some(OutputIndex(0)),
+        };
+
+        let mut events = PictureEvents::new(Some(rate), plan);
+
+        let mut node = events.link();
+        let mut commands = Vec::new();
+        let mut rates = Vec::new();
+
+        while let Some(event) = unsafe { node.as_ref() } {
+            if event.node_type == sys::PrivDataType_RATE_CHANGE_EVENT {
+                let rate = unsafe { &*event.data.cast::<sys::SvtAv1RateInfo>() };
+
+                rates.push((rate.seq_qp, rate.target_bit_rate));
+            } else {
+                let command = unsafe { &*event.data.cast::<sys::SvtAv1RefFrameCmd>() };
+
+                commands.push((event.node_type, command.pic_id));
+            }
+
+            node = event.next;
+        }
+
+        commands.sort_unstable();
+
+        assert_eq!(rates, [(30, 5_000_000)]);
+        assert_eq!(
+            commands,
+            [
+                (sys::PrivDataType_REF_STORE_EVENT, 42),
+                (sys::PrivDataType_REF_CLEAR_EVENT, 1),
+                (sys::PrivDataType_REF_USE_EVENT, 1),
+            ]
         );
+        assert!(PictureEvents::default().link().is_null());
+    }
+
+    #[test]
+    fn a_recovery_before_any_frame_is_a_keyframe() {
+        let format = pixel(ChromaSubsampling::Yuv420, BitDepth::Eight);
+        let mut encoder = crate::open(&config(format, SvtAv1Config::default())).unwrap();
+
+        assert_eq!(encoder.recover(OutputIndex(0)), Recovery::Keyframe);
+    }
+
+    #[test]
+    fn a_recovery_beside_a_pending_keyframe_is_that_keyframe() {
+        let format = pixel(ChromaSubsampling::Yuv420, BitDepth::Eight);
+        let mut encoder = crate::open(&config(format, SvtAv1Config::default())).unwrap();
+
+        for index in 0..12 {
+            encoder.encode(&testing::frame(format, index)).unwrap();
+        }
+
+        encoder.request_keyframe();
+
+        let recovery = encoder.recover(OutputIndex(10));
+        let keyframe = encoder
+            .encode(&testing::frame(format, 12))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(recovery, Recovery::Keyframe);
+        assert!(keyframe.keyframe);
+        assert_eq!(encoder.recover(OutputIndex(10)), Recovery::Keyframe);
     }
 
     const LONG_RUN_FRAMES: u64 = 1_000;
 
-    fn keyframes_of_a_long_run(config: VideoConfig) -> usize {
+    fn keyframes_of_a_long_run(
+        config: VideoConfig,
+        before_frame: impl Fn(&mut dyn VideoEncoder, u64) + Send + 'static,
+    ) -> usize {
         const PATTERNS: u64 = 16;
         const PROGRESS_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -858,6 +1149,7 @@ mod tests {
                 let frame = &mut frames[usize::try_from(index % PATTERNS).unwrap()];
 
                 frame.timestamp = Timestamp::from_micros(index * testing::FRAME_INTERVAL_MICROS);
+                before_frame(encoder.as_mut(), index);
 
                 let packet = encoder.encode(frame).unwrap().unwrap();
 
@@ -880,7 +1172,89 @@ mod tests {
         for levels in ["0", "2"] {
             let config = with_params(&[("hierarchical-levels", levels)]);
 
-            assert_eq!(keyframes_of_a_long_run(config), 1);
+            assert_eq!(keyframes_of_a_long_run(config, |_, _| {}), 1);
+        }
+    }
+
+    #[test]
+    fn a_long_run_with_recoveries_never_waits_forever_or_needs_a_keyframe() {
+        const LOSS_INTERVAL: u64 = 50;
+        const ACK_DELAY: u64 = 3;
+
+        let keyframes = keyframes_of_a_long_run(with_params(&[]), |encoder, index| {
+            if index % LOSS_INTERVAL == LOSS_INTERVAL - 1 {
+                encoder.recover(OutputIndex(index - ACK_DELAY - 1));
+            } else {
+                encoder.acknowledge(OutputIndex(index.saturating_sub(ACK_DELAY)));
+            }
+        });
+
+        assert_eq!(keyframes, 1);
+    }
+
+    #[cfg(all(feature = "vaapi", target_os = "linux"))]
+    mod loss {
+        use super::*;
+        use crate::{
+            loss::{Handling, Loss, LossRun, encode_with_loss},
+            vaapi::tests::{decode_rav1d, decode_vaapi},
+        };
+
+        const RESOLUTION: Resolution = Resolution::new(400, 216);
+
+        fn lossy(depth: BitDepth, handling: Handling) -> (PixelFormat, LossRun) {
+            let format = pixel(ChromaSubsampling::Yuv420, depth);
+            let video = VideoConfig {
+                resolution: Some(RESOLUTION),
+                bitrate_kbps: 20_000,
+                ..config(format, SvtAv1Config::default())
+            };
+            let loss = Loss {
+                last_good: 14,
+                resumed: 20,
+                count: 40,
+            };
+            let mut encoder = crate::open(&video).unwrap();
+
+            let run = encode_with_loss(encoder.as_mut(), format, RESOLUTION, loss, handling);
+
+            (format, run)
+        }
+
+        #[test]
+        fn a_stream_with_dropped_packets_decodes_after_recovery_without_a_keyframe() {
+            for depth in [BitDepth::Eight, BitDepth::Ten] {
+                for acknowledged in [Some(12), None] {
+                    let (format, run) = lossy(depth, Handling::Recover { acknowledged });
+
+                    assert_eq!(run.referenced(), 9);
+                    assert!(run.recovery_packets().iter().all(|packet| !packet.keyframe));
+                    assert!(
+                        run.recovery_packets()
+                            .iter()
+                            .all(|packet| !contains_sequence_header(&packet.data))
+                    );
+
+                    run.check_decoded(&decode_rav1d(&run.kept()), format, RESOLUTION);
+
+                    if let Some(pictures) = decode_vaapi(Codec::Av1, &run.kept()) {
+                        run.check_decoded(&pictures, format, RESOLUTION);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn the_same_loss_without_recovery_does_not_decode() {
+            use std::panic::{AssertUnwindSafe, catch_unwind};
+
+            let (format, run) = lossy(BitDepth::Eight, Handling::Ignore);
+
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                run.check_decoded(&decode_rav1d(&run.kept()), format, RESOLUTION);
+            }));
+
+            assert!(outcome.is_err());
         }
     }
 
@@ -927,7 +1301,7 @@ mod tests {
         let (_handle, mut library) = Handle::create(testing::TEST_RESOLUTION).unwrap();
 
         settings
-            .apply(&mut library, testing::TEST_RESOLUTION)
+            .apply(&mut library, testing::TEST_RESOLUTION, References::Managed)
             .unwrap();
 
         let display = &library.mastering_display;
@@ -1028,6 +1402,78 @@ mod tests {
     }
 
     #[test]
+    fn repeated_recoveries_decode_to_the_encoders_own_reconstruction() {
+        const COUNT: u64 = 400;
+        const ACK_DELAY: u64 = 2;
+        const LOSSES: [(u64, u64); 6] = [
+            (19, 23),
+            (24, 26),
+            (70, 71),
+            (130, 142),
+            (200, 245),
+            (300, 304),
+        ];
+
+        let config = reconstructing(BitDepth::Eight);
+        let format = pixel(ChromaSubsampling::Yuv420, BitDepth::Eight);
+        let mut encoder = crate::open(&config).unwrap();
+        let mut rav1d = rusplay_decode::Rav1dDecoder::new(&SoftwareDecoderConfig {
+            threads: std::num::NonZeroU32::new(1),
+        })
+        .unwrap();
+
+        for index in 0..COUNT {
+            let lost = LOSSES
+                .iter()
+                .any(|&(first, resumed)| (first..resumed).contains(&index));
+
+            if let Some(&(first_lost, _)) = LOSSES.iter().find(|&&(_, resumed)| resumed == index) {
+                let recovery = encoder.recover(OutputIndex(first_lost - 1));
+
+                assert!(
+                    matches!(recovery, Recovery::Reference(OutputIndex(from)) if from < first_lost),
+                    "frame {index}: {recovery:?}"
+                );
+            } else if !lost {
+                encoder.acknowledge(OutputIndex(index.saturating_sub(ACK_DELAY)));
+            }
+
+            if index % 60 == 9 {
+                encoder
+                    .set_bitrate(4_000 + 100 * u32::try_from(index).unwrap())
+                    .unwrap();
+            }
+
+            assert!(encoder.capture_reconstruction());
+
+            let packet = encoder
+                .encode(&testing::frame(format, index))
+                .unwrap()
+                .unwrap();
+            let reconstruction = encoder.take_reconstruction().unwrap().unwrap();
+
+            assert_eq!(packet.keyframe, index == 0, "frame {index}");
+
+            if lost {
+                continue;
+            }
+
+            let decoded = rav1d.decode(&packet).unwrap().unwrap();
+            let rusplay_decode::DecodedBuffer::Cpu(cpu) = decoded.buffer else {
+                unreachable!("rav1d decodes to memory");
+            };
+
+            for (ours, theirs) in reconstruction.planes().iter().zip(cpu.planes()) {
+                assert_eq!(
+                    ours.samples(),
+                    decoded_samples(&theirs).as_slice(),
+                    "frame {index}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_reconstruction_follows_the_source() {
         for depth in [BitDepth::Eight, BitDepth::Ten] {
             testing::check_reconstruction_follows_the_source(&reconstructing(depth));
@@ -1082,7 +1528,7 @@ mod tests {
             let (_handle, mut library) = Handle::create(testing::TEST_RESOLUTION).unwrap();
 
             settings
-                .apply(&mut library, testing::TEST_RESOLUTION)
+                .apply(&mut library, testing::TEST_RESOLUTION, References::Managed)
                 .unwrap();
 
             assert_eq!(library.chroma_sample_position, position);
@@ -1100,7 +1546,7 @@ mod tests {
         let (_handle, mut library) = Handle::create(testing::TEST_RESOLUTION).unwrap();
 
         settings
-            .apply(&mut library, testing::TEST_RESOLUTION)
+            .apply(&mut library, testing::TEST_RESOLUTION, References::Managed)
             .unwrap();
 
         assert_eq!(library.film_grain_denoise_strength, 7);
@@ -1118,7 +1564,7 @@ mod tests {
         let (_handle, mut library) = Handle::create(testing::TEST_RESOLUTION).unwrap();
 
         settings
-            .apply(&mut library, testing::TEST_RESOLUTION)
+            .apply(&mut library, testing::TEST_RESOLUTION, References::Managed)
             .unwrap();
 
         assert_eq!(library.target_bit_rate, 8_000_000);

@@ -20,7 +20,11 @@ mod hardware;
 ))]
 mod hdr;
 pub mod input;
-#[cfg(all(test, feature = "x264", all(feature = "vaapi", target_os = "linux")))]
+#[cfg(all(
+    test,
+    any(feature = "x264", feature = "svt-av1"),
+    all(feature = "vaapi", target_os = "linux")
+))]
 mod loss;
 #[cfg(all(feature = "mediafoundation", windows))]
 mod mediafoundation;

@@ -323,7 +323,7 @@ pub(crate) fn decode_vaapi(codec: Codec, frames: &[EncodedFrame]) -> Option<Vec<
     Some(pictures)
 }
 
-fn decode_rav1d<'a>(frames: impl IntoIterator<Item = &'a EncodedFrame>) -> Vec<Picture> {
+pub(crate) fn decode_rav1d<'a>(frames: impl IntoIterator<Item = &'a EncodedFrame>) -> Vec<Picture> {
     let mut decoder = Rav1dDecoder::new(&SoftwareDecoderConfig::default()).unwrap();
 
     frames
