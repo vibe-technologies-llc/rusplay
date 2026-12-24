@@ -25,6 +25,7 @@ impl FramePool {
         FrameBytes::recycled(bytes, move |bytes| Self::keep(&idle, bytes))
     }
 
+    #[cfg(any(test, feature = "nvenc", all(feature = "mediafoundation", windows)))]
     pub(crate) fn give_back(&self, bytes: Vec<u8>) {
         Self::keep(&self.idle, bytes);
     }

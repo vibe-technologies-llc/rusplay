@@ -17,8 +17,8 @@ use crate::{
     Backend, EncodeError, VideoEncoder,
     hdr::St2086,
     input::{YuvFrame, bytes_per_sample},
-    reconstruction::{ReconPlanes, ReconstructionSlot, picture},
-    software::CParam,
+    reconstruction::ReconstructionSlot,
+    software::{CParam, ReconPlanes, picture},
 };
 
 #[allow(

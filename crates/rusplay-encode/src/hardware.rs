@@ -13,6 +13,7 @@ fn required() -> bool {
     env::var(REQUIRE_VARIABLE).is_ok_and(|value| value == "1")
 }
 
+#[cfg(any(feature = "nvenc", all(feature = "mediafoundation", windows)))]
 pub(crate) fn require<T>(found: Option<T>, what: impl Display) -> Option<T> {
     if found.is_none() {
         missing(what);

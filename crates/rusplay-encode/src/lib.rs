@@ -145,16 +145,16 @@ pub fn open_sited(
     )]
     siting: ChromaSiting,
 ) -> Result<Box<dyn VideoEncoder>, EncodeError> {
-    if matches!(config.encoder, rusplay_config::VideoEncoderConfig::Auto(_)) {
-        let resolved = rusplay_config::VideoConfig {
+    let resolved;
+    let config = if matches!(config.encoder, rusplay_config::VideoEncoderConfig::Auto(_)) {
+        resolved = rusplay_config::VideoConfig {
             encoder: resolve(&config.encoder, PreferredGpu::default()),
             ..config.clone()
         };
-        let backend = Backend::of(&resolved.encoder).ok_or(EncodeError::NoEncoderAvailable)?;
-
-        backend.check_codec(resolved.stream_codec())?;
-        return open_sited(&resolved, siting);
-    }
+        &resolved
+    } else {
+        config
+    };
 
     let backend = Backend::of(&config.encoder).ok_or(EncodeError::NoEncoderAvailable)?;
 

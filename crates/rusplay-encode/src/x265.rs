@@ -16,9 +16,9 @@ use crate::{
     hdr::St2086,
     input::YuvFrame,
     rate::vbv_buffer_kbit,
-    reconstruction::{RawPlane, ReconPlanes, ReconstructionSlot, picture},
-    software::CParam,
-    x26x::{colour_matrix_name, colour_primaries_name, preset_name, transfer_name},
+    reconstruction::ReconstructionSlot,
+    software::{CParam, ReconPlanes, picture},
+    x26x::{RawPlane, colour_matrix_name, colour_primaries_name, preset_name, transfer_name},
 };
 
 #[allow(

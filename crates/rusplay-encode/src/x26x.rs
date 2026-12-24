@@ -1,7 +1,7 @@
-use std::ffi::CStr;
+use std::{ffi::CStr, slice};
 
 use rusplay_config::SoftwarePreset;
-use rusplay_core::{ColorPrimaries, MatrixCoefficients, TransferFunction};
+use rusplay_core::{ColorPrimaries, MatrixCoefficients, PlaneBytes, TransferFunction};
 
 use crate::{Backend, EncodeError};
 
@@ -54,5 +54,34 @@ pub const fn transfer_name(transfer: TransferFunction) -> &'static str {
         TransferFunction::Pq => "smpte2084",
         TransferFunction::Hlg => "arib-std-b67",
         TransferFunction::Linear => "linear",
+    }
+}
+
+pub struct RawPlane {
+    pub data: *const u8,
+    pub stride: usize,
+    pub row_bytes: usize,
+    pub rows: usize,
+}
+
+impl RawPlane {
+    pub unsafe fn bytes<'a>(&self, bytes_per_sample: usize, shift: u32) -> PlaneBytes<'a> {
+        let len = if self.rows == 0 || self.data.is_null() {
+            0
+        } else {
+            self.stride * (self.rows - 1) + self.row_bytes
+        };
+        let data = if len == 0 {
+            &[][..]
+        } else {
+            unsafe { slice::from_raw_parts(self.data, len) }
+        };
+
+        PlaneBytes {
+            data,
+            stride: self.stride,
+            bytes_per_sample,
+            shift,
+        }
     }
 }

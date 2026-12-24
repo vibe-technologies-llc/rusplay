@@ -47,6 +47,7 @@ pub fn params(pairs: &[(&str, &str)]) -> EncoderParams {
         .collect()
 }
 
+#[cfg(any(feature = "x264", feature = "x265"))]
 pub fn start_code_offsets(data: &[u8]) -> Vec<usize> {
     data.windows(3)
         .enumerate()
@@ -175,6 +176,7 @@ pub fn check_set_bitrate_in_place(config: &VideoConfig) {
     ));
 }
 
+#[cfg(any(feature = "x264", feature = "x265"))]
 pub fn check_unknown_parameter_names_the_key(config: &VideoConfig) {
     let error = open(config).err().unwrap();
 
