@@ -16,7 +16,8 @@ paths:
 - Client upscale defaults to **Lanczos3**, with sigmoidal upscaling and optional anti-ringing,
   after the unpack's debanding (below).
   Chroma (4:2:0 and 4:2:2 planes) has its own filter for both directions, separable or polar,
-  and on the client its own anti-ringing strength.
+  and on the client its own anti-ringing strength. The client's default, `luma-guided`, works over
+  one of those filters (guided chroma, below).
 - Filters are a closed enum, `ScaleFilter` in `rusplay-core`. Separable filters: bilinear,
   Hermite, Catmull-Rom, Mitchell, Lanczos 2/3/4. Polar (EWA, jinc based): EWA Lanczos, EWA
   Lanczos Sharp, Ginseng, Hann, Robidoux, Robidoux Sharp. Kernel definitions follow mpv/libplacebo,
@@ -62,7 +63,8 @@ paths:
   `scaling.upscale.antiringing`; the host's downscale passes 0. Chroma upsampling has its own
   strength, `RgbConvertSettings::chroma_antiringing` from `scaling.upscale.chroma_antiringing`
   (default 0, `ChromaAntiringingOutOfRange` outside 0..=1), applied the same way to CbCr in
-  each unpack chroma pass (`antiring_chroma` in `unpack_common.wgsl`).
+  each unpack chroma pass (`antiring_chroma` in `unpack_antiring.wgsl`), or to the four fitted
+  values when chroma is guided by luma.
 - Sigmoidal upscaling is libplacebo's sigmoid: `ScaleSettings::sigmoid` (`Sigmoid { center,
   slope }`, defaults 0.75 and 6.5, from `scaling.upscale.sigmoid_center`/`sigmoid_slope` when
   `scaling.upscale.sigmoid` is on) maps linear light into sigmoid space before filtering and back
@@ -193,7 +195,11 @@ paths:
   whose group 2 adds the LUT texture and its decoding uniform (`color.md`; both are a
   `FusedUnpack` of the target layout and the buffer and planes pipelines). The unpack uniform is
   named `unpacking`, leaving `params` to the colour preludes. Chroma is upsampled with
-  `scaling.upscale.chroma_filter` at exactly 1:2 (left siting is a phase of +0.25 chroma samples).
+  `RgbConvertSettings::chroma_filter` (`UpscaleConfig::chroma_kernel`: `scaling.upscale.chroma_filter`,
+  or `chroma_base_filter` when that is `luma-guided`) at exactly 1:2 (left siting is a phase of +0.25
+  chroma samples). The chroma shaders filter `ChromaTexel`s, an alias from the module in front of
+  them: `unpack_texel_pair.wgsl` (CbCr, `rg32float`) or `unpack_texel_fit.wgsl` (guided chroma);
+  `unpack_rgb` always filters four lanes (`unpack_texel_wide.wgsl`).
   The unpack has its own table layout (`UnpackPasses::table_layout`: params, firsts, weights,
   anchors), so both separable passes track the bracketing texels for chroma anti-ringing. A polar
   filter on 4:2:0 or 4:2:2 replaces `unpack_chroma` with `unpack_chroma_polar`
@@ -221,6 +227,71 @@ paths:
   (settings must be 4:2:0 `SemiPlanar`, or `Stacked`, at the matching depth, else `DmaBufFormatMismatch`; the
   planes may be larger than the frame, as decoder surfaces are, and are read only up to it). Both
   paths produce identical output, which a test checks bit for bit.
+- Guided chroma (`guide.rs`, `unpack_fit.wgsl`, `RgbConvertSettings::chroma_from_luma`, from
+  `scaling.upscale.chroma_filter = "luma-guided"`, the default) restores the colour edges
+  subsampling removed, because where a picture has a colour edge it nearly always has a brightness
+  edge in the same place, and luma arrives at full resolution.
+  - One pass at chroma resolution fits `chroma = intercept + slope · luma` around every chroma
+    sample, over a 5x5 binomial window (`[1, 4, 6, 4, 1] / 16` per axis) of chroma samples and the
+    luma at their sites. The luma of a site is the luma plane taken down with Hermite at the stream's
+    siting (`ChromaSites`), the filter hosts take chroma down with by default, so chroma that is
+    linear in luma comes back exactly.
+  - The slope is `confidence · covariance / luma variance`, with
+    `confidence = sqrt((r² - 0.2) / 0.8)` clamped to 0..=1 (`FIT_CHANCE_AGREEMENT`: an r² below 0.2
+    is what a window of 25 unrelated samples reaches by chance), and
+    both variances raised by `FIT_NOISE_VARIANCE` (0.002², about two 10-bit codes), so codec noise
+    in a flat area gives no slope. The intercept is `chroma - slope · luma` of the centre sample.
+  - The plain filter then upsamples intercept and slope (four lanes, `rgba16float`) in place of CbCr,
+    separable or polar, and `unpack_rgb` ends with `intercept + slope · luma` at the pixel's own
+    luma. With no slope the intercept is the chroma sample itself, so the result is the
+    plain filter's: there is no blend to tune and no second path.
+  - It reads the frame through `luma_at`/`chroma_at` like every unpack pass, so the buffer, planes,
+    normalized and debanded inputs, the LUT and the chain all take it. A stream with full chroma,
+    `Stacked` included, never runs it (`guides_chroma`).
+  - `reference::unpack_rgb` mirrors it in f64 (`fitted_plane`). Tests (`unpack/tests/guide.rs`)
+    check parity for separable and polar filters, 4:2:0 and 4:2:2, both sitings, 8 to 12 bits,
+    debanding, anti-ringing and PQ, that two-coloured strokes come back with a tenth of the plain
+    filter's error, that grey pictures are unchanged, and that 4:4:4 and stacked output is
+    bit-identical with it on; the DMA-BUF and normalized tests run with it on and off.
+  - Scores: `cargo nextest run -p rusplay-host --all-features --run-ignored only --no-capture
+    chroma_filters_score_on_coded` (`pipeline/tests/stacked/guided.rs`) prints shown PSNR and XPSNR against the 4:4:4
+    source for five plain filters and the guide over two, on 1440p text, subpixel text, UI and game
+    scenes, uncoded (4:2:0 and 4:2:2, 8 and 10 bits) and through the real VAAPI HEVC encoder. RX
+    9070 XT, HEVC Main10 CBR at a 20 Mbit/s target and 60 fps, mean dB, Lanczos3 then guided:
+
+    | Scene | PSNR Y | PSNR Cb | PSNR Cr | XPSNR Cb | XPSNR Cr |
+    |---|---|---|---|---|---|
+    | Text static | 51.2 / 53.5 | 36.5 / 51.3 | 40.0 / 51.4 | 39.2 / 53.8 | 42.0 / 53.3 |
+    | Text scroll | 52.6 / 55.5 | 36.7 / 50.8 | 40.2 / 51.1 | 41.9 / 55.1 | 44.6 / 54.9 |
+    | Subpixel text scroll | 52.0 / 54.1 | 33.9 / 37.0 | 34.9 / 35.8 | 39.2 / 42.2 | 40.0 / 41.3 |
+    | UI static | 44.5 / 51.2 | 32.9 / 38.8 | 29.8 / 37.1 | 35.2 / 40.1 | 32.2 / 38.5 |
+    | UI scroll | 42.9 / 46.3 | 32.0 / 36.2 | 29.1 / 34.6 | 37.1 / 40.6 | 34.4 / 39.2 |
+    | Game scroll | 47.3 / 47.3 | 49.1 / 51.9 | 46.3 / 50.5 | 49.4 / 52.1 | 46.8 / 50.9 |
+    | Text scroll, PQ | 55.8 / 55.8 | 41.2 / 49.9 | 44.0 / 49.7 | 42.6 / 50.7 | 45.0 / 51.0 |
+    | UI scroll, PQ | 52.8 / 52.8 | 36.7 / 41.2 | 33.5 / 39.7 | 38.9 / 42.8 | 35.7 / 41.7 |
+    | Game scroll, PQ | 49.0 / 49.0 | 54.0 / 55.6 | 51.8 / 54.7 | 50.8 / 52.4 | 48.6 / 51.5 |
+
+    The best plain filter is within 0.2 dB of Lanczos3 in every chroma column, and the guide beat it
+    in every chroma column of all 96 rows, by at least 0.9 dB coded and 0.36 dB uncoded (4:2:2
+    subpixel text). Luma gains because fewer pixels leave the RGB range and are clipped. EWA Lanczos
+    under the guide scored within 0.5 dB of Lanczos3 on coded pictures, either way.
+  - Where it cannot help: colour that does not follow brightness. A numpy model of the same fit
+    (not kept), scored on mean chroma PSNR through x265, covers what the scenes do not. Black and
+    white text with LCD subpixel fringes loses up to 0.04 dB coded and 0.05 dB uncoded, a texture of
+    independent sines per channel up to 0.09 dB coded and 1.1 dB uncoded (53.1 to 52.0 dB), and
+    coded edges between colours of equal luma are unchanged.
+  - Rejected in that model, against the shipped fit on 1440p text, UI and game: a 3x3 window (0.4 to
+    0.8 dB worse on text and UI), a flat 5x5 (up to 0.9 dB worse on text, 0.7 dB on UI, 0.6 dB on
+    games), weighing the slope by r² instead of its root (0.5 to 0.6 dB worse on text and UI). A
+    chance floor of 0 gains 0.2 to 0.3 dB on text and UI but doubles the loss on black and white
+    subpixel text. Filtering chroma and adding `slope · (luma - filtered site luma)` scores within
+    0.1 dB, keeps the uncoded texture, and needs a fifth lane.
+  - Cost at 3840x2160 10-bit 4:2:0, `guided_chroma_frame_times` in `bench.rs` (RX 9070 XT, every case
+    round robin, best of 400 batches of 10 frames), plain then guided: 0.37 and 0.51 ms over Lanczos3,
+    0.54 and 0.67 ms debanded, 0.99 and 1.30 ms over EWA Lanczos, 1.18 and 1.47 ms debanded. On a
+    busier GPU, `rgba32float` for the fitted textures added 0.34 ms over Lanczos3 where `rgba16float`
+    added 0.15 ms, and filtering the site luma in two steps through workgroup memory was within noise
+    of doing it at once.
 - A third input, `unpack_normalized.wgsl`, reads two float plane views (`NormalizedPlanes`:
   `R8Unorm` + `Rg8Unorm` or `R16Unorm` + `Rg16Unorm`), which is what wgpu allows on the planes of
   a multi-planar `NV12`/`P010` texture (a plane view must use the aspect's own format, and only

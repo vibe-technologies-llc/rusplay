@@ -25,6 +25,10 @@ struct Params {
     antiringing: f32,
     stacked_tile: u32,
     stacked_row: u32,
+    guide_across: vec4<f32>,
+    guide_down: vec4<f32>,
+    guide_first: vec2<i32>,
+    guide_taps: vec2<u32>,
 }
 
 const TRANSFER_SRGB: u32 = 1u;
@@ -47,12 +51,4 @@ fn decode_transfer(encoded: vec3<f32>) -> vec3<f32> {
             return x;
         }
     }
-}
-
-fn antiring_chroma(sum: vec2<f32>, low: vec2<f32>, high: vec2<f32>) -> vec2<f32> {
-    if unpacking.antiringing <= 0.0 || low.x > high.x {
-        return sum;
-    }
-
-    return mix(sum, clamp(sum, low, high), unpacking.antiringing);
 }

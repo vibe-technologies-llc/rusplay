@@ -642,6 +642,7 @@ paths:
   `cargo nextest run -p rusplay-host --all-features --run-ignored only --no-capture
   stacked_chroma_scores_and_times`. It runs plain 4:2:0 and stacked in turn on every frame of
   text, UI and game scenes, still, flipping pages every 45 frames and scrolling 13 pixels a frame.
+  Both are unpacked with the plain Lanczos3 chroma filter, not the client's guided default.
   RX 9070 XT, Mesa 26.3.3, HEVC Main10, CBR at the same target, 60 fps, mean PSNR in dB, 4:2:0 then
   stacked. "Coded Y" is the decoded luma plane, "shown Y", Cb and Cr are the unpacked picture:
 
@@ -666,8 +667,28 @@ paths:
     RGB range around coloured detail and is clipped, which costs it more luma than the coding
     does. Game content has little to clip, so it shows the whole loss.
   - The luma bar was judged on the shown picture. Judged on the coded plane, scrolling text fails it.
-  - It pays from about 40 Mbit/s at 1440p and 80 Mbit/s at 2160p. Below that, scrolling text loses
-    1.4 to 2.4 dB of shown luma for 1.7 to 3.4 dB of chroma. It is for desktops, not games.
+  - Against the plain filter it pays from about 40 Mbit/s at 1440p and 80 Mbit/s at 2160p. Below
+    that, scrolling text loses 1.4 to 2.4 dB of shown luma for 1.7 to 3.4 dB of chroma.
+  - Against a client that guides chroma by luma (`scaling.md`, the default) it mostly does not. The
+    test's three arms (plain, guided, stacked) in one later 1440p run, on a later encoder
+    (a still picture spends nothing now), so not to be read across the two tables; shown PSNR, plain / guided /
+    stacked:
+
+    | Scene | Target | Shown Y | Cb | Cr |
+    |---|---|---|---|---|
+    | Text static | 40 | 51.7 / 54.4 / 53.0 | 36.6 / 51.9 / 44.4 | 40.0 / 52.0 / 45.0 |
+    | Text scroll | 40 | 53.5 / 57.2 / 54.3 | 37.2 / 53.8 / 43.7 | 40.7 / 53.1 / 44.7 |
+    | Text scroll | 80 | 53.6 / 57.5 / 56.2 | 37.2 / 53.6 / 47.1 | 40.6 / 52.4 / 47.1 |
+    | UI static | 40 | 44.7 / 52.1 / 51.4 | 33.0 / 38.8 / 42.5 | 29.8 / 37.2 / 41.9 |
+    | UI scroll | 40 | 44.5 / 51.3 / 43.6 | 32.5 / 37.8 / 35.0 | 29.4 / 36.1 / 33.6 |
+    | UI scroll | 80 | 44.9 / 53.4 / 47.3 | 32.7 / 38.6 / 37.5 | 29.5 / 36.8 / 36.4 |
+    | Game scroll | 40 | 48.9 / 48.9 / 48.0 | 49.0 / 51.8 / 52.4 | 46.2 / 50.6 / 51.9 |
+
+    By PSNR guided 4:2:0 wins every column on text and scrolling UI at 20, 40 and 80 Mbit/s, on text
+    by 5 to 11 dB of chroma; by XPSNR too, but for the chroma of a UI scrolling at 80 (0.5 and
+    1.0 dB to stacked). Stacked keeps more chroma on a still UI (1.7 to 5.5 dB) and, from 40 Mbit/s,
+    on games (0.4 to 1.8 dB), for 1.3 to 2.8 ms more a frame. 2160p and text with subpixel fringes,
+    where the guide gains least, are not compared.
   - The encoder adds 1.0 to 1.8 ms a frame at 1440p and 2.7 to 3.5 ms at 2160p, the decoder 0.6 to
     1.3 ms and 1.0 to 2.2 ms. Packing and unpacking at 1440p took no longer than for 4:2:0. The sum went from 5.9
     to 7.8 ms a frame at 1440p in the quietest run. Other work loaded the machine throughout (load

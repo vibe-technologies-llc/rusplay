@@ -1,3 +1,4 @@
+mod guided;
 mod scenes;
 mod session;
 
@@ -37,9 +38,10 @@ const SAMPLE_PHASE: u32 = 5;
 const HISTORY_FRAMES: u32 = 2;
 const QUAD_HD: Resolution = Resolution::new(2560, 1440);
 const ULTRA_HD: Resolution = Resolution::new(3840, 2160);
-const ARMS: [(&str, PlaneLayout); 2] = [
-    ("4:2:0", PlaneLayout::SemiPlanar),
-    ("stacked", PlaneLayout::Stacked),
+const ARMS: [(&str, PlaneLayout, bool); 3] = [
+    ("4:2:0", PlaneLayout::SemiPlanar, false),
+    ("4:2:0 guided", PlaneLayout::SemiPlanar, true),
+    ("stacked", PlaneLayout::Stacked, false),
 ];
 
 const SCENES: [(Content, Motion); 7] = [
@@ -94,6 +96,7 @@ fn unpack_settings(pack: &ConvertSettings) -> RgbConvertSettings {
         chroma_filter: ScaleFilter::Lanczos3,
         chroma_siting: pack.chroma_siting,
         chroma_antiringing: 0.0,
+        chroma_from_luma: false,
         deband: None,
         row_alignment: ROW_ALIGNMENT,
     }
@@ -132,11 +135,22 @@ impl Scorer {
         resolution: Resolution,
         input: InputLight,
     ) -> Self {
+        Self::for_settings(
+            gpu,
+            pipelines,
+            ConvertSettings {
+                input,
+                ..pack_settings(resolution, PlaneLayout::Planar)
+            },
+        )
+    }
+
+    fn for_settings(gpu: &Gpu, pipelines: &ScalePipelines, settings: ConvertSettings) -> Self {
         let settings = ConvertSettings {
             format: FULL_CHROMA,
-            input,
+            layout: PlaneLayout::Planar,
             extent_alignment: 1,
-            ..pack_settings(resolution, PlaneLayout::Planar)
+            ..settings
         };
 
         let converter = ColorConverter::new(pipelines, &gpu.device, settings).unwrap();
@@ -388,7 +402,7 @@ impl Arm {
     fn new(
         gpu: &Gpu,
         pipelines: &ScalePipelines,
-        (name, layout): (&'static str, PlaneLayout),
+        (name, layout, chroma_from_luma): (&'static str, PlaneLayout, bool),
         resolution: Resolution,
         bitrate_kbps: u32,
     ) -> Self {
@@ -411,7 +425,15 @@ impl Arm {
             encoder: rusplay_encode::open(&config.video).unwrap(),
             decoder: VaapiDecoder::new(Codec::Hevc, &VaapiDecoderConfig::default()).unwrap(),
             importer: DmaBufImporter::new(&gpu.device).unwrap(),
-            unpack: RgbConverter::new(pipelines, &gpu.device, unpack_settings(&settings)).unwrap(),
+            unpack: RgbConverter::new(
+                pipelines,
+                &gpu.device,
+                RgbConvertSettings {
+                    chroma_from_luma,
+                    ..unpack_settings(&settings)
+                },
+            )
+            .unwrap(),
             restored: restored_target(gpu, resolution),
             decoded_luma: None,
             tally: Tally::default(),

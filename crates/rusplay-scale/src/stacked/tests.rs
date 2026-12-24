@@ -68,6 +68,7 @@ fn unpack_settings(pack: &ConvertSettings) -> RgbConvertSettings {
         chroma_filter: ScaleFilter::Lanczos3,
         chroma_siting: pack.chroma_siting,
         chroma_antiringing: 0.0,
+        chroma_from_luma: false,
         deband: None,
         row_alignment: pack.row_alignment,
     }

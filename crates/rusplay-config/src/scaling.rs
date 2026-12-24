@@ -13,6 +13,7 @@ const DEBAND_RADIUS_RANGE: RangeInclusive<u32> = 1..=64;
 const DEBAND_THRESHOLD_RANGE: RangeInclusive<f32> = 0.0..=16.0;
 const DEBAND_LIMIT_RANGE: RangeInclusive<f32> = 0.0..=16.0;
 pub(crate) const LEGACY_DEBAND_THRESHOLD: f32 = 3.0;
+pub(crate) const LEGACY_CHROMA_FILTER: ScaleFilter = ScaleFilter::Lanczos3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -121,11 +122,21 @@ impl Default for DownscaleConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChromaUpscaleFilter {
+    LumaGuided,
+
+    #[serde(untagged)]
+    Plain(ScaleFilter),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UpscaleConfig {
     pub filter: ScaleFilter,
-    pub chroma_filter: ScaleFilter,
+    pub chroma_filter: ChromaUpscaleFilter,
+    pub chroma_base_filter: ScaleFilter,
     pub sigmoid: bool,
     pub sigmoid_center: f32,
     pub sigmoid_slope: f32,
@@ -133,11 +144,25 @@ pub struct UpscaleConfig {
     pub chroma_antiringing: f32,
 }
 
+impl UpscaleConfig {
+    pub const fn chroma_kernel(&self) -> ScaleFilter {
+        match self.chroma_filter {
+            ChromaUpscaleFilter::LumaGuided => self.chroma_base_filter,
+            ChromaUpscaleFilter::Plain(filter) => filter,
+        }
+    }
+
+    pub const fn guides_chroma_by_luma(&self) -> bool {
+        matches!(self.chroma_filter, ChromaUpscaleFilter::LumaGuided)
+    }
+}
+
 impl Default for UpscaleConfig {
     fn default() -> Self {
         Self {
             filter: ScaleFilter::Lanczos3,
-            chroma_filter: ScaleFilter::Lanczos3,
+            chroma_filter: ChromaUpscaleFilter::LumaGuided,
+            chroma_base_filter: ScaleFilter::Lanczos3,
             sigmoid: true,
             sigmoid_center: 0.75,
             sigmoid_slope: 6.5,
@@ -182,17 +207,42 @@ mod tests {
 
     #[test]
     fn every_filter_is_accepted_for_upscale_chroma() {
-        for chroma_filter in [ScaleFilter::EwaLanczosSharp, ScaleFilter::Mitchell] {
+        for kernel in [ScaleFilter::EwaLanczosSharp, ScaleFilter::Mitchell] {
             let config = ScalingConfig {
                 upscale: UpscaleConfig {
-                    chroma_filter,
+                    chroma_filter: ChromaUpscaleFilter::Plain(kernel),
                     ..UpscaleConfig::default()
                 },
                 ..ScalingConfig::default()
             };
 
             assert!(config.validate().is_ok());
+            assert_eq!(config.upscale.chroma_kernel(), kernel);
+            assert!(!config.upscale.guides_chroma_by_luma());
         }
+    }
+
+    #[test]
+    fn luma_guided_chroma_is_the_default_over_a_base_filter() {
+        let parse = |text: &str| toml::from_str::<ScalingConfig>(text);
+
+        let guided = parse(
+            "[upscale]\nchroma_filter = \"luma-guided\"\nchroma_base_filter = \"ewa-lanczos\"",
+        )
+        .unwrap();
+        let plain = parse("[upscale]\nchroma_filter = \"ewa-lanczos\"").unwrap();
+        let written = toml::to_string(&ScalingConfig::default()).unwrap();
+
+        assert_eq!(guided.upscale.chroma_kernel(), ScaleFilter::EwaLanczos);
+        assert!(guided.upscale.guides_chroma_by_luma());
+        assert_eq!(
+            plain.upscale.chroma_filter,
+            ChromaUpscaleFilter::Plain(ScaleFilter::EwaLanczos)
+        );
+        assert!(written.contains("chroma_filter = \"luma-guided\""));
+        assert_eq!(parse(&written).unwrap(), ScalingConfig::default());
+        assert!(parse("[upscale]\nchroma_filter = \"cubic\"").is_err());
+        assert!(parse("[upscale]\nchroma_base_filter = \"luma-guided\"").is_err());
     }
 
     #[test]
@@ -210,7 +260,7 @@ mod tests {
         };
 
         assert!(UpscaleConfig::default().chroma_antiringing.abs() < f32::EPSILON);
-        assert_eq!(parsed.upscale.chroma_filter, ScaleFilter::EwaLanczosSharp);
+        assert_eq!(parsed.upscale.chroma_kernel(), ScaleFilter::EwaLanczosSharp);
         assert!((parsed.upscale.chroma_antiringing - 0.6).abs() < f32::EPSILON);
         assert!(parsed.validate().is_ok());
         assert!(matches!(

@@ -691,9 +691,10 @@ fn convert_settings(
         range: color.space.range,
         transfer: color.space.transfer,
         output,
-        chroma_filter: options.scaling.upscale.chroma_filter,
+        chroma_filter: options.scaling.upscale.chroma_kernel(),
         chroma_siting: signalled_siting.unwrap_or(options.scaling.chroma_siting),
         chroma_antiringing: options.scaling.upscale.chroma_antiringing,
+        chroma_from_luma: options.scaling.upscale.guides_chroma_by_luma(),
         deband: deband_settings(&options.scaling.deband),
         row_alignment: UPLOAD_ROW_ALIGNMENT,
     }
@@ -988,17 +989,13 @@ mod stacked_tests {
 }
 
 #[cfg(test)]
-mod siting_tests {
-    use rusplay_config::Config;
-    use rusplay_core::{BitDepth, ChromaSubsampling, ColorSpace, PixelFormat};
+mod unpack_settings_tests {
+    use rusplay_config::{ChromaUpscaleFilter, Config, UpscaleConfig};
+    use rusplay_core::{BitDepth, ChromaSubsampling, ColorSpace, PixelFormat, ScaleFilter};
 
     use super::*;
 
-    fn settings_for(configured: ChromaSiting, signalled: Option<ChromaSiting>) -> ChromaSiting {
-        let mut scaling = Config::default().scaling;
-
-        scaling.chroma_siting = configured;
-
+    fn settings_for(scaling: ScalingConfig, signalled: Option<ChromaSiting>) -> RgbConvertSettings {
         let options = PresentOptions {
             scaling,
             mapping: MappingOptions::from(&Config::default().color),
@@ -1020,28 +1017,62 @@ mod siting_tests {
             PlaneLayout::Planar,
             signalled,
         )
-        .chroma_siting
+    }
+
+    fn siting_for(configured: ChromaSiting, signalled: Option<ChromaSiting>) -> ChromaSiting {
+        let scaling = ScalingConfig {
+            chroma_siting: configured,
+            ..ScalingConfig::default()
+        };
+
+        settings_for(scaling, signalled).chroma_siting
+    }
+
+    fn chroma_unpacking(upscale: UpscaleConfig) -> (ScaleFilter, bool) {
+        let scaling = ScalingConfig {
+            upscale,
+            ..ScalingConfig::default()
+        };
+        let settings = settings_for(scaling, None);
+
+        (settings.chroma_filter, settings.chroma_from_luma)
+    }
+
+    #[test]
+    fn chroma_is_guided_by_luma_over_the_base_filter_until_a_plain_one_is_chosen() {
+        let guided = UpscaleConfig {
+            chroma_base_filter: ScaleFilter::EwaLanczos,
+            ..UpscaleConfig::default()
+        };
+        let plain = UpscaleConfig {
+            chroma_filter: ChromaUpscaleFilter::Plain(ScaleFilter::Mitchell),
+            ..guided
+        };
+
+        assert_eq!(
+            chroma_unpacking(UpscaleConfig::default()),
+            (ScaleFilter::Lanczos3, true)
+        );
+        assert_eq!(chroma_unpacking(guided), (ScaleFilter::EwaLanczos, true));
+        assert_eq!(chroma_unpacking(plain), (ScaleFilter::Mitchell, false));
     }
 
     #[test]
     fn the_signalled_siting_wins_over_the_configured_one() {
         assert_eq!(
-            settings_for(ChromaSiting::Left, Some(ChromaSiting::Center)),
+            siting_for(ChromaSiting::Left, Some(ChromaSiting::Center)),
             ChromaSiting::Center
         );
         assert_eq!(
-            settings_for(ChromaSiting::Center, Some(ChromaSiting::Left)),
+            siting_for(ChromaSiting::Center, Some(ChromaSiting::Left)),
             ChromaSiting::Left
         );
     }
 
     #[test]
     fn an_unsignalled_stream_uses_the_configured_siting() {
-        assert_eq!(
-            settings_for(ChromaSiting::Center, None),
-            ChromaSiting::Center
-        );
-        assert_eq!(settings_for(ChromaSiting::Left, None), ChromaSiting::Left);
+        assert_eq!(siting_for(ChromaSiting::Center, None), ChromaSiting::Center);
+        assert_eq!(siting_for(ChromaSiting::Left, None), ChromaSiting::Left);
     }
 }
 

@@ -32,7 +32,7 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   value or the documented placeholder (`UNNEGOTIATED_CODEC`, `UNNEGOTIATED_PIXEL_FORMAT`,
   `UNDETECTED_FRAME_RATE`); the host pins the negotiated values (`VideoConfig::pin_stream`,
   `use_frame_rate`) before it builds the encoder, so encoders never see `auto`.
-- Config files carry `version = 4` as their first line (`CONFIG_VERSION`, written by
+- Config files carry `version = 5` as their first line (`CONFIG_VERSION`, written by
   `Config::to_toml_string`, removed before deserializing). A file without it is version 1, the
   shape the Settings page used to write in full, so its old shipped defaults cannot be told from a
   choice: `migrate::unpin_legacy_defaults` turns exactly those values into `auto` (a 60 fps rate,
@@ -49,7 +49,10 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   into the current default, for the same reason, and `migrate::drop_retired_keys` removes
   `network.bitrate_hint_max_kbps` from the parsed table before it is deserialized, since the
   option is gone (the host's configured bitrate is the hint ceiling, `host.md`) and an unknown
-  key is otherwise an error. A newer version is `VersionUnsupported`.
+  key is otherwise an error. A file older than version 5 was written when chroma was upsampled with
+  Lanczos3 by default: `migrate::guide_legacy_chroma_filter` turns a `scaling.upscale.chroma_filter`
+  of exactly `lanczos3` into `luma-guided`, whose base filter defaults to the same Lanczos3
+  (`scaling.md`). A newer version is `VersionUnsupported`.
   The Settings form converts through serde directly and never sees the version key.
 - `video.auto_detect_wait_ms` (default 500, 0 to 10000) bounds how long the host waits for the
   first captured frame before it answers a client while the format or colour follows the source.
@@ -123,7 +126,8 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   - VAAPI hosts and VAAPI clients offer it. A decoder with planar output (software, NVDEC, VAAPI
     with `copy_output`) does not, and neither does Media Foundation, whose largest size is not
     probed (`video-packed-444-tuning` in `docs/FEATURES.md`).
-  - It is off by default because it is a trade: `video-encode.md` has the numbers.
+  - It is off by default because it is a trade, and one that a client guiding chroma by luma
+    (`scaling.md`) mostly wins at plain 4:2:0: `video-encode.md` has the numbers.
 - An 8-bit source is deepened to `video.pixel_format.eight_bit_source` (`EightBitSourceDepth`:
   `auto` default, `eight`, `ten`); `auto` is 10-bit on a hardware encoder (VAAPI, NVENC, Media
   Foundation and an unresolved `auto` backend) and 8-bit on a software one. The reasons, measured on an RX 9070 XT:

@@ -209,6 +209,7 @@ const NAMES: &[(&str, &str)] = &[
     ("client-to-host", "Client to host"),
     ("host-to-client", "Host to client"),
     ("center", "Centre"),
+    ("luma-guided", "Guided by brightness"),
     ("lanczos2", "Lanczos 2"),
     ("lanczos3", "Lanczos 3"),
     ("lanczos4", "Lanczos 4"),

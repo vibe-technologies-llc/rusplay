@@ -273,6 +273,7 @@ fn yuv_settings(size: (u32, u32), depth: BitDepth) -> RgbConvertSettings {
         chroma_filter: ScaleFilter::Lanczos3,
         chroma_siting: ChromaSiting::Left,
         chroma_antiringing: 0.0,
+        chroma_from_luma: false,
         deband: None,
         row_alignment: DEFAULT_ROW_ALIGNMENT,
     }
@@ -354,13 +355,17 @@ fn semi_planar_dmabufs_unpack_like_the_upload_buffer() {
             limit: 0.5,
         };
 
-        for (size, deband) in [
+        for ((size, deband), chroma_from_luma) in [
             ((64, 36), None),
             ((37, 23), None),
             ((64, 36), Some(deband)),
             ((37, 23), Some(deband)),
-        ] {
+        ]
+        .into_iter()
+        .flat_map(|case| [false, true].map(|guided| (case, guided)))
+        {
             let settings = RgbConvertSettings {
+                chroma_from_luma,
                 deband,
                 ..yuv_settings(size, depth)
             };
@@ -395,12 +400,12 @@ fn semi_planar_dmabufs_unpack_like_the_upload_buffer() {
             assert_eq!(
                 actual.max_difference(&expected),
                 0.0,
-                "{format:?} {size:?} {deband:?}"
+                "{format:?} {size:?} {deband:?} {chroma_from_luma}"
             );
             assert_eq!(
                 lut_actual.max_difference(&lut_expected),
                 0.0,
-                "{format:?} {size:?} {deband:?} through a lut"
+                "{format:?} {size:?} {deband:?} {chroma_from_luma} through a lut"
             );
         }
     }

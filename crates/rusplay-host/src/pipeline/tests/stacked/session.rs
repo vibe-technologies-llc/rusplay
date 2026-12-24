@@ -132,6 +132,7 @@ fn shown(gpu: &Gpu, streamed: &Streamed) -> SamplePicture {
         chroma_filter: ScaleFilter::Lanczos3,
         chroma_siting: format.siting,
         chroma_antiringing: 0.0,
+        chroma_from_luma: false,
         deband: None,
         row_alignment: ROW_ALIGNMENT,
     };

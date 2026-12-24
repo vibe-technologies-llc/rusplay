@@ -8,11 +8,14 @@ use std::{
 
 use wgpu::util::DeviceExt;
 
-use crate::color::{
-    BOUNDARY_APPROACH_STEPS, BOUNDARY_COARSE_STEPS, BOUNDARY_HEADROOM, BOUNDARY_HUE_SLOPE,
-    BOUNDARY_LOWER_TOLERANCE, BOUNDARY_RAMP_CENTRE, BOUNDARY_REACH, BOUNDARY_SUBSTEPS,
-    BOUNDARY_UPPER_TOLERANCE, BOUNDARY_WINDOW_START, BOUNDARY_WINDOW_STEPS, COMPRESSION_POWER,
-    HISTOGRAM_BINS, boundary_erosion_columns,
+use crate::{
+    color::{
+        BOUNDARY_APPROACH_STEPS, BOUNDARY_COARSE_STEPS, BOUNDARY_HEADROOM, BOUNDARY_HUE_SLOPE,
+        BOUNDARY_LOWER_TOLERANCE, BOUNDARY_RAMP_CENTRE, BOUNDARY_REACH, BOUNDARY_SUBSTEPS,
+        BOUNDARY_UPPER_TOLERANCE, BOUNDARY_WINDOW_START, BOUNDARY_WINDOW_STEPS, COMPRESSION_POWER,
+        HISTOGRAM_BINS, boundary_erosion_columns,
+    },
+    guide::{FIT_CHANCE_AGREEMENT, FIT_NOISE_VARIANCE, FIT_RADIUS},
 };
 
 const RESAMPLE_SHADER: &str = concat!(
@@ -47,6 +50,8 @@ const UNPACK_CHROMA_SHADER: &str = concat!(
     include_str!("unpack_buffer.wgsl"),
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
 const UNPACK_CHROMA_POLAR_SHADER: &str = concat!(
@@ -55,6 +60,8 @@ const UNPACK_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("unpack_buffer.wgsl"),
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
 const UNPACK_RGB_SHADER: &str = concat!(
@@ -64,6 +71,8 @@ const UNPACK_RGB_SHADER: &str = concat!(
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_RGB_LUT_SHADER: &str = concat!(
@@ -76,6 +85,8 @@ const UNPACK_RGB_LUT_SHADER: &str = concat!(
     include_str!("color_lut_storage.wgsl"),
     include_str!("color_lut_sample.wgsl"),
     include_str!("unpack_output_lut.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_PLANES_CHROMA_SHADER: &str = concat!(
@@ -84,6 +95,8 @@ const UNPACK_PLANES_CHROMA_SHADER: &str = concat!(
     include_str!("unpack_planes.wgsl"),
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
 const UNPACK_PLANES_CHROMA_POLAR_SHADER: &str = concat!(
@@ -92,6 +105,8 @@ const UNPACK_PLANES_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("unpack_planes.wgsl"),
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
 const UNPACK_PLANES_RGB_SHADER: &str = concat!(
@@ -101,6 +116,8 @@ const UNPACK_PLANES_RGB_SHADER: &str = concat!(
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_PLANES_RGB_LUT_SHADER: &str = concat!(
@@ -113,6 +130,8 @@ const UNPACK_PLANES_RGB_LUT_SHADER: &str = concat!(
     include_str!("color_lut_storage.wgsl"),
     include_str!("color_lut_sample.wgsl"),
     include_str!("unpack_output_lut.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_RGB_CHAIN_SHADER: &str = concat!(
@@ -127,6 +146,8 @@ const UNPACK_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("color_light.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("unpack_output_chain.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_PLANES_RGB_CHAIN_SHADER: &str = concat!(
@@ -141,6 +162,8 @@ const UNPACK_PLANES_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("color_light.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("unpack_output_chain.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_NORMALIZED_CHROMA_SHADER: &str = concat!(
@@ -149,6 +172,8 @@ const UNPACK_NORMALIZED_CHROMA_SHADER: &str = concat!(
     include_str!("unpack_normalized.wgsl"),
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
 const UNPACK_NORMALIZED_CHROMA_POLAR_SHADER: &str = concat!(
@@ -157,6 +182,8 @@ const UNPACK_NORMALIZED_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("unpack_normalized.wgsl"),
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
 const UNPACK_NORMALIZED_RGB_SHADER: &str = concat!(
@@ -166,6 +193,8 @@ const UNPACK_NORMALIZED_RGB_SHADER: &str = concat!(
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_NORMALIZED_RGB_LUT_SHADER: &str = concat!(
@@ -178,6 +207,8 @@ const UNPACK_NORMALIZED_RGB_LUT_SHADER: &str = concat!(
     include_str!("color_lut_storage.wgsl"),
     include_str!("color_lut_sample.wgsl"),
     include_str!("unpack_output_lut.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_NORMALIZED_RGB_CHAIN_SHADER: &str = concat!(
@@ -192,18 +223,24 @@ const UNPACK_NORMALIZED_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("color_light.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("unpack_output_chain.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_DEBANDED_CHROMA_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_debanded.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma.wgsl")
 );
 const UNPACK_DEBANDED_CHROMA_POLAR_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_debanded.wgsl"),
+    include_str!("unpack_texel_pair.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_chroma_polar.wgsl")
 );
 const UNPACK_DEBANDED_RGB_SHADER: &str = concat!(
@@ -211,6 +248,8 @@ const UNPACK_DEBANDED_RGB_SHADER: &str = concat!(
     include_str!("unpack_common.wgsl"),
     include_str!("unpack_debanded.wgsl"),
     include_str!("unpack_output_transfer.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_DEBANDED_RGB_LUT_SHADER: &str = concat!(
@@ -221,6 +260,8 @@ const UNPACK_DEBANDED_RGB_LUT_SHADER: &str = concat!(
     include_str!("color_lut_storage.wgsl"),
     include_str!("color_lut_sample.wgsl"),
     include_str!("unpack_output_lut.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const UNPACK_DEBANDED_RGB_CHAIN_SHADER: &str = concat!(
@@ -233,6 +274,8 @@ const UNPACK_DEBANDED_RGB_CHAIN_SHADER: &str = concat!(
     include_str!("color_light.wgsl"),
     include_str!("transfer_decode.wgsl"),
     include_str!("unpack_output_chain.wgsl"),
+    include_str!("unpack_texel_wide.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
     include_str!("unpack_rgb.wgsl")
 );
 const DEBAND_BUFFER_SHADER: &str = concat!(
@@ -258,6 +301,50 @@ const DEBAND_NORMALIZED_SHADER: &str = concat!(
     include_str!("stacked.wgsl"),
     include_str!("unpack_codes.wgsl"),
     include_str!("deband.wgsl")
+);
+const UNPACK_FIT_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_buffer.wgsl"),
+    include_str!("stacked.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_fit.wgsl")
+);
+const UNPACK_PLANES_FIT_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_planes.wgsl"),
+    include_str!("stacked.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_fit.wgsl")
+);
+const UNPACK_NORMALIZED_FIT_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_normalized.wgsl"),
+    include_str!("stacked.wgsl"),
+    include_str!("unpack_codes.wgsl"),
+    include_str!("unpack_fit.wgsl")
+);
+const UNPACK_DEBANDED_FIT_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_debanded.wgsl"),
+    include_str!("unpack_fit.wgsl")
+);
+const UNPACK_GUIDED_CHROMA_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_texel_fit.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
+    include_str!("unpack_chroma.wgsl")
+);
+const UNPACK_GUIDED_CHROMA_POLAR_SHADER: &str = concat!(
+    include_str!("workgroup.wgsl"),
+    include_str!("unpack_common.wgsl"),
+    include_str!("unpack_texel_fit.wgsl"),
+    include_str!("unpack_antiring.wgsl"),
+    include_str!("unpack_chroma_polar.wgsl")
 );
 const POLAR_SHADER: &str = concat!(
     include_str!("workgroup.wgsl"),
@@ -343,6 +430,7 @@ pub(crate) const POLAR_CHROMA_WORKGROUP: (u32, u32) = (16, 16);
 pub(crate) const POLAR_CHROMA_TILE: u32 = 24;
 const CONVERT_ROWS_WORKGROUP: (u32, u32) = (64, 1);
 const DEBAND_WORKGROUP: (u32, u32) = (16, 16);
+const FIT_WORKGROUP: (u32, u32) = (16, 16);
 const COLOR_WORKGROUP: (u32, u32) = (8, 8);
 const LUT_BAKE_WORKGROUP: (u32, u32) = (8, 8);
 const BOUNDARY_BAKE_WORKGROUP: (u32, u32) = (16, 4);
@@ -357,6 +445,7 @@ pub(crate) const MAX_CHROMA_TAPS: u32 = 32;
 
 pub(crate) const INTERMEDIATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub(crate) const CHROMA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
+pub(crate) const FITTED_CHROMA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub(crate) const DEBANDED_LUMA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 pub(crate) const LUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub(crate) const BOUNDARY_TABLE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
@@ -502,6 +591,7 @@ pub(crate) struct UnpackPasses {
     pub lut: FusedUnpack,
     pub chain: FusedUnpack,
     pub deband: DebandPasses,
+    pub guide: GuidePasses,
 }
 
 impl UnpackPasses {
@@ -522,6 +612,71 @@ impl UnpackPasses {
 pub(crate) struct ChromaPasses {
     pub separable: ShaderPass,
     pub polar: ShaderPass,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct GuidePasses {
+    pub target_layout: wgpu::BindGroupLayout,
+    fit: [ShaderPass; 4],
+    pub chroma: ChromaPasses,
+}
+
+impl GuidePasses {
+    fn new(
+        device: &wgpu::Device,
+        inputs: [&wgpu::BindGroupLayout; 4],
+        source_layout: &wgpu::BindGroupLayout,
+        table_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let target_layout = layout(
+            device,
+            "rusplay-unpack-fit-target",
+            &[storage_texture_entry(0, FITTED_CHROMA_FORMAT)],
+        );
+        let tile = |length: u32| f64::from(length + 2 * FIT_RADIUS);
+        let shaders = [
+            UNPACK_FIT_SHADER,
+            UNPACK_PLANES_FIT_SHADER,
+            UNPACK_DEBANDED_FIT_SHADER,
+            UNPACK_NORMALIZED_FIT_SHADER,
+        ];
+
+        let fit = [0, 1, 2, 3].map(|index| {
+            compute_pipeline(
+                device,
+                "rusplay-unpack-fit",
+                &[inputs[index], &target_layout, table_layout],
+                shaders[index],
+                "unpack_fit",
+                FIT_WORKGROUP,
+                &[
+                    ("FIT_TILE_X", tile(FIT_WORKGROUP.0)),
+                    ("FIT_TILE_Y", tile(FIT_WORKGROUP.1)),
+                    ("FIT_NOISE_VARIANCE", FIT_NOISE_VARIANCE),
+                    ("FIT_CHANCE_AGREEMENT", FIT_CHANCE_AGREEMENT),
+                ],
+            )
+        });
+        let chroma = chroma_passes(
+            device,
+            "rusplay-unpack-guided",
+            &[source_layout, &target_layout, table_layout],
+            [
+                UNPACK_GUIDED_CHROMA_SHADER,
+                UNPACK_GUIDED_CHROMA_POLAR_SHADER,
+            ],
+        );
+
+        Self {
+            target_layout,
+            fit,
+            chroma,
+        }
+    }
+
+    pub fn fit(&self, source: UnpackSource) -> &ShaderPass {
+        &self.fit[source as usize]
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1093,17 +1248,16 @@ fn unpack_passes(device: &wgpu::Device, layouts: [&wgpu::BindGroupLayout; 3]) ->
             UNPACK_NORMALIZED_RGB_SHADER,
         ],
     );
-    let (lut, chain) = fused_unpacks(
-        device,
-        [
-            &input_layout,
-            &planes_layout,
-            &debanded_layout,
-            &debanded_layout,
-        ],
-        layouts,
-    );
+    let inputs = [
+        &input_layout,
+        &planes_layout,
+        &debanded_layout,
+        &debanded_layout,
+    ];
+
+    let (lut, chain) = fused_unpacks(device, inputs, layouts);
     let deband = DebandPasses::new(device, &input_layout, &planes_layout, &debanded_layout);
+    let guide = GuidePasses::new(device, inputs, source_layout, &table_layout);
 
     UnpackPasses {
         input_layout,
@@ -1120,6 +1274,7 @@ fn unpack_passes(device: &wgpu::Device, layouts: [&wgpu::BindGroupLayout; 3]) ->
         lut,
         chain,
         deband,
+        guide,
     }
 }
 
@@ -1189,25 +1344,11 @@ fn unpack_pair(
     ] = layouts;
     let [separable_shader, polar_shader, rgb_shader] = shaders;
 
-    let chroma_layouts = [input_layout, chroma_target_layout, table_layout];
-
-    let separable = compute_pipeline(
+    let chroma = chroma_passes(
         device,
-        &format!("{label}-chroma"),
-        &chroma_layouts,
-        separable_shader,
-        "unpack_chroma",
-        CONVERT_WORKGROUP,
-        &[],
-    );
-    let polar = compute_pipeline(
-        device,
-        &format!("{label}-chroma-polar"),
-        &chroma_layouts,
-        polar_shader,
-        "unpack_chroma_polar",
-        POLAR_CHROMA_WORKGROUP,
-        &[("POLAR_CHROMA_TILE", f64::from(POLAR_CHROMA_TILE))],
+        label,
+        &[input_layout, chroma_target_layout, table_layout],
+        [separable_shader, polar_shader],
     );
     let rgb = compute_pipeline(
         device,
@@ -1224,7 +1365,35 @@ fn unpack_pair(
         &[],
     );
 
-    (ChromaPasses { separable, polar }, rgb)
+    (chroma, rgb)
+}
+
+fn chroma_passes(
+    device: &wgpu::Device,
+    label: &str,
+    layouts: &[&wgpu::BindGroupLayout],
+    [separable_shader, polar_shader]: [&'static str; 2],
+) -> ChromaPasses {
+    let separable = compute_pipeline(
+        device,
+        &format!("{label}-chroma"),
+        layouts,
+        separable_shader,
+        "unpack_chroma",
+        CONVERT_WORKGROUP,
+        &[],
+    );
+    let polar = compute_pipeline(
+        device,
+        &format!("{label}-chroma-polar"),
+        layouts,
+        polar_shader,
+        "unpack_chroma_polar",
+        POLAR_CHROMA_WORKGROUP,
+        &[("POLAR_CHROMA_TILE", f64::from(POLAR_CHROMA_TILE))],
+    );
+
+    ChromaPasses { separable, polar }
 }
 
 pub(crate) fn layout(

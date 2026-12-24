@@ -11,9 +11,10 @@ use crate::{
     convert::chroma_size,
     deband,
     gpu::{
-        self, CHROMA_FORMAT, DEBANDED_LUMA_FORMAT, ScalePipelines, UnpackOutput, UnpackPasses,
-        UnpackSource, buffer_group, storage_buffer, uniform_buffer,
+        self, CHROMA_FORMAT, DEBANDED_LUMA_FORMAT, FITTED_CHROMA_FORMAT, ScalePipelines,
+        UnpackOutput, UnpackPasses, UnpackSource, buffer_group, storage_buffer, uniform_buffer,
     },
+    guide::ChromaSites,
     polar::PolarGeometry,
     scaler::{GroupCache, resolution_pair},
 };
@@ -61,6 +62,7 @@ pub struct RgbConvertSettings {
     pub chroma_filter: ScaleFilter,
     pub chroma_siting: ChromaSiting,
     pub chroma_antiringing: f32,
+    pub chroma_from_luma: bool,
     pub deband: Option<DebandSettings>,
     pub row_alignment: u32,
 }
@@ -119,6 +121,10 @@ impl RgbConvertSettings {
 
     pub fn chroma_size(&self) -> (u32, u32) {
         chroma_size(self.resolution, self.format.chroma)
+    }
+
+    pub(crate) fn guides_chroma(&self) -> bool {
+        self.chroma_from_luma && self.chroma_size() != resolution_pair(self.resolution)
     }
 
     pub(crate) fn polar_chroma(&self) -> bool {
@@ -736,6 +742,34 @@ struct UnpackPlan {
     chroma_filter: ChromaFilterPass,
     rgb_pass_size: (u32, u32),
     deband: Option<DebandPlan>,
+    guide: Option<GuidePlan>,
+}
+
+#[derive(Debug)]
+struct GuidePlan {
+    target: wgpu::BindGroup,
+    fitted: wgpu::BindGroup,
+    size: (u32, u32),
+}
+
+impl GuidePlan {
+    fn new(
+        pipelines: &ScalePipelines,
+        device: &wgpu::Device,
+        settings: &RgbConvertSettings,
+    ) -> Option<Self> {
+        settings.guides_chroma().then(|| {
+            let size = settings.chroma_size();
+            let fitted =
+                gpu::storage_texture(device, "rusplay-unpack-fit", size, FITTED_CHROMA_FORMAT);
+
+            Self {
+                target: gpu::view_group(device, &pipelines.unpack.guide.target_layout, &fitted),
+                fitted: pipelines.source_group(device, &fitted),
+                size,
+            }
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -907,11 +941,17 @@ impl UnpackPlan {
         let vertical_firsts = storage_buffer(device, "rusplay-unpack-firsts", &vertical.firsts);
         let vertical_weights = storage_buffer(device, "rusplay-unpack-weights", &vertical.weights);
         let vertical_anchors = storage_buffer(device, "rusplay-unpack-anchors", &vertical.anchors);
+        let guide = GuidePlan::new(pipelines, device, settings);
+        let (chroma_format, chroma_target_layout) = if guide.is_some() {
+            (FITTED_CHROMA_FORMAT, &pipelines.unpack.guide.target_layout)
+        } else {
+            (CHROMA_FORMAT, &pipelines.convert.chroma_target_layout)
+        };
         let intermediate = gpu::storage_texture(
             device,
             "rusplay-unpack-chroma",
             chroma_pass_size,
-            CHROMA_FORMAT,
+            chroma_format,
         );
         let deband = settings
             .deband
@@ -941,16 +981,13 @@ impl UnpackPlan {
                     &vertical_anchors,
                 ],
             ),
-            chroma_target: gpu::view_group(
-                device,
-                &pipelines.convert.chroma_target_layout,
-                &intermediate,
-            ),
+            chroma_target: gpu::view_group(device, chroma_target_layout, &intermediate),
             chroma_source: pipelines.source_group(device, &intermediate),
             chroma_pass_size,
             chroma_filter,
             rgb_pass_size: size,
             deband,
+            guide,
         })
     }
 
@@ -970,7 +1007,21 @@ impl UnpackPlan {
 
             None => (source, input_group),
         };
-        let chroma_passes = passes.chroma(source);
+
+        let (chroma_passes, chroma_input) = match &self.guide {
+            Some(guide) => {
+                gpu::dispatch(
+                    encoder,
+                    "rusplay-unpack-fit",
+                    passes.guide.fit(source),
+                    &[input_group, &guide.target, &self.chroma_group],
+                    guide.size,
+                );
+                (&passes.guide.chroma, &guide.fitted)
+            }
+
+            None => (passes.chroma(source), input_group),
+        };
         let rgb_pass = passes.rgb(source, output);
         let chroma_pass = match self.chroma_filter {
             ChromaFilterPass::Direct => None,
@@ -983,7 +1034,7 @@ impl UnpackPlan {
                 encoder,
                 "rusplay-unpack-chroma",
                 chroma_pass,
-                &[input_group, &self.chroma_target, &self.chroma_group],
+                &[chroma_input, &self.chroma_target, &self.chroma_group],
                 self.chroma_pass_size,
             );
         }
@@ -1083,11 +1134,13 @@ fn params_bytes(
         stacked_tile,
         stacked_row,
     ];
+    let guide = ChromaSites::of(settings).map_or([0; 12], |sites| sites.words());
 
     Ok(words
         .iter()
         .chain(&polar_words)
         .chain(&shaping)
+        .chain(&guide)
         .flat_map(|word| word.to_ne_bytes())
         .collect())
 }
@@ -1095,6 +1148,7 @@ fn params_bytes(
 #[cfg(test)]
 mod tests {
     mod deband;
+    mod guide;
 
     use rusplay_core::BitDepth;
 
@@ -1145,6 +1199,7 @@ mod tests {
             chroma_filter: ScaleFilter::Lanczos3,
             chroma_siting: ChromaSiting::Left,
             chroma_antiringing: 0.0,
+            chroma_from_luma: false,
             deband: None,
             row_alignment: 4,
         }
@@ -1553,7 +1608,10 @@ mod tests {
             ),
         ];
 
-        for (depth, luma_format, chroma_format) in cases {
+        for ((depth, luma_format, chroma_format), chroma_from_luma) in cases
+            .into_iter()
+            .flat_map(|case| [false, true].map(|guided| (case, guided)))
+        {
             if !gpu
                 .device
                 .features()
@@ -1563,12 +1621,15 @@ mod tests {
                 continue;
             }
 
-            let settings = settings(
-                (46, 30),
-                ChromaSubsampling::Yuv420,
-                depth,
-                PlaneLayout::SemiPlanar,
-            );
+            let settings = RgbConvertSettings {
+                chroma_from_luma,
+                ..settings(
+                    (46, 30),
+                    ChromaSubsampling::Yuv420,
+                    depth,
+                    PlaneLayout::SemiPlanar,
+                )
+            };
             let image = Image::pattern(46, 30, 11);
             let layout = settings.frame_layout().unwrap();
 
@@ -1582,7 +1643,7 @@ mod tests {
             };
             let normalized = unpack_normalized_on_gpu(gpu, &planes, settings);
 
-            assert_eq!(normalized, uploaded, "{depth:?}");
+            assert_eq!(normalized, uploaded, "{depth:?} {chroma_from_luma}");
         }
     }
 

@@ -16,6 +16,7 @@ mod error;
 mod export;
 mod fault;
 mod gpu;
+mod guide;
 #[cfg(test)]
 mod hardware;
 mod kernel;

@@ -172,16 +172,9 @@ impl ConvertSettings {
             && self.format.chroma != ChromaSubsampling::Yuv444
     }
 
-    fn siting_phase(&self) -> f64 {
-        match self.chroma_siting {
-            ChromaSiting::Left => LEFT_SITING_PHASE,
-            ChromaSiting::Center => 0.0,
-        }
-    }
-
     pub(crate) fn polar_chroma_geometry(&self) -> PolarGeometry {
         #[allow(clippy::cast_possible_truncation)]
-        let phase = self.siting_phase() as f32;
+        let phase = downsample_phase(self.chroma_siting) as f32;
 
         let vertical_ratio = match self.format.chroma {
             ChromaSubsampling::Yuv420 => SUBSAMPLING_RATIO,
@@ -228,7 +221,7 @@ impl ConvertSettings {
         let kernel = Kernel::new(self.chroma_filter);
         let (width, height) = resolution_pair(self.resolution);
         let (chroma_width, chroma_height) = self.chroma_size();
-        let phase = self.siting_phase();
+        let phase = downsample_phase(self.chroma_siting);
 
         if self.polar_chroma() {
             return (
@@ -250,6 +243,13 @@ impl ConvertSettings {
         };
 
         (horizontal, vertical)
+    }
+}
+
+pub(crate) const fn downsample_phase(siting: ChromaSiting) -> f64 {
+    match siting {
+        ChromaSiting::Left => LEFT_SITING_PHASE,
+        ChromaSiting::Center => 0.0,
     }
 }
 

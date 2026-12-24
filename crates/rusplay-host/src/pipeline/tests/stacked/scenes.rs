@@ -1,6 +1,9 @@
 use swash::{
     FontRef,
-    scale::{Render, ScaleContext, Source, image::Image as Glyph},
+    scale::{
+        Render, ScaleContext, Source,
+        image::{Content as GlyphContent, Image as Glyph},
+    },
     zeno::Format,
 };
 
@@ -41,6 +44,7 @@ pub(super) enum Motion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Content {
     Text,
+    SubpixelText,
     Ui,
     Game,
 }
@@ -146,14 +150,14 @@ impl Canvas {
         }
     }
 
-    fn mix(&mut self, x: u32, y: u32, [red, green, blue]: Color, coverage: u8) {
+    fn mix(&mut self, x: u32, y: u32, color: Color, coverage: [u8; 3]) {
         if x >= self.width || y >= self.height {
             return;
         }
 
         let texel = &mut self.texels[index(y) * index(self.width) + index(x)];
 
-        for (channel, value) in texel.iter_mut().zip([red, green, blue]) {
+        for ((channel, value), coverage) in texel.iter_mut().zip(color).zip(coverage) {
             let blended = u32::from(*channel) * (255 - u32::from(coverage))
                 + u32::from(value) * u32::from(coverage);
 
@@ -164,7 +168,7 @@ impl Canvas {
     fn fill(&mut self, rect: Rect, color: Color) {
         for y in rect.y..rect.y + rect.height {
             for x in rect.x..rect.x + rect.width {
-                self.mix(x, y, color, 255);
+                self.mix(x, y, color, [255; 3]);
             }
         }
     }
@@ -208,6 +212,10 @@ struct Typesetter {
 
 impl Typesetter {
     fn new(data: &'static [u8], size: u32) -> Self {
+        Self::with_format(data, size, Format::Alpha)
+    }
+
+    fn with_format(data: &'static [u8], size: u32, format: Format) -> Self {
         let font = FontRef::from_index(data, 0).unwrap();
         let size = f32::from(u16::try_from(size).unwrap());
 
@@ -228,7 +236,7 @@ impl Typesetter {
             .iter()
             .map(|&id| {
                 Render::new(&[Source::Outline])
-                    .format(Format::Alpha)
+                    .format(format)
                     .render(&mut scaler, id)
             })
             .collect();
@@ -247,10 +255,18 @@ impl Typesetter {
 
         for code in text.bytes().filter(u8::is_ascii) {
             if let Some(glyph) = &self.glyphs[usize::from(code)] {
-                let rows = glyph.data.chunks_exact(index(glyph.placement.width.max(1)));
+                let samples = if glyph.content == GlyphContent::SubpixelMask {
+                    4
+                } else {
+                    1
+                };
+                let rows = glyph
+                    .data
+                    .chunks_exact(index(glyph.placement.width.max(1)) * samples);
 
                 for (row, line) in (0_u32..).zip(rows) {
-                    for (column, &coverage) in (0_u32..).zip(line) {
+                    for (column, texel) in (0_u32..).zip(line.chunks_exact(samples)) {
+                        let coverage = [0, 1, 2].map(|channel| texel[channel.min(samples - 1)]);
                         let x = (pen + column).checked_add_signed(glyph.placement.left);
                         let y = (baseline + row).checked_add_signed(-glyph.placement.top);
 
@@ -318,8 +334,14 @@ impl Scale {
     }
 }
 
-fn code_pane(canvas: &mut Canvas, pane: Rect, theme: &Theme, first_line: usize, scale: &Scale) {
-    let mono = Typesetter::new(MONO, scale.font);
+fn code_pane(
+    canvas: &mut Canvas,
+    pane: Rect,
+    theme: &Theme,
+    first_line: usize,
+    (scale, format): (&Scale, Format),
+) {
+    let mono = Typesetter::with_format(MONO, scale.font, format);
 
     canvas.fill(pane, theme.background);
 
@@ -339,7 +361,7 @@ fn code_pane(canvas: &mut Canvas, pane: Rect, theme: &Theme, first_line: usize, 
     }
 }
 
-fn text_canvas(width: u32, height: u32, scale: &Scale) -> Canvas {
+fn text_canvas(width: u32, height: u32, scale: &Scale, format: Format) -> Canvas {
     let mut canvas = Canvas::new(width, height, |_, _| DARK.background);
     let half = width / 2;
     let pane = |x| Rect {
@@ -349,8 +371,8 @@ fn text_canvas(width: u32, height: u32, scale: &Scale) -> Canvas {
         height,
     };
 
-    code_pane(&mut canvas, pane(0), &DARK, 0, scale);
-    code_pane(&mut canvas, pane(half), &LIGHT, 400, scale);
+    code_pane(&mut canvas, pane(0), &DARK, 0, (scale, format));
+    code_pane(&mut canvas, pane(half), &LIGHT, 400, (scale, format));
     canvas
 }
 
@@ -553,7 +575,12 @@ impl Scene {
         let (width, height) = (resolution.width + span, resolution.height + span);
 
         let canvas = match content {
-            Content::Text => text_canvas(resolution.width, height, &scale),
+            Content::Text => text_canvas(resolution.width, height, &scale, Format::Alpha),
+
+            Content::SubpixelText => {
+                text_canvas(resolution.width, height, &scale, Format::Subpixel)
+            }
+
             Content::Ui => ui_canvas(resolution.width, height, &scale),
             Content::Game => game_canvas(width, height, &scale),
         };
@@ -580,6 +607,10 @@ impl Scene {
             canvas: texture,
             picture: rgba_texture(gpu, resolution.width, resolution.height),
         }
+    }
+
+    pub(super) fn name(&self) -> String {
+        format!("{:?} {:?}", self.content, self.motion)
     }
 
     fn copies(&self, frame: u32) -> Vec<Copied> {
@@ -611,7 +642,7 @@ impl Scene {
                 vec![whole(0, page * self.span)]
             }
 
-            (Motion::Scroll, Content::Text | Content::Ui) => vec![
+            (Motion::Scroll, Content::Text | Content::SubpixelText | Content::Ui) => vec![
                 whole(0, triangle(frame * SCROLL_STEP, self.span)),
                 fixed(pinned_strip),
             ],

@@ -17,6 +17,8 @@ use crate::{
 const WARMUP_FRAMES: u32 = 300;
 const BATCH_FRAMES: u32 = 100;
 const BATCHES: usize = 7;
+const ROUNDS: usize = 400;
+const ROUND_FRAMES: u32 = 10;
 const BAKES_PER_BATCH: usize = 8;
 const LUT_SIZES: [u32; 3] = [65, 97, 129];
 
@@ -202,6 +204,7 @@ fn hdr_frame(
         chroma_filter: ScaleFilter::Lanczos3,
         chroma_siting: ChromaSiting::Left,
         chroma_antiringing: 0.0,
+        chroma_from_luma: false,
         deband: None,
         row_alignment: DEFAULT_ROW_ALIGNMENT,
     };
@@ -487,4 +490,60 @@ fn scaling_frame_times() {
     }
 
     present_frame_times(gpu, (3840, 2160));
+}
+
+#[test]
+#[ignore = "benchmark, run with --ignored --nocapture on a machine with a GPU"]
+fn guided_chroma_frame_times() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+    let size = (3840, 2160);
+    let pipelines = ScalePipelines::new(&gpu.device);
+
+    let target = testing::view(&testing::storage_target(gpu, size.0, size.1));
+    let (unpack, frame) = hdr_frame(gpu, &pipelines, size);
+
+    let mut cases: Vec<(String, RgbConverter, Duration)> =
+        [ScaleFilter::Lanczos3, ScaleFilter::EwaLanczos]
+            .into_iter()
+            .flat_map(|filter| [None, Some(DEFAULT_DEBAND)].map(|deband| (filter, deband)))
+            .flat_map(|(filter, deband)| [false, true].map(|guided| (filter, deband, guided)))
+            .map(|(chroma_filter, deband, chroma_from_luma)| {
+                let settings = RgbConvertSettings {
+                    chroma_filter,
+                    chroma_from_luma,
+                    deband,
+                    ..unpack
+                };
+                let name = format!(
+                    "{chroma_filter} guided {chroma_from_luma} deband {}",
+                    deband.is_some()
+                );
+                let converter = RgbConverter::new(&pipelines, &gpu.device, settings).unwrap();
+                (name, converter, Duration::MAX)
+            })
+            .collect();
+
+    for _ in 0..ROUNDS {
+        for (_, converter, best) in &mut cases {
+            let start = Instant::now();
+
+            testing::submit(gpu, |encoder| {
+                for _ in 0..ROUND_FRAMES {
+                    converter
+                        .encode(&gpu.device, encoder, &frame, &target)
+                        .unwrap();
+                }
+            });
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("device finishes the submitted work");
+            *best = (*best).min(start.elapsed() / ROUND_FRAMES);
+        }
+    }
+
+    for (name, _, best) in cases {
+        println!("unpack {name} {size:?}: {best:?}");
+    }
 }

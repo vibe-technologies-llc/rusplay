@@ -234,6 +234,7 @@ pub(in crate::color) fn unpack_settings(
         chroma_filter: ScaleFilter::Hermite,
         chroma_siting: ChromaSiting::Center,
         chroma_antiringing: 0.0,
+        chroma_from_luma: false,
         deband: None,
         row_alignment: 4,
     }

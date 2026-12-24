@@ -3,10 +3,10 @@ use std::path::Path;
 use rusplay_core::{BitDepth, ChromaSubsampling, Codec, ColorSpace, FrameRate};
 
 use crate::{
-    AutoDecoderConfig, AutoEncoderConfig, ChromaChoice, CodecChoice, Config, DebandConfig,
-    DepthChoice, FrameRateChoice, InputConfig, LEGACY_DEFAULT_RENDER_NODE, StreamColorMode,
-    VaapiConfig, VaapiDecoderConfig, VideoDecoderConfig, VideoEncoderConfig,
-    scaling::LEGACY_DEBAND_THRESHOLD,
+    AutoDecoderConfig, AutoEncoderConfig, ChromaChoice, ChromaUpscaleFilter, CodecChoice, Config,
+    DebandConfig, DepthChoice, FrameRateChoice, InputConfig, LEGACY_DEFAULT_RENDER_NODE,
+    StreamColorMode, VaapiConfig, VaapiDecoderConfig, VideoDecoderConfig, VideoEncoderConfig,
+    scaling::{LEGACY_CHROMA_FILTER, LEGACY_DEBAND_THRESHOLD},
 };
 
 const LEGACY_FRAME_RATE: FrameRate = FrameRate::integer(60);
@@ -92,16 +92,24 @@ pub fn retune_legacy_resend_delay(config: &mut Config) {
     }
 }
 
+pub fn guide_legacy_chroma_filter(config: &mut Config) {
+    let upscale = &mut config.scaling.upscale;
+
+    if upscale.chroma_filter == ChromaUpscaleFilter::Plain(LEGACY_CHROMA_FILTER) {
+        upscale.chroma_filter = ChromaUpscaleFilter::LumaGuided;
+    }
+}
+
 fn is_legacy_node(device: &Path) -> bool {
     device == Path::new(LEGACY_DEFAULT_RENDER_NODE)
 }
 
 #[cfg(test)]
 mod tests {
-    use rusplay_core::{ColorPrimaries, TransferFunction};
+    use rusplay_core::{ColorPrimaries, ScaleFilter, TransferFunction};
 
     use super::*;
-    use crate::{CONFIG_VERSION, RateControl};
+    use crate::{CONFIG_VERSION, RateControl, UpscaleConfig};
 
     const VERSION_ONE: &str = r#"
 [video]
@@ -281,6 +289,31 @@ backend = "nvdec"
         let stored = format!("version = {CONFIG_VERSION}\n[input]\nresend_delay_ms = 8\n");
 
         assert_eq!(parse(&stored).input.resend_delay_ms, 8);
+    }
+
+    #[test]
+    fn a_version_four_file_gets_guided_chroma_in_place_of_the_old_default() {
+        let stored = |version: i64, filter: &str| {
+            parse(&format!(
+                "version = {version}\n[scaling.upscale]\nfilter = \"lanczos3\"\nchroma_filter = \"{filter}\"\n"
+            ))
+            .scaling
+            .upscale
+        };
+
+        let untouched = stored(4, "lanczos3");
+        let changed = stored(4, "ewa-lanczos");
+        let current = stored(CONFIG_VERSION, "lanczos3");
+
+        assert_eq!(untouched, UpscaleConfig::default());
+        assert_eq!(
+            changed.chroma_filter,
+            ChromaUpscaleFilter::Plain(ScaleFilter::EwaLanczos)
+        );
+        assert_eq!(
+            current.chroma_filter,
+            ChromaUpscaleFilter::Plain(ScaleFilter::Lanczos3)
+        );
     }
 
     #[test]

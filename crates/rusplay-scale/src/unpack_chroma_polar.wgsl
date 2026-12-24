@@ -1,11 +1,10 @@
-@group(1) @binding(0) var chroma: texture_storage_2d<rg32float, write>;
 @group(2) @binding(0) var<uniform> unpacking: Params;
 @group(2) @binding(1) var<storage, read> offsets: array<i32>;
 @group(2) @binding(2) var<storage, read> weights: array<f32>;
 
 override POLAR_CHROMA_TILE: u32 = 24u;
 
-var<workgroup> tile: array<vec2<f32>, POLAR_CHROMA_TILE * POLAR_CHROMA_TILE>;
+var<workgroup> tile: array<ChromaTexel, POLAR_CHROMA_TILE * POLAR_CHROMA_TILE>;
 
 fn sample_anchor(pixel: vec2<u32>) -> vec2<i32> {
     return vec2<i32>(floor((vec2<f32>(pixel) + 0.5) * unpacking.polar_ratio - 0.5 + unpacking.polar_phase));
@@ -40,9 +39,9 @@ fn unpack_chroma_polar(
     let phase = id.x % 2u + 2u * (id.y % unpacking.phase_rows);
     let first = phase * unpacking.horizontal_taps;
 
-    var sum = vec2<f32>(0.0);
-    var nearest_low = vec2<f32>(3.0e38);
-    var nearest_high = vec2<f32>(-3.0e38);
+    var sum = ChromaTexel(0.0);
+    var nearest_low = ChromaTexel(3.0e38);
+    var nearest_high = ChromaTexel(-3.0e38);
     for (var tap = first; tap < first + unpacking.horizontal_taps; tap++) {
         let offset = vec2<i32>(offsets[2u * tap], offsets[2u * tap + 1u]);
         let position = vec2<u32>(anchor + offset);
@@ -55,5 +54,5 @@ fn unpack_chroma_polar(
         }
     }
 
-    textureStore(chroma, vec2<i32>(id.xy), vec4<f32>(antiring_chroma(sum, nearest_low, nearest_high), 0.0, 0.0));
+    store_chroma(id.xy, antiring_chroma(sum, nearest_low, nearest_high));
 }

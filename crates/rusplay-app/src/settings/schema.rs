@@ -247,6 +247,22 @@ const SCALE_FILTERS: &[&str] = &[
     "ewa-robidoux",
     "ewa-robidoux-sharp",
 ];
+const CHROMA_UPSCALE_FILTERS: &[&str] = &[
+    "luma-guided",
+    "bilinear",
+    "hermite",
+    "catmull-rom",
+    "mitchell",
+    "lanczos2",
+    "lanczos3",
+    "lanczos4",
+    "ewa-lanczos",
+    "ewa-lanczos-sharp",
+    "ewa-ginseng",
+    "ewa-hann",
+    "ewa-robidoux",
+    "ewa-robidoux-sharp",
+];
 
 const BACKEND_PATH: &str = "video.encoder.backend";
 const MODE_PATH: &str = "video.encoder.rate_control.mode";
@@ -525,7 +541,7 @@ pub static FIELDS: &[Field] = &[
         "Pack 4:4:4 into 4:2:0",
         Kind::Flag,
     )
-    .note("For desktops, not games: when the encoder has no 4:4:4, coloured text and fine lines get sharper, a whole screen scrolling at once loses some brightness detail, and each frame takes about 2 ms longer at 1440p."),
+    .note("For desktops, not games: when the encoder has no 4:4:4, colour detail in a still picture gets sharper, a whole screen scrolling at once loses some brightness detail, and each frame takes about 2 ms longer at 1440p. A client whose chroma filter is Guided by brightness, the default, already restores most coloured text without it."),
     field(
         Audience::Host,
         Section::Video,
@@ -2095,8 +2111,18 @@ pub static FIELDS: &[Field] = &[
         "Upscale",
         "scaling.upscale.chroma_filter",
         "Chroma filter",
+        Kind::Choice(CHROMA_UPSCALE_FILTERS),
+    )
+    .note("A 4:2:0 or 4:2:2 stream carries colour at a lower resolution than brightness. Guided by brightness restores the colour edges that loses, a plain filter only smooths them."),
+    field(
+        Audience::Client,
+        Section::Scaling,
+        "Upscale",
+        "scaling.upscale.chroma_base_filter",
+        "Chroma base filter",
         Kind::Choice(SCALE_FILTERS),
-    ),
+    )
+    .note("The filter Guided by brightness works over and falls back to where colour does not follow brightness. Unused with a plain chroma filter."),
     field(
         Audience::Client,
         Section::Scaling,

@@ -1,6 +1,6 @@
 use super::*;
 
-const DEBAND: DebandSettings = DebandSettings {
+pub(super) const DEBAND: DebandSettings = DebandSettings {
     iterations: 2,
     radius: 16,
     threshold: 2.0,

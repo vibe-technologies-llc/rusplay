@@ -5,6 +5,7 @@ use crate::{
     OutputLight, PlaneContent, PlaneLayout, Quantization, RgbConvertSettings, ScaleSettings,
     TapTable,
     deband::{DebandPlane, NEIGHBOUR_STEPS, PlaneTolerance, chroma_shift, pair_weight},
+    guide::{ChromaSites, FIT_CHANCE_AGREEMENT, FIT_NOISE_VARIANCE, FIT_RADIUS},
     polar::{PolarGeometry, polar_footprint},
     scaler::{Axis, resolution_pair},
     shaping::Shaping,
@@ -500,31 +501,11 @@ pub(crate) fn unpack_rgb(bytes: &[u8], settings: &RgbConvertSettings) -> Image {
     let layout = settings.frame_layout().unwrap();
     let planes = unpack(bytes, &layout);
     let rows = settings.matrix.inverse_rows();
-    let (horizontal, vertical) = settings.chroma_tables();
-    let (chroma_width, chroma_height) = settings.chroma_size();
 
     let (luma_plane, chroma_plane) = dequantized_planes(&planes, &layout, settings);
-    let chroma_at = |x: i64, y: i64| -> [f64; 2] {
-        let x = usize::try_from(x.clamp(0, i64::from(chroma_width) - 1)).unwrap_or_default();
-        let y = usize::try_from(y.clamp(0, i64::from(chroma_height) - 1)).unwrap_or_default();
-        chroma_plane[y][x]
-    };
-    let strength = settings.chroma_antiringing;
 
-    let rows_filtered: Vec<Vec<[f64; 2]>> = if settings.polar_chroma() {
-        polar_upsampled_chroma(settings, &chroma_at)
-    } else {
-        (0..i64::from(chroma_height))
-            .map(|y| {
-                (0..settings.resolution.width)
-                    .map(|x| {
-                        filter_antiringed(&horizontal, x, strength, |column| chroma_at(column, y))
-                    })
-                    .collect()
-            })
-            .collect()
-    };
-    let last_row = i64::try_from(rows_filtered.len()).unwrap_or(i64::MAX) - 1;
+    let chroma = guided_chroma(settings, &luma_plane, &chroma_plane)
+        .unwrap_or_else(|| upsampled_chroma(settings, &chroma_plane));
     let decode = |encoded: f64| {
         let x = encoded.clamp(0.0, 1.0);
         match (settings.output, settings.transfer) {
@@ -545,11 +526,9 @@ pub(crate) fn unpack_rgb(bytes: &[u8], settings: &RgbConvertSettings) -> Image {
         settings.resolution.width,
         settings.resolution.height,
         |x, y| {
-            let chroma = filter_antiringed(&vertical, y, strength, |row| {
-                let row = usize::try_from(row.clamp(0, last_row)).unwrap_or_default();
-                rows_filtered[row][x as usize]
-            });
-            let ycbcr = [luma_plane[y as usize][x as usize][0], chroma[0], chroma[1]];
+            let (x, y) = (x as usize, y as usize);
+
+            let ycbcr = [luma_plane[y][x][0], chroma[y][x][0], chroma[y][x][1]];
             let channel = |row: [f64; 3]| {
                 let encoded = row.iter().zip(ycbcr).map(|(a, b)| a * b).sum::<f64>();
                 #[allow(clippy::cast_possible_truncation)]
@@ -640,17 +619,181 @@ fn taps(table: &TapTable, index: u32) -> impl Iterator<Item = (i64, f32)> + '_ {
     (first..).zip(table.weights[start..start + count].iter().copied())
 }
 
-fn filter_antiringed(
+fn clamped<const CHANNELS: usize>(
+    plane: &[Vec<[f64; CHANNELS]>],
+    x: i64,
+    y: i64,
+) -> [f64; CHANNELS] {
+    let last = |length: usize| i64::try_from(length).unwrap_or(i64::MAX) - 1;
+
+    let row = &plane[usize::try_from(y.clamp(0, last(plane.len()))).unwrap_or_default()];
+    row[usize::try_from(x.clamp(0, last(row.len()))).unwrap_or_default()]
+}
+
+fn guided_chroma(
+    settings: &RgbConvertSettings,
+    luma: &[Vec<[f64; 1]>],
+    chroma: &[Vec<[f64; 2]>],
+) -> Option<Vec<Vec<[f64; 2]>>> {
+    let sites = ChromaSites::of(settings)?;
+    let fitted = upsampled_chroma(settings, &fitted_plane(&sites, luma, chroma));
+
+    let guided = fitted
+        .iter()
+        .zip(luma)
+        .map(|(row, luma)| {
+            row.iter()
+                .zip(luma)
+                .map(|(&[cb, cr, cb_slope, cr_slope], [luma])| {
+                    [cb + luma * cb_slope, cr + luma * cr_slope]
+                })
+                .collect()
+        })
+        .collect();
+    Some(guided)
+}
+
+fn fitted_plane(
+    sites: &ChromaSites,
+    luma: &[Vec<[f64; 1]>],
+    chroma: &[Vec<[f64; 2]>],
+) -> Vec<Vec<[f64; 4]>> {
+    let (width, height) = (chroma[0].len(), chroma.len());
+    let row_step = if luma.len() == height { 1 } else { 2 };
+    let position = |index: usize| i64::try_from(index).unwrap_or(i64::MAX);
+
+    let site_luma: Vec<Vec<[f64; 1]>> = (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| {
+                    let across = |row: i64| -> f64 {
+                        (2 * position(x) + sites.across.first..)
+                            .zip(&sites.across.weights)
+                            .map(|(column, weight)| {
+                                f64::from(*weight) * clamped(luma, column, row)[0]
+                            })
+                            .sum()
+                    };
+
+                    let sum = (row_step * position(y) + sites.down.first..)
+                        .zip(&sites.down.weights)
+                        .map(|(row, weight)| f64::from(*weight) * across(row))
+                        .sum();
+                    [sum]
+                })
+                .collect()
+        })
+        .collect();
+
+    let window = i64::from(FIT_RADIUS);
+
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| {
+                    let samples: Vec<(f64, f64, [f64; 2])> = (-window..=window)
+                        .flat_map(|down| (-window..=window).map(move |across| (across, down)))
+                        .map(|(across, down)| {
+                            let (column, row) = (position(x) + across, position(y) + down);
+                            (
+                                binomial(across) * binomial(down),
+                                clamped(&site_luma, column, row)[0],
+                                clamped(chroma, column, row),
+                            )
+                        })
+                        .collect();
+                    let centre = (site_luma[y][x][0], chroma[y][x]);
+
+                    let [cb, cr] = [0, 1].map(|component| {
+                        let slope = fitted_slope(&samples, component);
+                        (centre.1[component] - centre.0 * slope, slope)
+                    });
+                    [cb.0, cr.0, cb.1, cr.1]
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn binomial(offset: i64) -> f64 {
+    match offset.abs() {
+        0 => 6.0 / 16.0,
+        1 => 4.0 / 16.0,
+        _ => 1.0 / 16.0,
+    }
+}
+
+fn fitted_slope(samples: &[(f64, f64, [f64; 2])], component: usize) -> f64 {
+    let mean = |value: &dyn Fn(f64, f64) -> f64| -> f64 {
+        samples
+            .iter()
+            .map(|&(weight, luma, chroma)| weight * value(luma, chroma[component]))
+            .sum()
+    };
+
+    let luma_mean = mean(&|luma, _| luma);
+    let chroma_mean = mean(&|_, chroma| chroma);
+
+    let covariance = mean(&|luma, chroma| (luma - luma_mean) * (chroma - chroma_mean));
+
+    let luma_variance = mean(&|luma, _| (luma - luma_mean).powi(2)) + FIT_NOISE_VARIANCE;
+    let chroma_variance = mean(&|_, chroma| (chroma - chroma_mean).powi(2)) + FIT_NOISE_VARIANCE;
+
+    let agreement = covariance.powi(2) / (luma_variance * chroma_variance);
+    let confidence = ((agreement - FIT_CHANCE_AGREEMENT) / (1.0 - FIT_CHANCE_AGREEMENT))
+        .clamp(0.0, 1.0)
+        .sqrt();
+    confidence * covariance / luma_variance
+}
+
+fn upsampled_chroma<const CHANNELS: usize>(
+    settings: &RgbConvertSettings,
+    plane: &[Vec<[f64; CHANNELS]>],
+) -> Vec<Vec<[f64; CHANNELS]>> {
+    let (horizontal, vertical) = settings.chroma_tables();
+    let chroma_at = |x: i64, y: i64| clamped(plane, x, y);
+    let strength = settings.chroma_antiringing;
+
+    if settings.polar_chroma() {
+        return polar_upsampled_chroma(settings, &chroma_at);
+    }
+
+    let rows: Vec<Vec<[f64; CHANNELS]>> = (0..settings.chroma_size().1)
+        .map(|y| {
+            (0..settings.resolution.width)
+                .map(|x| {
+                    filter_antiringed(&horizontal, x, strength, |column| {
+                        chroma_at(column, i64::from(y))
+                    })
+                })
+                .collect()
+        })
+        .collect();
+
+    (0..settings.resolution.height)
+        .map(|y| {
+            (0..settings.resolution.width)
+                .map(|x| {
+                    filter_antiringed(&vertical, y, strength, |row| {
+                        clamped(&rows, i64::from(x), row)
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn filter_antiringed<const CHANNELS: usize>(
     table: &TapTable,
     index: u32,
     strength: f32,
-    sample: impl Fn(i64) -> [f64; 2],
-) -> [f64; 2] {
+    sample: impl Fn(i64) -> [f64; CHANNELS],
+) -> [f64; CHANNELS] {
     let anchor = i64::from(table.anchors[index as usize]);
 
-    let mut sum = [0.0; 2];
-    let mut nearest_low = [f64::MAX; 2];
-    let mut nearest_high = [f64::MIN; 2];
+    let mut sum = [0.0; CHANNELS];
+    let mut nearest_low = [f64::MAX; CHANNELS];
+    let mut nearest_high = [f64::MIN; CHANNELS];
 
     for (position, weight) in taps(table, index) {
         let value = sample(position);
@@ -660,7 +803,7 @@ fn filter_antiringed(
         }
 
         if (0..=1).contains(&(position - anchor)) {
-            for channel in 0..2 {
+            for channel in 0..CHANNELS {
                 nearest_low[channel] = nearest_low[channel].min(value[channel]);
                 nearest_high[channel] = nearest_high[channel].max(value[channel]);
             }
@@ -670,21 +813,26 @@ fn filter_antiringed(
     antiring_chroma(sum, nearest_low, nearest_high, strength)
 }
 
-fn antiring_chroma(sum: [f64; 2], low: [f64; 2], high: [f64; 2], strength: f32) -> [f64; 2] {
+fn antiring_chroma<const CHANNELS: usize>(
+    sum: [f64; CHANNELS],
+    low: [f64; CHANNELS],
+    high: [f64; CHANNELS],
+    strength: f32,
+) -> [f64; CHANNELS] {
     if strength <= 0.0 || low[0] > high[0] {
         return sum;
     }
 
-    [0, 1].map(|channel| {
+    std::array::from_fn(|channel| {
         let clamped = sum[channel].clamp(low[channel], high[channel]);
         sum[channel] + (clamped - sum[channel]) * f64::from(strength)
     })
 }
 
-fn polar_upsampled_chroma(
+fn polar_upsampled_chroma<const CHANNELS: usize>(
     settings: &RgbConvertSettings,
-    chroma_at: &dyn Fn(i64, i64) -> [f64; 2],
-) -> Vec<Vec<[f64; 2]>> {
+    chroma_at: &dyn Fn(i64, i64) -> [f64; CHANNELS],
+) -> Vec<Vec<[f64; CHANNELS]>> {
     let geometry = settings.polar_chroma_geometry();
     let kernel = Kernel::new(settings.chroma_filter);
 
@@ -695,9 +843,9 @@ fn polar_upsampled_chroma(
                     let footprint = polar_footprint(&geometry, kernel, x, y);
                     let total: f64 = footprint.taps.iter().map(|tap| tap.2).sum();
 
-                    let mut sum = [0.0; 2];
-                    let mut nearest_low = [f64::MAX; 2];
-                    let mut nearest_high = [f64::MIN; 2];
+                    let mut sum = [0.0; CHANNELS];
+                    let mut nearest_low = [f64::MAX; CHANNELS];
+                    let mut nearest_high = [f64::MIN; CHANNELS];
 
                     for &(column, row, weight) in &footprint.taps {
                         let value = chroma_at(column, row);
@@ -709,7 +857,7 @@ fn polar_upsampled_chroma(
                         if (0..=1).contains(&(column - footprint.anchor.0))
                             && (0..=1).contains(&(row - footprint.anchor.1))
                         {
-                            for channel in 0..2 {
+                            for channel in 0..CHANNELS {
                                 nearest_low[channel] = nearest_low[channel].min(value[channel]);
                                 nearest_high[channel] = nearest_high[channel].max(value[channel]);
                             }
