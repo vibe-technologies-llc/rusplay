@@ -171,7 +171,9 @@ paths:
     sessions). For one display it sends that display's cursor in its own capture space; for `All`
     the cursor of the display it is visible on (the most recently moved visible one first), moved
     by that display's canvas origin (`CaptureFeed::layout`, set when a composite is observed), in
-    the canvas space. A selection change or a move to another display resends the image.
+    the canvas space. A display whose picture is a captured game of another size names a scaled
+    space instead (`cover.rs`, `game-capture.md`). A selection change or a move to another display
+    resends the image.
 - `serve(&Client, Gpu, &Arc<CaptureFeed>)` returns a `HostStream` at once. The session's
   `ControlChannel` lives in a `ControlOutbox` (`src/outbox.rs`) behind a `parking_lot::Mutex`,
   shared by the control and encode stages; each lock is held for one channel call, never across

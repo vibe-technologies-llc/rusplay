@@ -15,6 +15,7 @@ use rusplay_config::InitialDisplay;
 use rusplay_core::{BitDepth, ColorSpace, FrameRate, Resolution};
 
 use crate::{
+    cover::{Cover, DesktopCover},
     displays::{DisplayEntry, DisplaySet, Layout},
     picture::Picture,
     tuning::TuningRefusals,
@@ -37,6 +38,10 @@ pub trait FrameSource: Send {
     }
 
     fn source_refresh(&self) -> Option<SourceRefresh> {
+        None
+    }
+
+    fn desktop_cover(&self) -> Option<DesktopCover> {
         None
     }
 
@@ -81,6 +86,7 @@ pub struct CaptureFeed {
     cursors: Vec<Option<Subscriber<CursorUpdate>>>,
     cursor_signal: Option<Signal>,
     cursor_state: Mutex<Vec<Option<CursorUpdate>>>,
+    covers: Vec<Option<DesktopCover>>,
     fallback: Option<ShmFallback>,
     offer: Option<OutputOffer>,
     refresh: Option<SourceRefresh>,
@@ -122,6 +128,10 @@ impl CaptureFeed {
             }
         }
 
+        let covers = sources
+            .iter()
+            .map(|source| source.desktop_cover())
+            .collect();
         let cursors: Vec<_> = sources.iter().map(|source| source.cursor_feed()).collect();
         let cursor_signal = (cursors.iter().flatten().count() > 1).then(|| {
             let signal = Signal::default();
@@ -134,6 +144,7 @@ impl CaptureFeed {
 
         Arc::new(Self {
             refusals,
+            covers,
             cursors,
             cursor_signal,
             fallback: lead.and_then(|source| source.shm_fallback()),
@@ -249,6 +260,10 @@ impl CaptureFeed {
 
     pub(crate) fn cursor_signal(&self) -> Option<&Signal> {
         self.cursor_signal.as_ref()
+    }
+
+    pub(crate) fn cover(&self, display: usize) -> Option<Cover> {
+        self.covers.get(display)?.as_ref()?.get()
     }
 
     pub(crate) fn has_cursor(&self) -> bool {

@@ -163,9 +163,22 @@ swapchain keeps all of its bits.
   the last game frame is younger than `capture.game.idle_ms` (default 500, 50 to 10000) desktop
   frames are only kept (the newest), and once the game goes idle that kept frame goes out at once
   so a static desktop shows without waiting for damage. It waits on one `Signal` attached to both
-  handoffs, bounded by the idle deadline. Cursor, shared-memory fallback, output offer and refresh
-  are the desktop's. A game's size or colour differs from the desktop's, so each switch reopens
+  handoffs, bounded by the idle deadline. Shared-memory fallback, output offer and refresh
+  are the desktop's, and so is the cursor, moved onto the game's picture (below). A game's size or colour differs from the desktop's, so each switch reopens
   the encoder with a keyframe through the existing resize and `color_mode = "source"` paths.
+- Cursor: the desktop stream of the display stays the only source of the cursor's position and
+  shape, in desktop pixels. `GameSwitch` publishes the `Cover` (desktop size and game frame size)
+  through `FrameSource::desktop_cover` while its last frame is the game's, and
+  `CursorSpace::on_canvas` (`cover.rs`, pure) turns it into the space the message names.
+  - Equal sizes, which is every game under `fullscreen_only`, change nothing.
+  - A game of another size is taken as fullscreen and scaled by the compositor, by Wine or by the
+    game's viewport: fitted into the display with its shape kept and centred between bars. The
+    message then names the fitted rectangle in desktop pixels as its space, so the client scales
+    the sprite along with the position. A position over a bar falls outside the picture.
+  - A windowed game captured with `fullscreen_only` off is placed as if it were fullscreen, so its
+    cursor is off: nothing tells a layer or a host where a Wayland window is.
+  - A game that draws its own cursor hides the system one, which the capture reports as a hidden
+    sprite (`capture.md`), so it is never drawn twice.
 - `capture.game.socket` overrides the socket address. A second host on the same socket fails to start
   with `GameListen` (the socket is live); turn `capture.game.enabled` off on one of them.
 - `AB4H` imports as `DmaBufFormat::Abgr16161616f` (`Rgba16Float`) and, unless its transfer is
@@ -178,8 +191,6 @@ swapchain keeps all of its bits.
 
 ## Limits
 
-- The cursor stays the desktop's: its position is in the desktop capture's space, so it is off
-  when the game's resolution differs from the output's (`game-capture-cursor`).
 - Only the lead display is switched (`game-capture-display`).
 - A DMA-BUF import rejection asks the desktop's PipeWire stream for shared memory, which does not
   help game frames; the layer only uses modifiers the host announced, so it should not happen.
@@ -191,7 +202,8 @@ swapchain keeps all of its bits.
 - `rusplay-capture/src/game/tests.rs`: a fake layer over a real socket (formats then `Ready`,
   leased frames releasing on drop, supersede, refusal, an unsignalled fence, the newest
   connection winning, a frame before `Hello`) and the colour table.
-- `rusplay-host/src/game.rs`: the switch with synthetic handoffs.
+- `rusplay-host/src/game.rs`: the switch with synthetic handoffs. `cover.rs`: the cursor's space
+  over a game of the same, a smaller, a larger, a narrower and a wider size, alone and on a canvas.
 - `rusplay-vklayer/tests/present.rs` builds the layer with `$CARGO build -p rusplay-vklayer --lib`
   and takes the library path from cargo's JSON artifact message (nextest does not refresh the
   uplifted `target/debug/librusplay_vklayer.so`, so a path search loads a stale layer), then loads it explicitly (a temporary manifest,

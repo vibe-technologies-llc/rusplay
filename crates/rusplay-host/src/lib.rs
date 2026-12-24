@@ -7,6 +7,7 @@ mod capture;
 mod clipboard;
 mod clock;
 mod control;
+mod cover;
 mod cursor;
 mod datagrams;
 mod desktop;
@@ -69,6 +70,7 @@ pub use crate::{
     accept::{Admission, Client},
     audio::{AudioSource, AudioSourceFactory},
     clipboard::ClipboardOpener,
+    cover::{Cover, DesktopCover},
     desktop::{DesktopHost, open_desktop},
     error::{HostError, Stage},
     formats::{encoder_formats, resolve_encoder},

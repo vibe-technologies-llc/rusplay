@@ -9,7 +9,7 @@ use rusplay_capture::{
 };
 use rusplay_core::Resolution;
 
-use crate::FrameSource;
+use crate::{Cover, DesktopCover, FrameSource};
 
 const POLL_SLICE: Duration = Duration::from_millis(2);
 
@@ -38,6 +38,7 @@ pub(crate) struct GameSwitch {
     last_game: Option<Instant>,
     held_desktop: Option<Frame>,
     desktop_size: Option<Resolution>,
+    cover: DesktopCover,
 }
 
 impl GameSwitch {
@@ -57,6 +58,7 @@ impl GameSwitch {
             last_game: None,
             held_desktop: None,
             desktop_size: None,
+            cover: DesktopCover::default(),
         }
     }
 
@@ -71,6 +73,19 @@ impl GameSwitch {
             || self
                 .desktop_size
                 .is_none_or(|size| size == frame.resolution)
+    }
+
+    fn cover_desktop(&self, frame: Resolution) {
+        self.cover
+            .set(self.desktop_size.map(|desktop| Cover { desktop, frame }));
+    }
+
+    fn uncover(&self, frame: Option<Frame>) -> Option<Frame> {
+        if frame.is_some() {
+            self.cover.set(None);
+        }
+
+        frame
     }
 
     fn take_ready(&mut self) -> Result<Option<Frame>, CaptureError> {
@@ -88,6 +103,7 @@ impl GameSwitch {
             }
 
             self.last_game = Some(Instant::now());
+            self.cover_desktop(frame.resolution);
             return Ok(Some(frame));
         }
 
@@ -101,11 +117,16 @@ impl GameSwitch {
 
             Some(frame) => {
                 self.held_desktop = None;
-                Ok(Some(frame))
+                Ok(self.uncover(Some(frame)))
             }
 
             None if gaming => Ok(None),
-            None => Ok(self.held_desktop.take()),
+
+            None => {
+                let held = self.held_desktop.take();
+
+                Ok(self.uncover(held))
+            }
         }
     }
 
@@ -156,6 +177,10 @@ impl FrameSource for GameSwitch {
 
     fn source_refresh(&self) -> Option<SourceRefresh> {
         self.desktop.source_refresh()
+    }
+
+    fn desktop_cover(&self) -> Option<DesktopCover> {
+        Some(self.cover.clone())
     }
 
     fn signal_frames(&self, signal: &Signal) -> bool {
@@ -324,6 +349,36 @@ mod tests {
         game.replace(frame(GAME, 5));
 
         assert_eq!(stamp(&mut switch, Duration::ZERO), Some((GAME, 5)));
+    }
+
+    #[test]
+    fn the_desktop_is_covered_only_while_a_game_frame_is_shown() {
+        let (desktop, game, mut switch) = switch();
+
+        let cover = switch.desktop_cover().unwrap();
+
+        desktop.replace(frame(DESKTOP, 1));
+        stamp(&mut switch, Duration::ZERO);
+
+        let before = cover.get();
+
+        game.replace(frame(GAME, 2));
+        stamp(&mut switch, Duration::ZERO);
+
+        let during = cover.get();
+
+        desktop.replace(frame(DESKTOP, 3));
+        stamp(&mut switch, IDLE * 4);
+
+        assert_eq!(before, None);
+        assert_eq!(
+            during,
+            Some(Cover {
+                desktop: DESKTOP,
+                frame: GAME
+            })
+        );
+        assert_eq!(cover.get(), None);
     }
 
     #[test]

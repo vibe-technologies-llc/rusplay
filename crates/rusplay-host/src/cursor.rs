@@ -9,7 +9,13 @@ use rusplay_core::Resolution;
 use rusplay_net::{FecScheme, Packetizer, Transport};
 use rusplay_protocol::{CursorImage, CursorMessage, DisplaySelection, StreamKind};
 
-use crate::{CaptureFeed, HostError, datagrams, displays::Layout, shared::Shared};
+use crate::{
+    CaptureFeed, HostError,
+    cover::{Cover, CursorSpace},
+    datagrams,
+    displays::Layout,
+    shared::Shared,
+};
 
 const POLL: Duration = Duration::from_millis(20);
 
@@ -87,7 +93,7 @@ impl CursorSources<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Shown {
     display: usize,
-    offset: (i32, i32),
+    space: CursorSpace,
 }
 
 fn shown_cursor(
@@ -95,6 +101,8 @@ fn shown_cursor(
     states: &[Option<CursorUpdate>],
     layout: Option<&Layout>,
     recent: Option<usize>,
+    picture: Resolution,
+    cover: impl Fn(usize) -> Option<Cover>,
 ) -> Option<Shown> {
     match selection {
         DisplaySelection::One(index) => {
@@ -103,7 +111,11 @@ fn shown_cursor(
             states.get(display)?.as_ref()?;
             Some(Shown {
                 display,
-                offset: (0, 0),
+                space: CursorSpace::on_canvas(
+                    (0, 0),
+                    picture,
+                    cover(display).filter(|cover| cover.frame == picture),
+                ),
             })
         }
 
@@ -125,13 +137,29 @@ fn shown_cursor(
 
             Some(Shown {
                 display,
-                offset: (
-                    i32::try_from(origin.0).unwrap_or(i32::MAX),
-                    i32::try_from(origin.1).unwrap_or(i32::MAX),
-                ),
+                space: CursorSpace::on_canvas(origin, picture, cover(display)),
             })
         }
     }
+}
+
+fn cursor_to_show(
+    links: &CursorLinks,
+    selection: DisplaySelection,
+    states: &[Option<CursorUpdate>],
+    recent: Option<usize>,
+) -> Option<Shown> {
+    let feed = &links.feed;
+    let picture = feed.capture_size().filter(|_| links.shared.streaming())?;
+
+    shown_cursor(
+        selection,
+        states,
+        feed.layout().as_ref(),
+        recent,
+        picture,
+        |display| feed.cover(display),
+    )
 }
 
 const fn concerns(selection: DisplaySelection, display: usize) -> bool {
@@ -162,7 +190,6 @@ fn serve(
     let mut changed = states.iter().any(Option::is_some);
     let mut image_pending = true;
     let mut image_sent_at: Option<Instant> = None;
-    let mut space_sent: Option<Resolution> = None;
     let mut epoch = links.shared.client.epoch();
     let mut selection = displays.selection();
     let mut shown_sent: Option<Shown> = None;
@@ -178,7 +205,7 @@ fn serve(
             changed = true;
             image_pending = true;
             image_sent_at = None;
-            space_sent = None;
+            shown_sent = None;
         }
 
         let current_selection = displays.selection();
@@ -211,11 +238,7 @@ fn serve(
             });
         }
 
-        let layout = links.feed.layout();
-        let Some((shown, space)) = shown_cursor(selection, states, layout.as_ref(), recent)
-            .zip(links.feed.capture_size())
-            .filter(|_| links.shared.streaming())
-        else {
+        let Some(shown) = cursor_to_show(links, selection, states, recent) else {
             continue;
         };
         let Some(current) = states[shown.display].as_ref() else {
@@ -226,7 +249,7 @@ fn serve(
             image_pending = true;
         }
 
-        changed |= space_sent != Some(space) || shown_sent != Some(shown);
+        changed |= shown_sent != Some(shown);
 
         let now = Instant::now();
         let repeat_due = image_repeat
@@ -238,7 +261,7 @@ fn serve(
         }
 
         let with_image = (image_pending || repeat_due) && current.bitmap.is_some();
-        let message = message_for(current, shown.offset, space, with_image)?;
+        let message = message_for(current, shown.space, with_image)?;
         let mut encoded = Vec::with_capacity(message.encoded_len());
 
         message.encode(&mut encoded)?;
@@ -249,7 +272,6 @@ fn serve(
 
         number = number.wrapping_add(1);
         changed = false;
-        space_sent = Some(space);
         shown_sent = Some(shown);
         counters.cursor_messages_sent.increment();
 
@@ -265,8 +287,7 @@ fn serve(
 
 fn message_for(
     update: &CursorUpdate,
-    offset: (i32, i32),
-    space: Resolution,
+    space: CursorSpace,
     with_image: bool,
 ) -> Result<CursorMessage, HostError> {
     let image = update
@@ -277,9 +298,9 @@ fn message_for(
         .transpose()?;
 
     Ok(CursorMessage {
-        x: update.x.saturating_add(offset.0),
-        y: update.y.saturating_add(offset.1),
-        space,
+        x: update.x.saturating_add(space.offset.0),
+        y: update.y.saturating_add(space.offset.1),
+        space: space.size,
         visible: update.visible,
         image,
     })
@@ -328,7 +349,12 @@ mod tests {
 
     #[test]
     fn a_position_message_leaves_the_image_out() {
-        let message = message_for(&update(Some(bitmap(2, 1))), (0, 0), SPACE, false).unwrap();
+        let message = message_for(
+            &update(Some(bitmap(2, 1))),
+            CursorSpace::of_picture(SPACE),
+            false,
+        )
+        .unwrap();
 
         assert_eq!((message.x, message.y, message.visible), (3, -4, true));
         assert_eq!(message.space, SPACE);
@@ -337,7 +363,12 @@ mod tests {
 
     #[test]
     fn an_image_message_carries_the_bitmap() {
-        let message = message_for(&update(Some(bitmap(2, 1))), (0, 0), SPACE, true).unwrap();
+        let message = message_for(
+            &update(Some(bitmap(2, 1))),
+            CursorSpace::of_picture(SPACE),
+            true,
+        )
+        .unwrap();
 
         assert_eq!(
             message.image,
@@ -375,6 +406,10 @@ mod tests {
         }
     }
 
+    const fn uncovered(_display: usize) -> Option<Cover> {
+        None
+    }
+
     fn hidden(mut update: CursorUpdate) -> CursorUpdate {
         update.visible = false;
         update
@@ -384,19 +419,28 @@ mod tests {
     fn one_display_shows_its_own_cursor_without_an_offset() {
         let states = [Some(update(None)), Some(hidden(update(None)))];
 
-        let first = shown_cursor(DisplaySelection::One(0), &states, Some(&layout()), Some(1));
+        let first = shown_cursor(
+            DisplaySelection::One(0),
+            &states,
+            Some(&layout()),
+            Some(1),
+            SPACE,
+            uncovered,
+        );
         let missing = shown_cursor(
             DisplaySelection::One(1),
             &[Some(update(None)), None],
             None,
             None,
+            SPACE,
+            uncovered,
         );
 
         assert_eq!(
             first,
             Some(Shown {
                 display: 0,
-                offset: (0, 0)
+                space: CursorSpace::of_picture(SPACE),
             })
         );
         assert_eq!(missing, None);
@@ -406,19 +450,75 @@ mod tests {
     fn all_displays_show_the_visible_cursor_moved_to_its_place_on_the_canvas() {
         let states = [Some(hidden(update(None))), Some(update(None))];
 
-        let shown = shown_cursor(DisplaySelection::All, &states, Some(&layout()), Some(0)).unwrap();
-        let message = message_for(states[1].as_ref().unwrap(), shown.offset, SPACE, false).unwrap();
+        let shown = shown_cursor(
+            DisplaySelection::All,
+            &states,
+            Some(&layout()),
+            Some(0),
+            layout().canvas,
+            uncovered,
+        )
+        .unwrap();
+        let message = message_for(states[1].as_ref().unwrap(), shown.space, false).unwrap();
 
         assert_eq!(shown.display, 1);
         assert_eq!((message.x, message.y), (2563, 176));
+        assert_eq!(message.space, layout().canvas);
+    }
+
+    #[test]
+    fn a_game_of_another_size_moves_and_scales_the_cursor_with_its_picture() {
+        let states = [Some(update(None)), None];
+        let game = Resolution::new(1920, 1080);
+        let cover = |display| {
+            (display == 0).then_some(Cover {
+                desktop: SPACE,
+                frame: game,
+            })
+        };
+
+        let shown = |picture| {
+            shown_cursor(
+                DisplaySelection::One(0),
+                &states,
+                None,
+                None,
+                picture,
+                cover,
+            )
+            .unwrap()
+        };
+
+        let gaming = shown(game);
+        let desktop_still_captured = shown(Resolution::new(640, 480));
+
+        assert_eq!(gaming.space, CursorSpace::of_picture(SPACE));
+        assert_eq!(
+            desktop_still_captured.space,
+            CursorSpace::of_picture(Resolution::new(640, 480))
+        );
     }
 
     #[test]
     fn all_displays_prefer_the_display_the_cursor_last_moved_on() {
         let states = [Some(update(None)), Some(update(None))];
 
-        let recent = shown_cursor(DisplaySelection::All, &states, Some(&layout()), Some(1));
-        let unknown = shown_cursor(DisplaySelection::All, &states, Some(&layout()), None);
+        let recent = shown_cursor(
+            DisplaySelection::All,
+            &states,
+            Some(&layout()),
+            Some(1),
+            layout().canvas,
+            uncovered,
+        );
+        let unknown = shown_cursor(
+            DisplaySelection::All,
+            &states,
+            Some(&layout()),
+            None,
+            layout().canvas,
+            uncovered,
+        );
 
         assert_eq!(recent.map(|shown| shown.display), Some(1));
         assert_eq!(unknown.map(|shown| shown.display), Some(0));
@@ -426,7 +526,7 @@ mod tests {
 
     #[test]
     fn an_update_without_a_bitmap_has_no_image_even_when_asked() {
-        let message = message_for(&update(None), (0, 0), SPACE, true).unwrap();
+        let message = message_for(&update(None), CursorSpace::of_picture(SPACE), true).unwrap();
 
         assert_eq!(message.image, None);
     }
