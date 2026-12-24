@@ -2,9 +2,10 @@ use std::{sync::Arc, time::Duration};
 
 use rusplay_capture::{
     CaptureError, CaptureSource, CursorUpdate, DxgiCapture, DxgiOptions, DxgiOutput, Frame,
-    ShmFallback, Signal, SourceRefresh, Subscriber, check_source, desktop_outputs,
+    ShmFallback, Signal, SourceArea, SourceRefresh, Subscriber, WindowOptions, check_source,
+    desktop_outputs,
 };
-use rusplay_config::Config;
+use rusplay_config::{Config, SourceKind};
 use rusplay_priority::{ThreadRole, ThreadTuning};
 
 use crate::{
@@ -37,24 +38,55 @@ impl FrameSource for DxgiCapture {
     }
 }
 
+#[cfg_attr(not(feature = "input"), allow(dead_code))]
+enum PointerArea {
+    Displays(Vec<DxgiOutput>),
+    Window(SourceArea),
+}
+
 pub(crate) fn open(config: &Config, gpu: &Gpu) -> Result<DesktopHost, HostError> {
-    let outputs = captured_outputs(config)?;
-    let feed = open_capture(&outputs, config, gpu)?;
+    let (feed, area) = open_source(config, gpu)?;
 
     if !config.input.accept_remote {
         return Ok(DesktopHost::capture_only(feed, false));
     }
 
-    input::open(config, feed, &outputs)
+    input::open(config, feed, area)
 }
 
 pub fn open_desktop_capture(config: &Config, gpu: &Gpu) -> Result<Arc<CaptureFeed>, HostError> {
-    open_capture(&captured_outputs(config)?, config, gpu)
+    open_source(config, gpu).map(|(feed, _)| feed)
+}
+
+fn open_source(config: &Config, gpu: &Gpu) -> Result<(Arc<CaptureFeed>, PointerArea), HostError> {
+    check_source(&config.capture)?;
+
+    if config.capture.source == SourceKind::Window {
+        let (feed, area) = open_window(config, gpu)?;
+
+        return Ok((feed, PointerArea::Window(area)));
+    }
+
+    let outputs = captured_outputs(config)?;
+    let feed = open_capture(&outputs, config, gpu)?;
+
+    Ok((feed, PointerArea::Displays(outputs)))
+}
+
+fn open_window(config: &Config, gpu: &Gpu) -> Result<(Arc<CaptureFeed>, SourceArea), HostError> {
+    let options = WindowOptions::new(&config.capture, &config.video, gpu.luid)?;
+    let tuning = ThreadTuning::from_config(&config.network);
+    let refusals = TuningRefusals::default();
+    let tally = refusals.clone();
+
+    let (capture, area) = DxgiCapture::open_window(options, move || {
+        tally.tune(tuning, CAPTURE_LOOP_ROLE);
+    })?;
+
+    Ok((CaptureFeed::tuned(capture, refusals), area))
 }
 
 fn captured_outputs(config: &Config) -> Result<Vec<DxgiOutput>, HostError> {
-    check_source(&config.capture)?;
-
     let mut outputs = primary_first(desktop_outputs()?, |output| output.position);
 
     if !config.capture.multiple_displays {
@@ -122,7 +154,7 @@ fn display_entry(output: &DxgiOutput) -> DisplayEntry {
 mod input {
     use std::sync::Arc;
 
-    use rusplay_capture::DxgiOutput;
+    use rusplay_capture::DesktopArea;
     use rusplay_config::Config;
     use rusplay_input::{
         InputError, InputEvent, InputSink, PadFeedback, SplitSink,
@@ -130,7 +162,9 @@ mod input {
     };
     use rusplay_protocol::DisplaySelection;
 
-    use crate::{CaptureFeed, DesktopHost, HostError, InputFeed, InputTarget};
+    use crate::{
+        CaptureFeed, DesktopHost, HostError, InputFeed, InputTarget, windows::PointerArea,
+    };
 
     type DesktopTarget = SplitSink<SendInputInjector, ViGEmGamepads>;
 
@@ -158,23 +192,36 @@ mod input {
     pub(super) fn open(
         config: &Config,
         feed: Arc<CaptureFeed>,
-        outputs: &[DxgiOutput],
+        followed: PointerArea,
     ) -> Result<DesktopHost, HostError> {
-        let rects: Vec<DesktopRect> = outputs.iter().map(desktop_rect).collect();
-        let area = AbsoluteArea::new(area_for(DisplaySelection::One(0), &rects));
-        let followed = area.clone();
+        let area = AbsoluteArea::default();
+        let injected = area.clone();
+
+        match followed {
+            PointerArea::Displays(outputs) => {
+                let rects: Vec<DesktopRect> = outputs
+                    .iter()
+                    .map(|output| desktop_rect(output.area()))
+                    .collect();
+
+                feed.displays()
+                    .follow(move |selection| area.set(area_for(selection, &rects)));
+            }
+
+            PointerArea::Window(window) => {
+                window.follow(move |client| area.set(vec![desktop_rect(client)]));
+            }
+        }
+
         let input_config = config.input;
 
         let input = InputFeed::spawn(&config.network, move || {
             let mut injector = SendInputInjector::new(&input_config);
 
-            injector.follow_area(followed);
+            injector.follow_area(injected);
 
             Ok(SplitSink::new(injector, ViGEmGamepads::new(&input_config)))
         })?;
-
-        feed.displays()
-            .follow(move |selection| area.set(area_for(selection, &rects)));
 
         Ok(DesktopHost {
             feed,
@@ -185,10 +232,10 @@ mod input {
         })
     }
 
-    pub(super) fn desktop_rect(output: &DxgiOutput) -> DesktopRect {
-        let (left, top) = output.position;
-        let width = i32::try_from(output.resolution.width).unwrap_or(i32::MAX);
-        let height = i32::try_from(output.resolution.height).unwrap_or(i32::MAX);
+    pub(super) fn desktop_rect(area: DesktopArea) -> DesktopRect {
+        let (left, top) = area.position;
+        let width = i32::try_from(area.resolution.width).unwrap_or(i32::MAX);
+        let height = i32::try_from(area.resolution.height).unwrap_or(i32::MAX);
 
         DesktopRect::new(
             left,
@@ -209,7 +256,19 @@ mod input {
 
     #[cfg(test)]
     mod tests {
+        use rusplay_core::Resolution;
+
         use super::*;
+
+        #[test]
+        fn an_area_becomes_its_desktop_rectangle() {
+            let area = DesktopArea {
+                position: (-1920, 40),
+                resolution: Resolution::new(1280, 720),
+            };
+
+            assert_eq!(desktop_rect(area), DesktopRect::new(-1920, 40, -640, 760));
+        }
 
         #[test]
         fn the_pointer_follows_the_selected_displays() {
@@ -229,15 +288,14 @@ mod input {
 mod input {
     use std::sync::Arc;
 
-    use rusplay_capture::DxgiOutput;
     use rusplay_config::Config;
 
-    use crate::{CaptureFeed, DesktopHost, HostError};
+    use crate::{CaptureFeed, DesktopHost, HostError, windows::PointerArea};
 
     pub(super) fn open(
         _config: &Config,
         _feed: Arc<CaptureFeed>,
-        _outputs: &[DxgiOutput],
+        _followed: PointerArea,
     ) -> Result<DesktopHost, HostError> {
         Err(HostError::InputNotCompiled)
     }

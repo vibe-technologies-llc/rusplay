@@ -76,7 +76,10 @@ paths:
   unavailable elsewhere) and the helpers only they use are
   `cfg(any(target_os = "linux", windows))`, and `rusplay-host` is a dependency of those two
   targets only. `Choose display` exists only on Linux (`SCREEN_CHOOSER`), since the Windows host
-  captures the outputs `capture.multiple_displays` selects with no chooser. The clipboard opener
+  captures the outputs `capture.multiple_displays` selects, or the window `capture.window` names, with
+  no chooser. The Capture section's `Window to capture` row says how a window is named, and stays
+  visible for every source because a hidden row's value is dropped by a save; a name that matches nothing
+  is the start failure's notice. The clipboard opener
   is `Win32Clipboard` on Windows and goes straight to the focus fallback on macOS, and off Linux
   the display defaults of the colour target rows come from `rusplay_client::current_display`, which
   is `None` there. `cpal` is a default feature beside `flac`, `pipewire` and `wasapi` (each inert where

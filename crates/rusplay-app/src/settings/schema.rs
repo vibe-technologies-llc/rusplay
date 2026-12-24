@@ -1901,6 +1901,16 @@ pub static FIELDS: &[Field] = &[
         Audience::Host,
         Section::Capture,
         "Source",
+        "capture.window",
+        "Window to capture",
+        Kind::Text,
+    )
+    .optional()
+    .note("For the Window source on Windows: the program's file name, such as game.exe, or part of the window's title. The window must be open when hosting starts, and the frontmost match is taken. Linux asks with its own window chooser instead."),
+    field(
+        Audience::Host,
+        Section::Capture,
+        "Source",
         "capture.multiple_displays",
         "Offer several displays",
         Kind::Flag,

@@ -219,6 +219,8 @@ pub enum ConfigError {
     DecoderThreadsOutOfRange(u32),
     #[error("fec overhead {0}% is above 100%")]
     FecOverheadOutOfRange(u8),
+    #[error("capture.window names no window")]
+    EmptyCaptureWindow,
     #[error("capture.restore_token_file is set to an empty path")]
     EmptyRestoreTokenFile,
     #[error("virtual output limit {width}x{height} has a zero side")]
@@ -288,6 +290,7 @@ impl ConfigError {
             Self::DebandChromaThresholdOutOfRange(_) => Some("scaling.deband.chroma_threshold"),
             Self::DebandLimitOutOfRange(_) => Some("scaling.deband.limit"),
             Self::FecOverheadOutOfRange(_) => Some("network.fec_overhead_percent"),
+            Self::EmptyCaptureWindow => Some("capture.window"),
             Self::EmptyRestoreTokenFile => Some("capture.restore_token_file"),
             Self::EmptyVirtualMaxResolution { .. } => Some("capture.virtual_max_resolution"),
             Self::VirtualMaxRefreshOutOfRange(_) => Some("capture.virtual_max_refresh_hz"),

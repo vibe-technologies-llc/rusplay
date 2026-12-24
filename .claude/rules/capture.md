@@ -5,8 +5,9 @@ paths:
 
 # Capture
 
-This file is the Linux capture. Windows uses DXGI Desktop Duplication (`dxgi/`, `desktop.rs`),
-described in `platform-windows-host.md`.
+This file is the Linux capture. Windows uses DXGI Desktop Duplication, and Windows Graphics Capture
+for one window (`dxgi/`, `desktop.rs`, `window.rs`), described in `platform-windows-host.md`.
+`capture.window` names that window on Windows only; here the portal's chooser picks it.
 
 - Capture goes through the xdg-desktop-portal ScreenCast interface (`ashpd` with the `async-io`
   runtime, zbus's own `default-rt`, rather than tokio, and the `screencast` feature)

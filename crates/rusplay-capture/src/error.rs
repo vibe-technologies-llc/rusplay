@@ -78,7 +78,7 @@ pub enum CaptureError {
     #[error("the capture thread could not be spawned")]
     CaptureThreadSpawn(#[source] io::Error),
     #[cfg(windows)]
-    #[error("the capture thread exited before duplication started")]
+    #[error("the capture thread exited before the capture started")]
     CaptureThreadExited,
     #[cfg(windows)]
     #[error("CreateDXGIFactory1 failed")]
@@ -128,4 +128,28 @@ pub enum CaptureError {
     #[cfg(windows)]
     #[error("a capture copy did not finish within a second")]
     CaptureCopyTimeout,
+    #[cfg(windows)]
+    #[error("capture.source is window, but capture.window names no window")]
+    CapturedWindowUnnamed,
+    #[cfg(windows)]
+    #[error("no open window has the program or title \"{wanted}\" that capture.window names")]
+    CapturedWindowNotFound { wanted: String },
+    #[cfg(windows)]
+    #[error("the captured window closed")]
+    CapturedWindowClosed,
+    #[cfg(windows)]
+    #[error("this version of windows cannot capture a window")]
+    WindowCaptureUnsupported,
+    #[cfg(windows)]
+    #[error("the window capture could not be set up")]
+    WindowCaptureSetup(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("windows refused to capture the window")]
+    WindowCaptureRefused(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("resizing the window capture failed")]
+    WindowCaptureResize(#[source] windows::core::Error),
+    #[cfg(windows)]
+    #[error("reading a captured window frame failed")]
+    WindowFrame(#[source] windows::core::Error),
 }

@@ -1,26 +1,26 @@
+mod buffers;
 mod device;
+mod feeds;
 mod outputs;
+mod window;
 
 use std::{
-    os::windows::io::{AsHandle, OwnedHandle},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-use parking_lot::Mutex;
 use rusplay_config::{CaptureConfig, CursorMode, SourceKind, VideoConfig};
-use rusplay_core::{FrameRate, HdrLevels, Resolution, Timestamp};
+use rusplay_core::{ColorSpace, HdrLevels, Resolution};
 use windows::{
     Win32::{
         Graphics::{
             Direct3D11::ID3D11Texture2D,
             Dxgi::{
-                Common::{DXGI_FORMAT, DXGI_FORMAT_R16G16B16A16_FLOAT},
                 CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT,
                 DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_POINTER_SHAPE_INFO,
                 DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR,
@@ -33,22 +33,26 @@ use windows::{
     core::Interface,
 };
 
-pub use self::outputs::{DxgiOutput, desktop_outputs};
 use self::{
-    device::{Device, SharedPool},
+    buffers::FrameBuffers,
+    device::Device,
+    feeds::{Failure, Feeds},
     outputs::{current_color, find_output},
+    window::WindowWorker,
+};
+pub use self::{
+    outputs::{DxgiOutput, desktop_outputs},
+    window::WindowOptions,
 };
 use crate::{
-    CaptureError, CaptureSource, CursorObservation, CursorShape, CursorTracker, CursorUpdate,
-    DESKTOP_FOURCC, Frame, FrameBuffer, PointerKind, PointerShape, Publisher, Received,
-    SCRGB_FOURCC, ShmBytes, ShmFallback, Signal, SourceRefresh, Subscriber, bytes_per_pixel,
-    latest,
+    CaptureError, CaptureSource, CursorObservation, CursorShape, CursorUpdate, Frame, PointerKind,
+    PointerShape, Received, ShmFallback, Signal, SourceRefresh, Subscriber, latest,
+    window::{CursorDelivery, SourceArea},
 };
 
 const ACQUIRE_TIMEOUT_MS: u32 = 50;
 const LOST_RETRY: Duration = Duration::from_millis(200);
 const MAX_LOST_RETRIES: u32 = 50;
-const IDLE_SHM_BUFFERS: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DxgiOptions {
@@ -70,11 +74,12 @@ impl DxgiOptions {
 pub fn check_source(capture: &CaptureConfig) -> Result<(), CaptureError> {
     match capture.source {
         SourceKind::Monitor => Ok(()),
+        SourceKind::Window => WindowOptions::named(capture).map(drop),
         requested => Err(CaptureError::SourceUnavailable { requested }),
     }
 }
 
-type Failure = Arc<Mutex<Option<CaptureError>>>;
+type Ready = mpsc::SyncSender<Result<(), CaptureError>>;
 
 pub struct DxgiCapture {
     deliveries: Subscriber<Frame>,
@@ -92,6 +97,50 @@ impl DxgiCapture {
         options: DxgiOptions,
         on_thread_start: impl FnOnce() + Send + 'static,
     ) -> Result<Self, CaptureError> {
+        let target = output.clone();
+
+        Self::spawn(
+            "rusplay-dxgi",
+            options.cursor,
+            on_thread_start,
+            move |feeds, ready| {
+                if !options.shared_textures {
+                    feeds.fallback.request();
+                }
+
+                Worker {
+                    target,
+                    options,
+                    feeds,
+                }
+                .run(&ready);
+            },
+        )
+    }
+
+    pub fn open_window(
+        options: WindowOptions,
+        on_thread_start: impl FnOnce() + Send + 'static,
+    ) -> Result<(Self, SourceArea), CaptureError> {
+        let area = SourceArea::default();
+        let followed = area.clone();
+
+        let capture = Self::spawn(
+            "rusplay-window",
+            options.cursor == CursorDelivery::Separate,
+            on_thread_start,
+            move |feeds, ready| WindowWorker::new(options, feeds, followed).run(&ready),
+        )?;
+
+        Ok((capture, area))
+    }
+
+    fn spawn(
+        thread_name: &str,
+        cursor_updates: bool,
+        on_thread_start: impl FnOnce() + Send + 'static,
+        work: impl FnOnce(Feeds, Ready) + Send + 'static,
+    ) -> Result<Self, CaptureError> {
         let _ =
             unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
@@ -103,29 +152,20 @@ impl DxgiCapture {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready, started) = mpsc::sync_channel(1);
 
-        if !options.shared_textures {
-            fallback.request();
-        }
-
-        let mut worker = Worker {
-            target: output.clone(),
-            options,
+        let feeds = Feeds::new(
             frames,
-            cursor: options.cursor.then_some(cursor_publisher),
-            failure: Arc::clone(&failure),
-            fallback: fallback.clone(),
-            refresh: refresh.clone(),
-            stop: Arc::clone(&stop),
-            epoch: Instant::now(),
-            tracker: CursorTracker::default(),
-            shm_buffers: Arc::default(),
-        };
+            cursor_updates.then_some(cursor_publisher),
+            Arc::clone(&failure),
+            fallback.clone(),
+            refresh.clone(),
+            Arc::clone(&stop),
+        );
 
         let thread = thread::Builder::new()
-            .name("rusplay-dxgi".into())
+            .name(thread_name.to_owned())
             .spawn(move || {
                 on_thread_start();
-                worker.run(&ready);
+                work(feeds, ready);
             })
             .map_err(CaptureError::CaptureThreadSpawn)?;
 
@@ -147,7 +187,7 @@ impl DxgiCapture {
 
         Ok(Self {
             deliveries,
-            cursor: options.cursor.then_some(cursor),
+            cursor: cursor_updates.then_some(cursor),
             failure,
             fallback,
             refresh,
@@ -222,29 +262,18 @@ impl Drop for DxgiCapture {
 
 struct Duplication {
     session: IDXGIOutputDuplication,
-    size: Resolution,
-    format: DXGI_FORMAT,
-    color: rusplay_core::ColorSpace,
-    pool: Option<SharedPool>,
-    staging: Option<ID3D11Texture2D>,
+    color: ColorSpace,
+    buffers: FrameBuffers,
 }
 
 struct Worker {
     target: DxgiOutput,
     options: DxgiOptions,
-    frames: Publisher<Frame>,
-    cursor: Option<Publisher<CursorUpdate>>,
-    failure: Failure,
-    fallback: ShmFallback,
-    refresh: SourceRefresh,
-    stop: Arc<AtomicBool>,
-    epoch: Instant,
-    tracker: CursorTracker,
-    shm_buffers: Arc<Mutex<Vec<Vec<u8>>>>,
+    feeds: Feeds,
 }
 
 impl Worker {
-    fn run(&mut self, ready: &mpsc::SyncSender<Result<(), CaptureError>>) {
+    fn run(&mut self, ready: &Ready) {
         let opened = self.open();
         let (device, factory, mut duplication) = match opened {
             Ok(opened) => {
@@ -261,7 +290,7 @@ impl Worker {
 
         let mut lost = 0;
 
-        while !self.stop.load(Ordering::Acquire) {
+        while !self.feeds.stopped() {
             match self.step(&device, &mut duplication) {
                 Ok(()) => lost = 0,
 
@@ -271,28 +300,15 @@ impl Worker {
                     match self.reopen(&device, &factory) {
                         Ok(fresh) => duplication = fresh,
                         Err(CaptureError::DuplicationLost | CaptureError::Duplicate(_)) => {}
-                        Err(error) => return self.fail(error),
+                        Err(error) => return self.feeds.fail(error),
                     }
                 }
 
-                Err(error) => return self.fail(error),
+                Err(error) => return self.feeds.fail(error),
             }
         }
 
-        self.close();
-    }
-
-    fn fail(&self, error: CaptureError) {
-        *self.failure.lock() = Some(error);
-        self.close();
-    }
-
-    fn close(&self) {
-        self.frames.close();
-
-        if let Some(cursor) = &self.cursor {
-            cursor.close();
-        }
+        self.feeds.close();
     }
 
     fn open(&self) -> Result<(Device, IDXGIFactory1, Duplication), CaptureError> {
@@ -326,20 +342,15 @@ impl Worker {
         let desc = unsafe { duplication.GetDesc() };
         let mode = desc.ModeDesc;
 
-        if mode.RefreshRate.Numerator > 0 && mode.RefreshRate.Denominator > 0 {
-            self.refresh.set(Some(FrameRate::new(
-                mode.RefreshRate.Numerator,
-                mode.RefreshRate.Denominator,
-            )));
-        }
+        self.feeds
+            .publish_refresh(mode.RefreshRate.Numerator, mode.RefreshRate.Denominator);
 
         Ok(Duplication {
             session: duplication,
-            size: Resolution::new(mode.Width, mode.Height),
-            format: mode.Format,
             color: color.describe(self.options.hdr),
-            pool: None,
-            staging: None,
+            buffers: self
+                .feeds
+                .buffers(Resolution::new(mode.Width, mode.Height), mode.Format),
         })
     }
 
@@ -397,115 +408,20 @@ impl Worker {
             return Ok(());
         };
         let texture: ID3D11Texture2D = resource.cast().map_err(CaptureError::AcquireFrame)?;
-        let timestamp = self.timestamp();
+        let timestamp = self.feeds.timestamp();
 
-        let buffer = if self.fallback.is_requested() {
-            self.read_back(device, duplication, &texture)?
-        } else {
-            match Self::share(device, duplication, &texture)? {
-                Some(buffer) => buffer,
-                None => return Ok(()),
-            }
-        };
+        if let Some(buffer) = duplication.buffers.fill(device, &texture, None)? {
+            self.feeds
+                .publish(timestamp, duplication.color, &duplication.buffers, buffer);
+        }
 
-        self.frames.replace(Frame {
-            resolution: duplication.size,
-            format: if duplication.format == DXGI_FORMAT_R16G16B16A16_FLOAT {
-                SCRGB_FOURCC
-            } else {
-                DESKTOP_FOURCC
-            },
-            timestamp,
-            color: duplication.color,
-            buffer,
-        });
         Ok(())
     }
 
-    fn share(
-        device: &Device,
-        duplication: &mut Duplication,
-        texture: &ID3D11Texture2D,
-    ) -> Result<Option<FrameBuffer>, CaptureError> {
-        if !duplication
-            .pool
-            .as_ref()
-            .is_some_and(|pool| pool.fits(duplication.size, duplication.format))
-        {
-            duplication.pool = Some(SharedPool::new(
-                device,
-                duplication.size,
-                duplication.format,
-            )?);
-        }
-
-        let Some(slot) = duplication.pool.as_ref().and_then(SharedPool::free_slot) else {
-            return Ok(None);
-        };
-
-        unsafe { device.context.CopyResource(&slot.texture, texture) };
-        device.wait_idle()?;
-
-        let handle: OwnedHandle = slot
-            .handle
-            .as_handle()
-            .try_clone_to_owned()
-            .map_err(CaptureError::CaptureHandleDuplicate)?;
-
-        Ok(Some(FrameBuffer::SharedTexture {
-            handle,
-            allocation: slot.allocation,
-            lease: slot.lease(),
-        }))
-    }
-
-    fn read_back(
-        &self,
-        device: &Device,
-        duplication: &mut Duplication,
-        texture: &ID3D11Texture2D,
-    ) -> Result<FrameBuffer, CaptureError> {
-        if duplication.staging.is_none() {
-            duplication.staging =
-                Some(device.texture(duplication.size, duplication.format, true)?);
-        }
-
-        let Some(staging) = duplication.staging.as_ref() else {
-            return Err(CaptureError::D3d11DeviceMissing);
-        };
-        let fourcc = if duplication.format == DXGI_FORMAT_R16G16B16A16_FLOAT {
-            SCRGB_FOURCC
-        } else {
-            DESKTOP_FOURCC
-        };
-        let stride = duplication.size.width * bytes_per_pixel(fourcc);
-        let mut bytes = self.shm_buffers.lock().pop().unwrap_or_default();
-
-        unsafe { device.context.CopyResource(staging, texture) };
-        device.map_rows(
-            staging,
-            stride as usize,
-            duplication.size.height as usize,
-            &mut bytes,
-        )?;
-
-        let pool = Arc::clone(&self.shm_buffers);
-        Ok(FrameBuffer::Shm {
-            data: ShmBytes::recycled(bytes, move |returned| {
-                let mut idle = pool.lock();
-
-                if idle.len() < IDLE_SHM_BUFFERS {
-                    idle.push(returned);
-                }
-            }),
-            stride,
-        })
-    }
-
     fn observe_pointer(&mut self, duplication: &Duplication, info: &DXGI_OUTDUPL_FRAME_INFO) {
-        let Some(cursor) = &self.cursor else {
+        if self.feeds.cursor.is_none() {
             return;
-        };
+        }
 
         if info.LastMouseUpdateTime == 0 && info.PointerShapeBufferSize == 0 {
             return;
@@ -521,17 +437,11 @@ impl Worker {
             CursorShape::Unchanged
         };
 
-        if let Some(update) = self.tracker.observe(CursorObservation {
+        self.feeds.observe_cursor(CursorObservation {
             x: position.Position.x,
             y: position.Position.y,
             shape,
-        }) {
-            cursor.merge(update, CursorUpdate::absorb);
-        }
-    }
-
-    fn timestamp(&self) -> Timestamp {
-        Timestamp::from_micros(u64::try_from(self.epoch.elapsed().as_micros()).unwrap_or(u64::MAX))
+        });
     }
 }
 
@@ -575,4 +485,48 @@ fn pointer_shape(duplication: &IDXGIOutputDuplication, size: u32) -> Option<crat
         data: &buffer,
     }
     .bitmap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn capturing(source: SourceKind, window: Option<&str>) -> CaptureConfig {
+        CaptureConfig {
+            source,
+            window: window.map(str::to_owned),
+            ..CaptureConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_monitor_and_a_named_window_can_be_captured() {
+        assert!(check_source(&capturing(SourceKind::Monitor, None)).is_ok());
+        assert!(check_source(&capturing(SourceKind::Window, Some("game.exe"))).is_ok());
+        assert!(matches!(
+            check_source(&capturing(SourceKind::Window, None)),
+            Err(CaptureError::CapturedWindowUnnamed)
+        ));
+
+        for requested in [SourceKind::Any, SourceKind::Virtual] {
+            assert!(matches!(
+                check_source(&capturing(requested, Some("game.exe"))),
+                Err(CaptureError::SourceUnavailable { requested: refused }) if refused == requested
+            ));
+        }
+    }
+
+    #[test]
+    fn a_window_nobody_opened_fails_before_the_capture_starts() {
+        let capture = capturing(SourceKind::Window, Some("rusplay-has-no-such-window"));
+        let options = WindowOptions::new(&capture, &VideoConfig::default(), None).unwrap();
+
+        let opened = DxgiCapture::open_window(options, || {});
+
+        assert!(matches!(
+            opened.map(drop),
+            Err(CaptureError::CapturedWindowNotFound { .. }
+                | CaptureError::WindowCaptureUnsupported)
+        ));
+    }
 }

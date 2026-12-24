@@ -2,6 +2,7 @@
 paths:
   - "crates/rusplay-capture/src/dxgi/**"
   - "crates/rusplay-capture/src/desktop.rs"
+  - "crates/rusplay-capture/src/window.rs"
   - "crates/rusplay-scale/src/d3d12*"
   - "crates/rusplay-scale/src/export/d3d12.rs"
   - "crates/rusplay-scale/src/scrgb*"
@@ -24,9 +25,16 @@ under Wine and the code cross-lints with `cargo xwin`.
 
 ## Capture (`rusplay-capture`, `dxgi` module, `cfg(windows)`)
 
-- DXGI Desktop Duplication, not Windows Graphics Capture: it needs no WinRT, hands out the
-  desktop image with dirty and pointer metadata, and duplicates in FP16 when the output is HDR.
-  `capture.source` must be `monitor` (`check_source`, `SourceUnavailable` otherwise).
+- `capture.source` is `monitor` (Desktop Duplication, this section) or `window` (Windows Graphics
+  Capture, the next one); `any` and `virtual` are `SourceUnavailable` (`check_source`).
+- A display is captured with DXGI Desktop Duplication, not Windows Graphics Capture: it needs no
+  WinRT, hands out the desktop image with dirty and pointer metadata, and duplicates in FP16 when
+  the output is HDR.
+- Both captures are a `DxgiCapture`: `DxgiCapture::spawn` starts the thread, `Feeds` (`feeds.rs`)
+  holds its frame and cursor handoffs, failure, refresh and clock, and `FrameBuffers`
+  (`buffers.rs`) copies a D3D11 texture, whole or from an origin, into the shared-texture pool or
+  the read back bytes described below. A `FrameBuffers` has one size and format; a change of either
+  makes a new one.
 - `desktop_outputs()` lists every output attached to the desktop (`IDXGIOutput6::GetDesc1`):
   GDI device name, adapter name and LUID, desktop position and size, and an `OutputColor`
   (HDR when the colour space is `DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020`, the primaries,
@@ -56,6 +64,59 @@ under Wine and the code cross-lints with `cargo xwin`.
 - The pointer comes from the duplication's pointer metadata (`PointerShape::bitmap` converts
   colour, masked colour and monochrome shapes to RGBA) into the same `CursorTracker` and cursor
   feed as PipeWire metadata, when `capture.cursor` is not `hidden`.
+
+## Capturing one window (`dxgi/window/`, `window.rs`)
+
+No Windows Graphics Capture session has run: Wine has none, so those calls are only cross-linted.
+The pure decisions (`window.rs`, built and tested on every platform) are tested, and so are the window
+listing, geometry and cursor reading, against a real window under Wine (skipped where none can be
+opened). `host-windows-window-live-check` is the real run.
+
+- Which window: `capture.window`, because Windows has no chooser. `choose_window` takes the frontmost
+  window whose program's file name is that text (`.exe` optional), else the frontmost whose title
+  contains it, ignoring case. `find_window` offers it the visible top-level windows that are not tool
+  windows, not cloaked and not this process's own. A Store app's program is
+  `ApplicationFrameHost.exe`, so it is named by title. No name is `CapturedWindowUnnamed` and no
+  match `CapturedWindowNotFound`, both when the host starts.
+- `DxgiCapture::open_window(WindowOptions, hook)` runs on its own `rusplay-window` thread, on a D3D11
+  device of the adapter whose output shows the window (`output_showing`), with shared textures only
+  when that is the host GPU (`gpu_luid`). `session.rs` holds the whole WinRT part: the item from
+  `IGraphicsCaptureItemInterop::CreateForWindow`, a free-threaded frame pool of two frames, and one
+  event that its `FrameArrived` and `Closed` handlers set. The process keeps the multithreaded
+  apartment for good (`CoIncrementMTAUsage`), because the `windows` crate caches activation factories
+  that would dangle once it is gone. A Windows without the API is `WindowCaptureUnsupported`.
+- The picture is the client area, without title bar and borders (`WindowGeometry::picture`): the
+  client rectangle's place inside `DWMWA_EXTENDED_FRAME_BOUNDS`, which is what the capture covers,
+  clipped to the captured content and rounded down to even sides. So a client pixel is a picture
+  pixel, and the pointer and `AbsoluteArea` need no other mapping. The geometry is read after the
+  frame, so a frame can only be older than it, and then a newer frame follows. A side under 160 pixels gives no
+  picture, since encoders refuse such sizes and that would end the host.
+- Size following: a frame's `ContentSize` decides. The pool's surface is at least the output's size
+  (`surface_for`), so resizing a window never touches the pool unless it outgrows its output; then the
+  frame that shows it is still sent and the pool is recreated. The new picture size reaches the
+  encoder like any capture resize (`host.md`).
+- HDR: the pool is FP16 when the window's output is HDR and `B8G8R8A8` otherwise, with the colour
+  description of `OutputColor::describe`, the same as for a display. `follow_output` looks the output
+  up again when the window is on another monitor or `IDXGIFactory1::IsCurrent` says the displays
+  changed, and recreates the pool when the format differs; a frame still in the old format is
+  dropped. The device stays the first one when the window moves to a display on another adapter.
+- Cursor (`CursorDelivery`): `hidden` captures none, `embedded` lets Windows draw it into the picture
+  (`IsCursorCaptureEnabled`), and `metadata` sends separate updates, polled with `GetCursorInfo` on
+  every frame and at least every 4 ms, positions relative to the client area. A pointer outside the
+  window is still reported visible, so the client's `auto` pointer mode stays absolute and can bring
+  it in; only a pointer the system hides is invisible. Before Windows 10 2004 the switch does not
+  exist: the pointer is always in the picture and no updates are sent.
+- The yellow border is switched off with `IsBorderRequired` (Windows 11; older ones keep it), and
+  `MinUpdateInterval` is set to 1 ms so its default does not hold back a fast display. Both are
+  ignored where the property does not exist.
+- A minimised window delivers nothing and has no geometry: the last picture, area and pointer stay
+  and the capture goes on when it is restored. If it is minimised when the host starts, the first
+  picture comes when it is restored.
+- A closed window is treated like a lost duplication: the worker looks for a match every 200 ms, up
+  to 50 times, and goes on with the new window (a launcher followed by its game, a game that makes
+  its window again), then fails the stream with `CapturedWindowClosed`, which stops the host.
+- `open_window` also returns a `SourceArea`, which tells its follower the client area in desktop
+  pixels whenever it changes.
 
 ## GPU (`rusplay-scale`, `rusplay-host`)
 
@@ -92,11 +153,16 @@ under Wine and the code cross-lints with `cargo xwin`.
   (`primary_first`), all of them with `capture.multiple_displays` and only the first otherwise,
   each a `DisplayEntry` with its desktop position and GDI name as the mapping id.
   There is no screen chooser and no restore token on Windows, so the app hides `Choose display`.
+  With `capture.source = "window"` (`open_window`) the feed has the window as its only display, and
+  `capture.multiple_displays` and `initial_display` do nothing.
 - Input (`input` feature): an `InputFeed` over `SplitSink<SendInputInjector, ViGEmGamepads>`
   built on the injector thread (neither is `Send`, `input.md`). A `DisplaySet::follow` listener
   sets the injector's `AbsoluteArea` to the selected output's desktop rectangle, or every
   output's for `All` (`area_for`, unit tested), so absolute pointer and touch land on the display
-  the client sees. Without the feature `input.accept_remote` is `InputNotCompiled`.
+  the client sees. For a captured window the area follows its client rectangle (`PointerArea::Window`,
+  `SourceArea::follow`); before the first one (minimised at start) it is the primary display. Input
+  goes to the desktop, not to the window: whatever is in front of the window gets the clicks, and the
+  focused window gets the keys. Without the feature `input.accept_remote` is `InputNotCompiled`.
 - Audio is `LoopbackCapture` (`wasapi` feature), the microphone the cpal virtual-cable output,
   the clipboard `Win32Clipboard` (`input` feature), and the discovery host name `COMPUTERNAME`.
 

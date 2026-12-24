@@ -20,7 +20,7 @@ A Cargo workspace of `crates/rusplay-*` plus `xtask/` (the repository's task run
 | `rusplay-priority` | Frame-thread scheduling: nice value, timer slack, rtkit realtime fallback |
 | `rusplay-va` | libva wrappers shared by VAAPI encode and decode: bindgen bindings, display, config, context, buffers, surfaces, images (feature `libva`) |
 | `rusplay-cuda` | `libcuda.so.1` loading and the driver symbols shared by NVENC and NVDEC, loaded at run time |
-| `rusplay-capture` | xdg ScreenCast portal + PipeWire capture and the game capture listener (Linux), and DXGI Desktop Duplication (Windows), into DMA-BUF, shared-texture or shared-memory frames |
+| `rusplay-capture` | xdg ScreenCast portal + PipeWire capture and the game capture listener (Linux), and DXGI Desktop Duplication and Windows Graphics Capture of one window (Windows), into DMA-BUF, shared-texture or shared-memory frames |
 | `rusplay-gamecap` | Game capture wire protocol and Unix socket shared by the Vulkan layer and the host |
 | `rusplay-vklayer` | Implicit Vulkan layer (`cdylib`, Linux) that copies a game's presented swapchain images into DMA-BUFs for the host |
 | `rusplay-scale` | GPU (wgpu compute) resampling with Hermite, Lanczos, EWA and other kernels |

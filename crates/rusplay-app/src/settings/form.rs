@@ -936,6 +936,7 @@ mod tests {
         base.scaling.deband.threshold = 4.5;
         base.scaling.deband.chroma_threshold = 1.5;
         base.scaling.deband.limit = 0.75;
+        base.capture.window = Some("game.exe".to_owned());
         base.capture.restore_token = Some("token".to_owned());
         base.capture.restore_token_file = Some("/tmp/rusplay-token".into());
         base.capture.game.socket = Some("/tmp/rusplay-game.sock".into());

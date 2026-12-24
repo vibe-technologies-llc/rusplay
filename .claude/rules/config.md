@@ -41,6 +41,10 @@ paths:
   250, 10 to 60000) and `virtual_first_frame_timeout_ms` (default 500, 0 to 10000, 0 turns the hold
   off). The client
   side is `video.display_debounce_ms` (default 200, up to 5000). See `host.md` and `client.md`.
+- `capture.window` (default unset) names the window a Windows host captures with `capture.source =
+  "window"`: a program's file name, or part of a title (`platform-windows-host.md`). A blank one is
+  `EmptyCaptureWindow`. Validation does not require it, since Linux asks with the portal's chooser
+  and ignores it; a Windows host without it fails at start.
 - `capture.game` is the game capture section (`game-capture.md`): `enabled` (default on),
   `socket` (default unset, the abstract socket `@rusplay-game-capture-<uid>`; a leading `@` names
   an abstract socket, anything else a path; an empty value or a bare `@` is `EmptyGameSocket`), `idle_ms` (default 500, `GameIdleOutOfRange` outside 50 to 10000) `pass_through` (`wine`

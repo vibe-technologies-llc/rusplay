@@ -317,8 +317,6 @@ impl SharedSlot {
 }
 
 pub(crate) struct SharedPool {
-    pub size: Resolution,
-    pub format: DXGI_FORMAT,
     slots: Vec<SharedSlot>,
 }
 
@@ -351,15 +349,7 @@ impl SharedPool {
             })
             .collect::<Result<Vec<_>, CaptureError>>()?;
 
-        Ok(Self {
-            size,
-            format,
-            slots,
-        })
-    }
-
-    pub fn fits(&self, size: Resolution, format: DXGI_FORMAT) -> bool {
-        self.size == size && self.format == format
+        Ok(Self { slots })
     }
 
     pub fn free_slot(&self) -> Option<&SharedSlot> {

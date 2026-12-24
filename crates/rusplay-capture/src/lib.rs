@@ -6,6 +6,8 @@ mod error;
 #[cfg(target_os = "linux")]
 mod game;
 mod handoff;
+#[cfg(all(test, windows))]
+mod hardware;
 mod lease;
 mod modifier;
 mod output;
@@ -17,6 +19,8 @@ mod pool;
 mod portal;
 #[cfg(target_os = "linux")]
 mod token;
+#[cfg(any(windows, test))]
+mod window;
 
 #[cfg(target_os = "linux")]
 pub use rusplay_config::PassThroughColor;
@@ -24,8 +28,6 @@ pub use rusplay_core::{BufferLease, DrmFourcc, Frame, FrameBuffer, Plane, ShmByt
 #[cfg(target_os = "linux")]
 pub use rusplay_gamecap::SocketAddress as GameSocketAddress;
 
-#[cfg(windows)]
-pub use crate::dxgi::{DxgiCapture, DxgiOptions, DxgiOutput, check_source, desktop_outputs};
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub use crate::pipewire::{PipeWireCapture, StreamOptions, StreamTarget, default_formats};
 pub use crate::{
@@ -45,6 +47,11 @@ pub use crate::{
         choose_modifier, modifiers_for,
     },
     output::{OutputOffer, OutputRequest, SourceRefresh},
+};
+#[cfg(windows)]
+pub use crate::{
+    dxgi::{DxgiCapture, DxgiOptions, DxgiOutput, WindowOptions, check_source, desktop_outputs},
+    window::{DesktopArea, SourceArea},
 };
 #[cfg(target_os = "linux")]
 pub use crate::{

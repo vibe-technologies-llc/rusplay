@@ -272,6 +272,7 @@ mod tests {
         let errors = [
             ConfigError::ZeroVideoBitrate,
             ConfigError::MtuOutOfRange(1),
+            ConfigError::EmptyCaptureWindow,
             ConfigError::EmptyRestoreTokenFile,
             ConfigError::GameIdleOutOfRange(0),
             ConfigError::EmptyGameSocket,
@@ -499,6 +500,30 @@ mod tests {
         assert!(matches!(
             unnamed.validate(),
             Err(ConfigError::EmptyGameSocket)
+        ));
+    }
+
+    #[test]
+    fn the_captured_window_is_named_or_left_out_but_never_blank() {
+        let named: Config = toml::from_str(
+            r#"
+            [capture]
+            source = "window"
+            window = "game.exe"
+            "#,
+        )
+        .unwrap();
+        let mut blank = named.clone();
+
+        blank.capture.window = Some("  ".to_owned());
+
+        assert_eq!(named.capture.source, SourceKind::Window);
+        assert_eq!(named.capture.window.as_deref(), Some("game.exe"));
+        assert!(named.validate().is_ok());
+        assert_eq!(Config::default().capture.window, None);
+        assert!(matches!(
+            blank.validate(),
+            Err(ConfigError::EmptyCaptureWindow)
         ));
     }
 

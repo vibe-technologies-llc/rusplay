@@ -12,7 +12,7 @@ macOS is outstanding work, listed under `# Windows and macOS` in `docs/FEATURES.
 - **Host crates**: `rusplay-capture`, `rusplay-encode`, `rusplay-host` and `rusplay-hostd` build
   on Linux and Windows, not on macOS. Nothing portable depends on them. The app takes
   `rusplay-host` only as a `[target.'cfg(any(target_os = "linux", windows))'.dependencies]` entry.
-  Their Windows parts are `cfg(windows)`: DXGI capture, the D3D12 import and export in
+  Their Windows parts are `cfg(windows)`: DXGI and window capture, the D3D12 import and export in
   `rusplay-scale`, NVENC over D3D12 memory, `rusplay-host/src/windows.rs` and the hostd endpoint.
   `rusplay-encode` has a Windows-only backend, `mediafoundation`
   (`all(feature = "mediafoundation", windows)`, its `windows` dependency in a `cfg(windows)`

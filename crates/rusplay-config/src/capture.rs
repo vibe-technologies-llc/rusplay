@@ -37,6 +37,7 @@ pub enum InitialDisplay {
 #[allow(clippy::struct_excessive_bools)]
 pub struct CaptureConfig {
     pub source: SourceKind,
+    pub window: Option<String>,
     pub multiple_displays: bool,
     pub initial_display: InitialDisplay,
     pub cursor: CursorMode,
@@ -58,6 +59,7 @@ impl Default for CaptureConfig {
     fn default() -> Self {
         Self {
             source: SourceKind::default(),
+            window: None,
             multiple_displays: true,
             initial_display: InitialDisplay::default(),
             cursor: CursorMode::default(),
@@ -83,6 +85,14 @@ impl CaptureConfig {
     pub const MAX_VIRTUAL_FIRST_FRAME_TIMEOUT_MS: u32 = 10_000;
 
     pub(crate) fn validate(&self) -> Result<(), ConfigError> {
+        if self
+            .window
+            .as_deref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(ConfigError::EmptyCaptureWindow);
+        }
+
         if self.virtual_max_resolution.pixel_count() == 0 {
             return Err(ConfigError::EmptyVirtualMaxResolution {
                 width: self.virtual_max_resolution.width,
