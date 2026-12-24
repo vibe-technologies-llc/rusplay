@@ -683,6 +683,28 @@ paths:
     its `Frame`) at both depths, with an encoder that discards the frame. On the same GPU under
     other load (dev profile) 2160p 10-bit cost 2 to 7 ms more than 8-bit (3.4 against 5.7 ms in
     the quietest run, 52 to 79 ms in the loaded ones); the 1080p runs swung too far to compare.
+  - The host's queue runs at the default (medium) global priority, because an unprivileged process
+    cannot have more. RADV (Mesa 26.3.3, kernel 7.4, RX 9070 XT) advertises only low and medium
+    and fails device creation with `VK_ERROR_NOT_PERMITTED_KHR` for high and realtime on every
+    queue family, through both `VK_KHR_global_priority` and the EXT. The kernel decides it:
+    amdgpu (`amdgpu_ctx_priority_permit`), i915 and xe all want `CAP_SYS_NICE` above normal
+    (amdgpu also lets the DRM master through). NVIDIA is unchecked. So nothing requests it and there is
+    no option for it. High itself is unmeasured (`host-gpu-queue-priority` in `docs/PERFORMANCE.md`).
+  - What a busy GPU costs, measured with the 4K 8-bit AV1 hand-off paced at 60 Hz beside another
+    process that keeps two compute submissions queued on the graphics queue, that load's queue at
+    medium (as the host's) and at low in alternating blocks, 540 frames per arm, median / p95 /
+    worst in ms:
+
+    | Load | Idle | Load at medium | Load at low |
+    |---|---|---|---|
+    | 10 ms submissions | 8.45 / 13.49 / 30.22 | 22.19 / 26.10 / 35.86 | 16.20 / 23.77 / 30.02 |
+    | 10 ms, second run | 11.50 / 11.76 / 14.26 | 21.89 / 25.20 / 29.31 | 21.89 / 22.12 / 24.63 |
+    | 5 ms submissions | 11.67 / 14.10 / 22.05 | 15.59 / 20.28 / 69.95 | 14.10 / 17.78 / 34.31 |
+
+    One step of priority takes 9 to 12% off the p95 and between nothing and 27% off the median, and
+    a loaded frame stays well above an idle one. Moving the work to the compute-only queue family is worse:
+    a small compute job beside the 10 ms load took 42.6 ms there against 17.4 ms on the graphics queue
+    (medians of 240).
   - The encoder is opened on the first frame and reopened when the stream resolution changes
     (a capture resize with `video.resolution` unset); the new encoder starts with a keyframe and
     keeps the last bitrate hint.
