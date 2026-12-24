@@ -418,6 +418,15 @@ paths:
   (`frames_repeated`), so a static screen still answers. The forced flag is cleared only once a frame reached the send queue, so a
   pipeline that produced nothing (an import that fell back to shared memory, a repeat with no
   input yet) or a full queue leaves the next frame a keyframe.
+- A frame dropped by a full queue is owed to the client, because it may be the last one before the
+  screen goes static and, as it took no frame number, the client cannot see that it is missing.
+  The encode stage sets `resend_dropped_at` two frame intervals (`Shared::frame_rate`) after the
+  drop. A frame that reaches the queue before then clears it, so under a steady overload the next
+  capture is the keyframe and no stale repeat takes its slot. Otherwise the stage calls
+  `Mailbox::force_keyframe`, which repeats the last encoder input as a keyframe and, going through
+  the mailbox, waits for the new client's `Hello` after a takeover. A repeat dropped in turn is
+  owed again, so the retry rate never exceeds half the frame rate. `src/tests/dropped_frames.rs`
+  runs the encode stage against a send queue the test drains by hand.
 - Recovery against a reference (`encode.rs`): the encode stage keeps the last 256 sent frames as
   `(number, OutputRef)` (`References`), where `OutputRef` is the encoder epoch (bumped by
   `GpuPipeline` whenever it opens an encoder) and the `OutputIndex` the pipeline reports through
@@ -754,7 +763,10 @@ paths:
   presented frame is a keyframe" is written as "or it was superseded", since the latest-wins
   slot may drop the opening keyframe. The same holds for `src/tests.rs` on a starved machine: the
   send thread can fall behind and the full queue drops a frame, which forces a keyframe by design,
-  so a keyframe after the first is only asserted to be covered by a counted drop. The loopback
+  so a keyframe after the first is only asserted to be covered by a counted drop. A capture can also
+  be superseded, so a test that needs a static screen waits for the source's last picture
+  (`TestClient::pump_until_static`) and counts from its frame number, never for a number of frames.
+  The loopback
   test also sends a key through the client's `InputHandle` (with a short
   `input.snapshot_interval_ms`) and checks it reaches the host's recording target, that snapshots
   arrive, and that the host releases the key when the stream ends.

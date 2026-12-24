@@ -40,7 +40,7 @@ use crate::{
 };
 
 const FEC_BLOCK_DATA_SHARDS: u8 = 32;
-const SEND_QUEUE_FRAMES: usize = 1;
+pub(crate) const SEND_QUEUE_FRAMES: usize = 1;
 const INPUT_QUEUE_DATAGRAMS: usize = 256;
 
 pub struct HostSession {

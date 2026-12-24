@@ -151,6 +151,11 @@ impl<T> Mailbox<T> {
         Ok(replaced)
     }
 
+    pub(crate) fn force_keyframe(&self) {
+        self.state.lock().keyframe_forced = true;
+        self.changed.notify_one();
+    }
+
     pub(crate) fn request_keyframe(&self, frame: u32) {
         let mut state = self.state.lock();
 
@@ -371,6 +376,30 @@ mod tests {
                 suspensions: 1,
             })
         );
+    }
+
+    #[test]
+    fn a_forced_keyframe_is_delivered_without_a_frame_and_never_before_the_start() {
+        let mailbox = Mailbox::<u32>::new();
+
+        mailbox.force_keyframe();
+
+        let before = mailbox.wait(SHORT);
+
+        mailbox.start();
+
+        let after = mailbox.wait(SHORT);
+
+        assert_eq!(before, Waited::Idle);
+        assert!(matches!(
+            after,
+            Waited::Delivered(Delivery {
+                frame: None,
+                keyframe_forced: true,
+                ..
+            })
+        ));
+        assert_eq!(mailbox.wait(SHORT), Waited::Idle);
     }
 
     #[test]

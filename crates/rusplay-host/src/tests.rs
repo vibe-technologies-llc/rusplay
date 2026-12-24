@@ -1,5 +1,6 @@
 mod clipboard;
 mod displays;
+mod dropped_frames;
 mod input;
 mod link_test;
 mod media;
@@ -52,6 +53,7 @@ const CLIENT_NAME: &str = "test client";
 const FRAME_SIZE: Resolution = Resolution::new(64, 32);
 const RESIZED: Resolution = Resolution::new(96, 48);
 const FRAME_BYTES: usize = 5_000;
+const STATIC_AFTER: u32 = 3;
 const SOURCE_INTERVAL: Duration = Duration::from_millis(10);
 const CAPTURE_CAP_ABOVE_SOURCE_HZ: u32 = 1000;
 const WAIT: Duration = Duration::from_secs(5);
@@ -628,6 +630,20 @@ impl TestClient {
         self.pump(WAIT, done)
     }
 
+    fn pump_until_static(&mut self) -> ReceivedFrame {
+        self.pump_until_frame(|frame| u32::from(frame.fill) == STATIC_AFTER)
+    }
+
+    fn pump_until_after(&mut self, previous: &ReceivedFrame) -> ReceivedFrame {
+        self.pump_until_frame(|frame| frame.number > previous.number)
+    }
+
+    fn pump_until_frame(&mut self, wanted: impl Fn(&ReceivedFrame) -> bool) -> ReceivedFrame {
+        assert!(self.pump_until(|client| client.frames.last().is_some_and(&wanted)));
+
+        self.frames.last().cloned().unwrap()
+    }
+
     fn pump(&mut self, timeout: Duration, done: impl Fn(&Self) -> bool) -> bool {
         let deadline = Instant::now() + timeout;
         let mut buf = vec![0; usize::from(network().mtu)];
@@ -1105,7 +1121,7 @@ fn a_keyframe_request_on_a_static_screen_repeats_the_last_frame_as_a_keyframe() 
     let fixture = Fixture::new(host_config());
     let bitrate = Arc::new(AtomicU32::new(0));
 
-    let serving = fixture.serve(Some(pin()), feed(3), fake_factory(&bitrate));
+    let serving = fixture.serve(Some(pin()), feed(STATIC_AFTER), fake_factory(&bitrate));
 
     let (mut client, _) = TestClient::pair(fixture.address);
 
@@ -1113,22 +1129,25 @@ fn a_keyframe_request_on_a_static_screen_repeats_the_last_frame_as_a_keyframe() 
 
     let (_, stream) = serving.join().unwrap().unwrap();
 
-    client.pump_until(|client| client.frames.len() >= 3);
-    client.send(ControlMessage::RequestKeyframe { frame: 3 });
+    let last = client.pump_until_static();
+    let before = stream.stats();
 
-    let repeated = client.pump_until(|client| client.frames.len() >= 4);
+    client.send(ControlMessage::RequestKeyframe {
+        frame: last.number + 1,
+    });
+
+    let answer = client.pump_until_after(&last);
     let stats = stream.stats();
 
-    assert!(repeated);
     assert_eq!(
-        client.frames[3],
+        answer,
         ReceivedFrame {
-            number: 3,
+            number: last.number + 1,
             keyframe: true,
-            fill: client.frames[2].fill,
+            fill: last.fill,
         }
     );
-    assert_eq!(stats.frames_repeated, 1);
+    assert_eq!(stats.frames_repeated, before.frames_repeated + 1);
     assert_eq!(stats.keyframe_requests, 1);
 
     stream.stop().unwrap();
@@ -1139,7 +1158,7 @@ fn a_recovery_request_the_pipeline_cannot_serve_is_answered_with_a_keyframe() {
     let fixture = Fixture::new(host_config());
     let bitrate = Arc::new(AtomicU32::new(0));
 
-    let serving = fixture.serve(Some(pin()), feed(3), fake_factory(&bitrate));
+    let serving = fixture.serve(Some(pin()), feed(STATIC_AFTER), fake_factory(&bitrate));
 
     let (mut client, _) = TestClient::pair(fixture.address);
 
@@ -1147,18 +1166,18 @@ fn a_recovery_request_the_pipeline_cannot_serve_is_answered_with_a_keyframe() {
 
     let (_, stream) = serving.join().unwrap().unwrap();
 
-    client.pump_until(|client| client.frames.len() >= 3);
+    let last = client.pump_until_static();
+
     client.send(ControlMessage::RequestRecovery {
-        frame: 3,
-        last_good: 1,
+        frame: last.number + 1,
+        last_good: last.number,
     });
 
-    let repeated = client.pump_until(|client| client.frames.len() >= 4);
+    let answer = client.pump_until_after(&last);
     let stats = stream.stats();
 
-    assert!(repeated);
-    assert!(client.frames[3].keyframe);
-    assert_eq!(client.recoveries[3], None);
+    assert!(answer.keyframe);
+    assert_eq!(client.recoveries.last(), Some(&None));
     assert_eq!(stats.recovery_requests, 1);
     assert_eq!(stats.reference_recoveries, 0);
 
@@ -1170,7 +1189,11 @@ fn a_recovery_request_is_answered_against_the_named_reference() {
     let fixture = Fixture::new(host_config());
     let bitrate = Arc::new(AtomicU32::new(0));
 
-    let serving = fixture.serve(Some(pin()), feed(3), recovering_factory(&bitrate));
+    let serving = fixture.serve(
+        Some(pin()),
+        feed(STATIC_AFTER),
+        recovering_factory(&bitrate),
+    );
 
     let (mut client, _) = TestClient::pair(fixture.address);
 
@@ -1178,18 +1201,20 @@ fn a_recovery_request_is_answered_against_the_named_reference() {
 
     let (_, stream) = serving.join().unwrap().unwrap();
 
-    client.pump_until(|client| client.frames.len() >= 3);
-    client.send(ControlMessage::AcknowledgeFrame { frame: 1 });
+    let last = client.pump_until_static();
+
+    client.send(ControlMessage::AcknowledgeFrame { frame: last.number });
     client.send(ControlMessage::RequestRecovery {
-        frame: 2,
-        last_good: 1,
+        frame: last.number + 1,
+        last_good: last.number,
     });
 
-    let repeated = client.pump_until(|client| client.frames.len() >= 4);
+    let answer = client.pump_until_after(&last);
+    let answered = client.frames.len();
 
     client.send(ControlMessage::RequestRecovery {
-        frame: 2,
-        last_good: 1,
+        frame: last.number,
+        last_good: last.number,
     });
 
     let settled = client.pump_until(|_| stream.stats().recovery_requests >= 2);
@@ -1198,12 +1223,17 @@ fn a_recovery_request_is_answered_against_the_named_reference() {
 
     let stats = stream.stats();
 
-    assert!(repeated);
     assert!(settled);
-    assert!(!client.frames[3].keyframe);
-    assert_eq!(client.frames[3].fill, client.frames[2].fill);
-    assert_eq!(client.recoveries[..4], [None, None, None, Some(1)]);
-    assert_eq!(client.frames.len(), 4);
+    assert_eq!(
+        answer,
+        ReceivedFrame {
+            number: last.number + 1,
+            keyframe: false,
+            fill: last.fill,
+        }
+    );
+    assert_eq!(client.recoveries.last(), Some(&Some(last.number)));
+    assert_eq!(client.frames.len(), answered);
     assert_eq!(stats.reference_recoveries, 1);
     assert_eq!(stats.recovery_requests_ignored, 1);
 
@@ -1215,7 +1245,11 @@ fn a_recovery_against_a_frame_before_the_last_keyframe_is_a_keyframe() {
     let fixture = Fixture::new(host_config());
     let bitrate = Arc::new(AtomicU32::new(0));
 
-    let serving = fixture.serve(Some(pin()), feed(3), recovering_factory(&bitrate));
+    let serving = fixture.serve(
+        Some(pin()),
+        feed(STATIC_AFTER),
+        recovering_factory(&bitrate),
+    );
 
     let (mut client, _) = TestClient::pair(fixture.address);
 
@@ -1223,20 +1257,24 @@ fn a_recovery_against_a_frame_before_the_last_keyframe_is_a_keyframe() {
 
     let (_, stream) = serving.join().unwrap().unwrap();
 
-    client.pump_until(|client| client.frames.len() >= 3);
-    client.send(ControlMessage::RequestKeyframe { frame: 3 });
-    client.pump_until(|client| client.frames.len() >= 4);
-    client.send(ControlMessage::RequestRecovery {
-        frame: 4,
-        last_good: 2,
+    let last = client.pump_until_static();
+
+    client.send(ControlMessage::RequestKeyframe {
+        frame: last.number + 1,
     });
 
-    let repeated = client.pump_until(|client| client.frames.len() >= 5);
+    let keyframe = client.pump_until_after(&last);
 
-    assert!(repeated);
-    assert!(client.frames[3].keyframe);
-    assert!(client.frames[4].keyframe);
-    assert_eq!(client.recoveries[4], None);
+    client.send(ControlMessage::RequestRecovery {
+        frame: keyframe.number + 1,
+        last_good: last.number,
+    });
+
+    let answer = client.pump_until_after(&keyframe);
+
+    assert!(keyframe.keyframe);
+    assert!(answer.keyframe);
+    assert_eq!(client.recoveries.last(), Some(&None));
 
     stream.stop().unwrap();
 }

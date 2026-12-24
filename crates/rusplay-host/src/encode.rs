@@ -13,7 +13,7 @@ use rusplay_core::{CodecFormat, EncodedFrame, FormatSet, FrameRate, Resolution, 
 use crate::{
     CaptureFeed, HostError,
     capture::Captured,
-    mailbox::{Delivery, RecoveryRequest, Waited},
+    mailbox::{Delivery, Mailbox, RecoveryRequest, Waited},
     negotiate::NegotiatedFormat,
     outbox::ControlOutbox,
     picture::Picture,
@@ -27,6 +27,7 @@ use crate::{
 
 const IDLE_WAKE: Duration = Duration::from_millis(20);
 const REFERENCE_HISTORY: usize = 256;
+const QUIET_INTERVALS_BEFORE_RESEND: u32 = 2;
 
 pub(crate) trait PipelineFactory: Send {
     fn encodable(&mut self) -> Result<FormatSet, HostError>;
@@ -74,6 +75,17 @@ pub(crate) struct EncodeLinks {
     pub feed: Arc<CaptureFeed>,
     pub output: SyncSender<Outgoing>,
     pub outbox: Arc<ControlOutbox>,
+}
+
+impl EncodeLinks {
+    fn quiet_before_resend(&self) -> Duration {
+        self.shared
+            .frame_rate(self.quality.frame_rate)
+            .frame_interval()
+            .map_or(IDLE_WAKE, |interval| {
+                interval * QUIET_INTERVALS_BEFORE_RESEND
+            })
+    }
 }
 
 pub(crate) fn run(factory: Box<dyn PipelineFactory>, links: &EncodeLinks) -> Result<(), HostError> {
@@ -244,6 +256,7 @@ struct EncodeStage {
     recovering: Option<u32>,
     references: References,
     last_input: Option<(Timestamp, Instant)>,
+    resend_dropped_at: Option<Instant>,
     announced: Option<StreamFormat>,
     generation: u32,
     size: StreamSize,
@@ -259,12 +272,19 @@ impl EncodeStage {
     }
 
     fn wait_timeout(&self, now: Instant) -> Duration {
-        self.hold
-            .deadline()
-            .filter(|_| self.held.is_some())
-            .map_or(IDLE_WAKE, |deadline| {
-                deadline.saturating_duration_since(now).min(IDLE_WAKE)
-            })
+        let hold_deadline = self.hold.deadline().filter(|_| self.held.is_some());
+
+        hold_deadline
+            .into_iter()
+            .chain(self.resend_dropped_at)
+            .map(|deadline| deadline.saturating_duration_since(now))
+            .fold(IDLE_WAKE, Duration::min)
+    }
+
+    fn resend_dropped_when_due(&mut self, mailbox: &Mailbox<Captured>, now: Instant) {
+        if self.resend_dropped_at.take_if(|due| *due <= now).is_some() {
+            mailbox.force_keyframe();
+        }
     }
 
     fn serve(
@@ -285,7 +305,11 @@ impl EncodeStage {
                     Delivery::idle(links.shared.mailbox.suspensions())
                 }
 
-                Waited::Idle => continue,
+                Waited::Idle => {
+                    self.resend_dropped_when_due(&links.shared.mailbox, Instant::now());
+                    continue;
+                }
+
                 Waited::Closed => return Ok(()),
             };
             let Delivery {
@@ -560,6 +584,7 @@ impl EncodeStage {
                 self.next_number = number.wrapping_add(1);
                 self.force_keyframe = false;
                 self.recovering = None;
+                self.resend_dropped_at = None;
 
                 if keyframe {
                     self.last_keyframe = Some(number);
@@ -585,6 +610,7 @@ impl EncodeStage {
                 links.shared.counters.frames_dropped.increment();
                 self.force_keyframe = true;
                 self.recovering = None;
+                self.resend_dropped_at = Some(Instant::now() + links.quiet_before_resend());
                 Forwarded::Dropped
             }
 
@@ -721,6 +747,51 @@ mod tests {
         assert_eq!(near, Duration::from_millis(5));
         assert_eq!(overdue, Duration::ZERO);
     }
+
+    #[test]
+    fn the_stage_waits_no_longer_than_the_resend_of_a_dropped_frame() {
+        let now = Instant::now();
+        let stage = EncodeStage {
+            resend_dropped_at: Some(now + 5 * MS),
+            ..EncodeStage::default()
+        };
+
+        assert_eq!(stage.wait_timeout(now), 5 * MS);
+        assert_eq!(stage.wait_timeout(now + 6 * MS), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_dropped_frame_forces_one_keyframe_once_its_quiet_time_is_over() {
+        let now = Instant::now();
+        let mailbox = Mailbox::new();
+        let mut stage = EncodeStage {
+            resend_dropped_at: Some(now + 5 * MS),
+            ..EncodeStage::default()
+        };
+
+        let mut forced_at = |at: Duration| {
+            stage.resend_dropped_when_due(&mailbox, now + at);
+            matches!(
+                mailbox.wait(Duration::ZERO),
+                Waited::Delivered(Delivery {
+                    frame: None,
+                    keyframe_forced: true,
+                    ..
+                })
+            )
+        };
+
+        mailbox.start();
+
+        let early = forced_at(4 * MS);
+        let due = forced_at(5 * MS);
+        let again = forced_at(6 * MS);
+
+        assert!(!early);
+        assert!(due);
+        assert!(!again);
+    }
+
     #[test]
     fn a_request_for_a_frame_before_the_last_keyframe_is_already_answered() {
         let stage = EncodeStage {
