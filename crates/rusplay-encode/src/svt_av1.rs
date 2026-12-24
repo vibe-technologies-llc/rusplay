@@ -710,6 +710,8 @@ impl VideoEncoder for SvtAv1Encoder {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::mpsc, thread, time::Duration};
+
     use rusplay_config::{SoftwareDecoderConfig, SvtAv1LogLevel, VideoEncoderConfig};
 
     use super::*;
@@ -835,6 +837,51 @@ mod tests {
             ),
             contains_sequence_header,
         );
+    }
+
+    const LONG_RUN_FRAMES: u64 = 1_000;
+
+    fn keyframes_of_a_long_run(config: VideoConfig) -> usize {
+        const PATTERNS: u64 = 16;
+        const PROGRESS_TIMEOUT: Duration = Duration::from_secs(60);
+
+        let format = config.pixel_format.or_unnegotiated();
+        let (progress, arrivals) = mpsc::channel();
+
+        thread::spawn(move || {
+            let mut encoder = crate::open(&config).unwrap();
+            let mut frames: Vec<Frame> = (0..PATTERNS)
+                .map(|index| testing::frame(format, index))
+                .collect();
+
+            for index in 0..LONG_RUN_FRAMES {
+                let frame = &mut frames[usize::try_from(index % PATTERNS).unwrap()];
+
+                frame.timestamp = Timestamp::from_micros(index * testing::FRAME_INTERVAL_MICROS);
+
+                let packet = encoder.encode(frame).unwrap().unwrap();
+
+                progress.send(packet.keyframe).unwrap();
+            }
+        });
+
+        (0..LONG_RUN_FRAMES)
+            .map(|index| {
+                arrivals
+                    .recv_timeout(PROGRESS_TIMEOUT)
+                    .unwrap_or_else(|error| panic!("no packet for frame {index}: {error}"))
+            })
+            .filter(|&keyframe| keyframe)
+            .count()
+    }
+
+    #[test]
+    fn a_long_run_never_waits_forever_for_a_packet() {
+        for levels in ["0", "2"] {
+            let config = with_params(&[("hierarchical-levels", levels)]);
+
+            assert_eq!(keyframes_of_a_long_run(config), 1);
+        }
     }
 
     #[test]

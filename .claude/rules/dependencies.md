@@ -27,7 +27,7 @@ paths:
   | NVDEC | the driver's `libcuda.so.1` (through `rusplay-cuda`) and `libnvcuvid.so.1`, loaded at run time with `libloading` through own `#[repr(C)]` declarations in `src/nvdec/ffi.rs`; nothing is linked or needed at build time | `rusplay-decode/nvdec` |
   | x264 | system `libx264` through own bindgen bindings | `rusplay-encode/x264` |
   | x265 | system `libx265` through own bindgen bindings | `rusplay-encode/x265` |
-  | SVT-AV1 | system `libSvtAv1Enc` through own bindgen bindings | `rusplay-encode/svt-av1` |
+  | SVT-AV1 | system `libSvtAv1Enc` 4.3.0 or newer through own bindgen bindings | `rusplay-encode/svt-av1` |
   | Clipboard data-control on its own connection | `wayland-client` (`system` and `dlopen`), `wayland-protocols` (`ext-data-control-v1`, staging) and `wayland-protocols-wlr` (`wlr-data-control`), the same run-time libwayland loading | `rusplay-clipboard/wayland`, enabled by `rusplay-host/input` and `rusplay-client/window` |
   | Wayland input capture on gpui's connection | `wayland-client` and `wayland-backend` (`system` and `dlopen`: libwayland-client is loaded at run time, as gpui does) | `rusplay-input/wayland` |
   | Stream subsurface on gpui's connection | the same `wayland-client` `system` and `dlopen` features | `rusplay-client/window` |

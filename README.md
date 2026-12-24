@@ -36,7 +36,7 @@ System packages needed at build time, by feature:
 |---|---|
 | `vaapi` | libva (with `libva-drm`) and libclang, which bindgen loads |
 | `pipewire` | PipeWire development files |
-| `software-encoders` | libx264, libx265, SVT-AV1 encoder (`libSvtAv1Enc`) and libclang, which bindgen loads |
+| `software-encoders` | libx264, libx265, SVT-AV1 encoder 4.3.0 or newer (`libSvtAv1Enc`) and libclang, which bindgen loads |
 | `software-asm` | `nasm` |
 
 `nvenc` and `nvdec` link nothing at build time and load the NVIDIA driver libraries at run time.

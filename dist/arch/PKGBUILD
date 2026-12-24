@@ -11,7 +11,7 @@ depends=(
   'libva'
   'libxkbcommon'
   'pipewire'
-  'svt-av1'
+  'svt-av1>=4.3.0'
   'vulkan-icd-loader'
   'wayland'
   'x264'

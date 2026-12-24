@@ -135,11 +135,13 @@ paths:
   keyframes, IDR-only random access and `rtc`; with it off the library defaults apply and frames
   may come out several calls late. In low-delay mode `svt_av1_enc_get_packet` blocks until the
   frame just sent is out, which is what keeps one frame in flight; outside it the call is polled
-  and any queued packets are returned one per `encode`. Forced keyframes are a key picture type on the input; the library's
-  `force_key_frames` stays off in both modes, because 4.2.0 refuses it with VBR (random access
-  could not open at all) and clears it in low delay
-  (`tests/svt_random_access.rs`, its own test binary so the random-access instance never shares a
-  process with the unit tests' low-delay ones, which 4.2.0 crashes on, `encode-svt-av1-flat-hang`). `set_bitrate` attaches a
+  and any queued packets are returned one per `encode`. A host cannot time that blocking call out,
+  so the build requires SVT-AV1 4.3.0 (`atleast_version` in `build.rs`, `dist/arch/PKGBUILD`):
+  4.2.0 can wait in it forever at `hierarchical_levels` 0, and it crashes when one process runs
+  encoders of different sizes or prediction structures. Forced keyframes are a key picture type
+  on the input; the library's `force_key_frames` stays off in both modes, because it is refused
+  with VBR (random access could not open at all) and cleared in low delay
+  (`tests/svt_random_access.rs`). `set_bitrate` attaches a
   `RATE_CHANGE_EVENT` to the next input picture. `threads` maps to `level_of_parallelism`
   (1 to 6, not a thread count). `svt_av1_enc_parse_parameter` does not tell an unknown key from
   a bad value, so both are `InvalidParameterValue` naming the key and value. The library's
@@ -181,11 +183,8 @@ paths:
   non-base frame" and a later USE is a no-op, so the structure must be flat (level 0), and
   low-latency mode leaves the level unset (the library resolves it to 2). An implementation with
   the VAAPI AV1 anchor policy decoded correctly through rav1d with the packets after the loss
-  dropped, but level 0 hangs `svt_av1_enc_get_packet` under CPU starvation
-  (`encode-svt-av1-flat-hang` in `docs/BUGS.md`, all library threads idle, reproduced without any
-  event), which would freeze a host, so it was removed. Upstream fixed that race in 4.3.0, and
-  level 0 stays off until the system package reaches it; `video-ltr-svt-av1` in
-  `docs/FEATURES.md` holds what to redo then.
+  dropped, but was removed because level 0 hung the 4.2.0 library; `video-ltr-svt-av1` in
+  `docs/FEATURES.md` holds what to redo on 4.3.0.
 - x265 has no reference recovery. The public API (`x265.h`, 4.3) offers `x265_encoder_intra_refresh`
   (starts a new intra refresh sweep, which needs `bIntraRefresh` and heals the picture over a
   whole sweep rather than at the next frame, so it cannot honour the contract that the next

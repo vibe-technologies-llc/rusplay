@@ -26,8 +26,13 @@ mod bindings {
         Write { path: PathBuf, source: io::Error },
     }
 
+    pub struct Package {
+        pub name: &'static str,
+        pub minimum: Option<&'static str>,
+    }
+
     pub struct Library {
-        pub packages: &'static [&'static str],
+        pub packages: &'static [Package],
         pub headers: &'static [&'static str],
         pub macro_type: MacroTypeVariation,
         pub output: &'static str,
@@ -86,10 +91,19 @@ mod bindings {
                 prefix: library.build_suffixed_prefix,
             }));
 
-        for &package in library.packages {
-            let probe = pkg_config::Config::new()
-                .probe(package)
-                .map_err(|source| BuildError::PackageNotFound { package, source })?;
+        for &Package { name, minimum } in library.packages {
+            let mut request = pkg_config::Config::new();
+
+            if let Some(minimum) = minimum {
+                request.atleast_version(minimum);
+            }
+
+            let probe = request
+                .probe(name)
+                .map_err(|source| BuildError::PackageNotFound {
+                    package: name,
+                    source,
+                })?;
 
             for path in &probe.include_paths {
                 builder = builder.clang_arg(format!("-I{}", path.display()));
@@ -120,7 +134,10 @@ fn main() -> Result<(), bindings::BuildError> {
 
     #[cfg(feature = "x264")]
     bindings::generate(&bindings::Library {
-        packages: &["x264"],
+        packages: &[bindings::Package {
+            name: "x264",
+            minimum: None,
+        }],
         headers: &["x264.h"],
         macro_type: MacroTypeVariation::Signed,
         output: "x264.rs",
@@ -130,7 +147,10 @@ fn main() -> Result<(), bindings::BuildError> {
 
     #[cfg(feature = "x265")]
     bindings::generate(&bindings::Library {
-        packages: &["x265"],
+        packages: &[bindings::Package {
+            name: "x265",
+            minimum: None,
+        }],
         headers: &["x265.h"],
         macro_type: MacroTypeVariation::Signed,
         output: "x265.rs",
@@ -140,7 +160,10 @@ fn main() -> Result<(), bindings::BuildError> {
 
     #[cfg(feature = "svt-av1")]
     bindings::generate(&bindings::Library {
-        packages: &["SvtAv1Enc"],
+        packages: &[bindings::Package {
+            name: "SvtAv1Enc",
+            minimum: Some("4.3.0"),
+        }],
         headers: &["EbSvtAv1Enc.h", "EbSvtAv1Metadata.h"],
         macro_type: MacroTypeVariation::Signed,
         output: "svt_av1.rs",
