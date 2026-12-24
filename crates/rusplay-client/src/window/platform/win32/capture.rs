@@ -57,7 +57,7 @@ impl Capture {
         window: Window,
         options: CaptureOptions,
         on_thread_start: impl FnOnce() + Send + 'static,
-        sink: impl FnMut(InputEvent) + Send + 'static,
+        sink: impl FnMut(&[InputEvent]) + Send + 'static,
     ) -> Result<Self, ClientError> {
         let subclass = AppSubclass::attach(window)?;
         let core = Arc::new(Mutex::new(CaptureCore::new(options)));

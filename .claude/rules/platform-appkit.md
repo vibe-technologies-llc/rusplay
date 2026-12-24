@@ -80,7 +80,10 @@ The macOS side of the `window/platform` seam: the same items as `platform/waylan
   `on_thread_start` first and then `CaptureCore::advance` every 10 ms (pending auto switch, Esc
   hold and tap). Both share the core behind a `parking_lot::Mutex`; `Shared::run` takes the sink
   lock before releasing the core lock, so events reach the sink in the order the core produced
-  them, whichever thread produced them.
+  them, whichever thread produced them. The sink therefore runs under that lock, and usually on
+  the app's main thread, so on macOS it only queues the events and wakes the client's input stage
+  to send them (`InputHandle::leave_to_stage`, `client.md`), where Wayland and Windows send from the
+  capture thread.
 - Only events whose `window` is gpui's window, while that window is key, are looked at. A
   `NSWindowDidResignKeyNotification` observer is `focus_lost` (release, held modifier state
   forgotten). While engaged (before or after the event) the monitor returns nil, so gpui never

@@ -61,7 +61,7 @@ impl WaylandCapture {
     pub unsafe fn attach(
         target: WaylandTarget,
         options: CaptureOptions,
-        sink: impl FnMut(InputEvent) + Send + 'static,
+        sink: impl FnMut(&[InputEvent]) + Send + 'static,
     ) -> Result<Self, InputError> {
         unsafe { Self::attach_with_thread_start(target, options, || {}, sink) }
     }
@@ -71,7 +71,7 @@ impl WaylandCapture {
         target: WaylandTarget,
         options: CaptureOptions,
         on_thread_start: impl FnOnce() + Send + 'static,
-        sink: impl FnMut(InputEvent) + Send + 'static,
+        sink: impl FnMut(&[InputEvent]) + Send + 'static,
     ) -> Result<Self, InputError> {
         let backend = unsafe { Backend::from_foreign_display(target.display.as_ptr().cast()) };
         let connection = Connection::from_backend(backend);
@@ -223,6 +223,7 @@ fn serve(
         queue
             .dispatch_pending(&mut state)
             .map_err(|error| InputError::WaylandDispatch(Box::new(error)))?;
+        state.deliver();
         connection
             .flush()
             .map_err(|error| InputError::WaylandRead(Box::new(error)))?;
@@ -341,8 +342,8 @@ mod tests {
                         surface: surface_ptr,
                     },
                     options,
-                    move |event| {
-                        sender.send(event).ok();
+                    move |events: &[InputEvent]| {
+                        sender.send(events.to_vec()).ok();
                     },
                 )
             }

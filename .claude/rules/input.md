@@ -22,8 +22,9 @@ paths:
   gamepads (`gamepad` feature), with the pointer locked in relative mode or absolute inside the
   stream rectangle (`input.pointer_mode`: `absolute`, `relative` or `auto`, switchable while
   streaming).
-- Input goes out the moment it is captured, never batched with media. The only merging is the
-  `EventCoalescer` sum of motion deltas that piled up while the previous send was in progress.
+- Input goes out the moment it is captured, sent by the capturing thread (`client.md`) and never
+  batched with media. The only merging is the `EventCoalescer` sum of motion deltas that were
+  captured in one pass or piled up while the previous send was in progress.
 - `wire` gives `InputEvent` a byte encoding for the protocol to carry: one tag byte, then
   little-endian fields, floats as raw IEEE bits, booleans as 0 or 1 (`encode_into` appends to a
   caller-owned buffer, `encoded_len` sizes it, `decode` takes exactly one event). Any other length,
@@ -585,8 +586,10 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   cursor stays hidden until gpui next changes its style or the pointer re-enters. gpui may also
   set its cursor on an enter it handles after ours, which shows the cursor again until the next
   enter.
-- Events go to the `sink` closure on the capture thread; the client passes
-  `ClientStream::input()`'s `InputHandle`. In the app that wiring is
+- Handlers collect events in `State::captured`, and the capture thread hands the `sink` closure
+  one slice per pass, after every message already read has been dispatched (`State::deliver`), so
+  motion that waited in the socket while the sink was sending is merged. The client's sink is
+  `ClientStream::input()`'s `InputHandle::send_all`, which sends from this thread. In the app that wiring is
   `StreamWindow::capture_input` (`client.md`): the capture attaches to gpui's own `wl_surface`
   (the stream subsurface has an empty input region, so all pointer and keyboard events land
   there), and `set_layout` keeps `set_region` on the letterboxed picture rectangle in that
@@ -633,7 +636,7 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   ignores both records for a slot that is not connected. Sensor and touchpad `Motion` events do
   not ask for the extra repeat datagram, and the coalescer keeps the latest sample per slot and
   sensor kind and the latest motion per slot and finger. `HeldInput::snapshot` writes them,
-  from the events the client's input stage sent. The host applies a state record with
+  from the events the client's input lane sent. The host applies a state record with
   `HeldInput::reconcile`, which turns the difference from what the host injected into events,
   releases before presses, and injects them like any other event (`input_events_repaired`
   counts them), so a lost release or press is repaired within one interval and a snapshot that
@@ -659,7 +662,7 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   is answered. Its target is the `SplitSink` of `LibeiInjector` and `VirtualGamepads`, whose
   `service` drives the injector's connection and `VirtualGamepads::poll_feedback` every 4 ms, and
   every `PadFeedback` leaves as one `ControlMessage`. `HeldInput` tracks what the host
-  injected successfully (the client's input stage tracks what it sent the same way; keys and
+  injected successfully (the client's input lane tracks what it sent the same way; keys and
   buttons are `KeySet` bitsets over evdev codes below 768, pads are `PadState`, touches a
   `TouchSet`), so that when the session ends for any reason `HeldInput::release_all` lifts every
   key, button and touch and disconnects every pad the client left held.

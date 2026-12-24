@@ -38,7 +38,7 @@ use crate::{ClientError, window::WindowTarget};
 const TICK_INTERVAL: Duration = Duration::from_millis(10);
 const THREAD_NAME: &str = "rusplay-appkit-input";
 
-type Sink = Box<dyn FnMut(InputEvent) + Send>;
+type Sink = Box<dyn FnMut(&[InputEvent]) + Send>;
 
 fn monitored_events() -> NSEventMask {
     NSEventMask::KeyDown
@@ -103,9 +103,7 @@ impl Shared {
 
         drop(core);
 
-        for event in out {
-            sink(event);
-        }
+        sink(&out);
 
         result
     }
@@ -549,7 +547,7 @@ pub(crate) unsafe fn attach_capture(
     target: &WindowTarget,
     options: CaptureOptions,
     on_thread_start: impl FnOnce() + Send + 'static,
-    sink: impl FnMut(InputEvent) + Send + 'static,
+    sink: impl FnMut(&[InputEvent]) + Send + 'static,
 ) -> Result<Capture, ClientError> {
     let main = MainThreadMarker::new().ok_or(ClientError::NotOnMainThread {
         call: "attach_capture",

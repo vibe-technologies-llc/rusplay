@@ -21,7 +21,7 @@ pub(crate) unsafe fn attach_capture(
     target: &WindowTarget,
     options: CaptureOptions,
     on_thread_start: impl FnOnce() + Send + 'static,
-    sink: impl FnMut(InputEvent) + Send + 'static,
+    sink: impl FnMut(&[InputEvent]) + Send + 'static,
 ) -> Result<Capture, ClientError> {
     let window = Window::of_target(target)?;
 

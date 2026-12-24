@@ -22,7 +22,7 @@ paths:
   | Side | `Frame` | `TimerDriven` | Default |
   |---|---|---|---|
   | Host | encode, control, the PipeWire capture loop (`rusplay-pipewire`), the injector (`rusplay-host-injector`, which runs the session's input stage) | capture (it sleeps toward the frame-rate cap's slot), send, audio, microphone | cursor, input (it only waits for the injector), the service loop |
-  | Client | decode, present, the Wayland input capture (`rusplay-wayland-input`), the window presenter with `video.present_pacing = "off"` | receive, audio, microphone, input (the repeat and snapshot deadlines), gamepad (5 ms poll), the window presenter in `latency` and `smooth` (it sleeps until a paced frame is due) | the output follower |
+  | Client | decode, present, the Wayland input capture (`rusplay-wayland-input`), the window presenter with `video.present_pacing = "off"` | receive, audio, microphone, input (the repeat and snapshot deadlines), gamepad (5 ms poll, it sends its own events), the window presenter in `latency` and `smooth` (it sleeps until a paced frame is due) | the output follower |
 
   The stage threads take their role from `thread_role(Stage)` in each crate's `session.rs`. A
   thread one of these spawns inherits its nice value (the host's quality thread from encode,
@@ -31,7 +31,7 @@ paths:
   direction, so their threads are tuned by a thread-start hook the composing crate fills:
   `PipeWireCapture::connect_with_thread_start` / `from_portal_with_thread_start` /
   `connect_streams` / `from_portal_streams` and
-  `WaylandCapture::attach_with_thread_start` take an `FnOnce() + Send` that runs first on the
+  `WaylandCapture::attach_with_thread_start` (the thread also sends the input) take an `FnOnce() + Send` that runs first on the
   new thread (`spawn_worker`, `spawn_capture`, each unit tested for the order and the thread).
 - A thread that outlives a session cannot add to that session's counter when it starts. On the
   host the PipeWire loop and the injector keep a `TuningRefusals` tally on the `CaptureFeed` and

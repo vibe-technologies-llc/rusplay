@@ -66,12 +66,14 @@ const _: () = assert!(
         && RI_MOUSE_HWHEEL == MOUSE_HWHEEL as u32
 );
 
+type Sink = Box<dyn FnMut(&[InputEvent]) + Send>;
+
 pub(super) struct WorkerLink {
     pub(super) core: Arc<Mutex<CaptureCore>>,
     pub(super) region: Arc<Mutex<Option<StreamRegion>>>,
     pub(super) gate: Arc<CursorGate>,
     pub(super) app: Window,
-    pub(super) sink: Box<dyn FnMut(InputEvent) + Send>,
+    pub(super) sink: Sink,
     pub(super) commands: Receiver<Command>,
     pub(super) stop: Arc<AtomicBool>,
 }
@@ -128,6 +130,8 @@ fn serve(
             continue;
         };
 
+        worker.deliver();
+
         while let Ok(command) = commands.try_recv() {
             worker.command(command);
         }
@@ -140,6 +144,7 @@ fn serve(
         }
 
         worker.sync();
+        worker.deliver();
     }
 
     Ok(())
@@ -258,7 +263,8 @@ pub(super) struct Worker {
     core: Arc<Mutex<CaptureCore>>,
     region: Arc<Mutex<Option<StreamRegion>>>,
     gate: Arc<CursorGate>,
-    sink: Box<dyn FnMut(InputEvent) + Send>,
+    sink: Sink,
+    captured: Vec<InputEvent>,
     app: Window,
     root: Window,
     input: MessageWindow,
@@ -278,7 +284,7 @@ impl Worker {
         region: Arc<Mutex<Option<StreamRegion>>>,
         gate: Arc<CursorGate>,
         app: Window,
-        sink: Box<dyn FnMut(InputEvent) + Send>,
+        sink: Sink,
     ) -> Result<Self, ClientError> {
         let input = MessageWindow::create()?;
 
@@ -289,6 +295,7 @@ impl Worker {
             region,
             gate,
             sink,
+            captured: Vec::new(),
             app,
             root: app.root(),
             input,
@@ -359,6 +366,7 @@ impl Worker {
         let transition = self.with_core(CaptureCore::release);
 
         self.apply(transition);
+        self.deliver();
         self.hook = None;
         self.swallowed.clear();
 
@@ -370,15 +378,14 @@ impl Worker {
     }
 
     fn with_core<R>(&mut self, act: impl FnOnce(&mut CaptureCore, &mut Vec<InputEvent>) -> R) -> R {
-        let mut out = Vec::new();
+        act(&mut self.core.lock(), &mut self.captured)
+    }
 
-        let result = act(&mut self.core.lock(), &mut out);
-
-        for event in out {
-            (self.sink)(event);
+    pub(super) fn deliver(&mut self) {
+        if !self.captured.is_empty() {
+            (self.sink)(&self.captured);
+            self.captured.clear();
         }
-
-        result
     }
 
     fn apply(&mut self, transition: Transition) {

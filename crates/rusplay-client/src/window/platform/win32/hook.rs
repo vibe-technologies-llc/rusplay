@@ -81,6 +81,10 @@ fn swallows(event: &KBDLLHOOKSTRUCT) -> bool {
             return false;
         };
 
-        worker.hooked_key(event)
+        let swallowed = worker.hooked_key(event);
+
+        worker.deliver();
+
+        swallowed
     })
 }

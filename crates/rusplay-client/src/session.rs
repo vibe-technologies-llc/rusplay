@@ -15,7 +15,7 @@ use rusplay_audio::{AudioInput, CODEC_THREAD_STACK_BYTES};
 use rusplay_clipboard::{ClipboardPolicy, ClipboardState};
 use rusplay_config::{AudioConfig, Config, InputConfig};
 use rusplay_core::Resolution;
-use rusplay_input::{InputEvent, PadFeedback, gamepad::PhysicalOptions};
+use rusplay_input::{PadFeedback, gamepad::PhysicalOptions};
 use rusplay_net::{
     PairingTiming, PeerRecord, PeerSecret, Pin, ReconnectTiming, Transport, TransportOptions,
     pair_as_client, reconnect_as_client,
@@ -34,7 +34,7 @@ use crate::{
     decode::{self, DecodeLinks},
     display::resolve_target,
     host_displays::DisplayLink,
-    input::{self, GamepadLinks, InputHandle, InputLinks, InputStage, InputTiming},
+    input::{self, GamepadLinks, InputHandle, InputLane, InputStage, InputTiming},
     live::LiveLink,
     microphone::{self, MicrophoneLinks, default_microphone},
     name::announced_name,
@@ -237,10 +237,8 @@ impl ClientSession {
 
         let paired = authenticate(&transport, host, credentials, &self.config)?;
         let transport = Arc::new(transport);
-        let (input_sender, input_events) = mpsc::channel();
 
-        let mut stream =
-            ClientStream::starting(&self.config, InputHandle::new(input_sender), paired);
+        let mut stream = ClientStream::starting(&self.config, &transport, host, paired);
 
         let decoded = Arc::clone(&stream.decoded);
         let output = open_audio(&self.config.audio)?;
@@ -312,7 +310,7 @@ impl ClientSession {
                     )?;
                 }
 
-                stream.spawn_input(&self.config.input, transport, host, input_events)?;
+                stream.spawn_input()?;
                 Ok(stream)
             }
 
@@ -409,11 +407,24 @@ pub struct ClientStream {
 }
 
 impl ClientStream {
-    fn starting(config: &Config, input: InputHandle, paired: Option<PeerSecret>) -> Self {
+    fn starting(
+        config: &Config,
+        transport: &Arc<Transport>,
+        host: SocketAddr,
+        paired: Option<PeerSecret>,
+    ) -> Self {
+        let counters = Arc::new(Counters::wanting_quality(config.video.quality_metrics));
+        let lane = InputLane::over(
+            Arc::clone(transport),
+            host,
+            InputTiming::from(&config.input),
+            Arc::clone(&counters),
+        );
+
         Self {
             stages: Vec::new(),
             stop: Arc::new(AtomicBool::new(false)),
-            counters: Arc::new(Counters::wanting_quality(config.video.quality_metrics)),
+            counters,
             tuning: ThreadTuning::from_config(&config.network),
             target: Arc::new(Mutex::new(None)),
             decoded: Arc::new(Slot::new()),
@@ -425,7 +436,7 @@ impl ClientStream {
                 config.video.resolution,
             )),
             cursor: LatestCursor::new(),
-            input,
+            input: InputHandle::new(lane),
             gamepads_done: Arc::new(AtomicBool::new(true)),
             clipboard: ClipboardState::Off,
             paired,
@@ -656,25 +667,12 @@ impl ClientStream {
         })
     }
 
-    fn spawn_input(
-        &mut self,
-        config: &InputConfig,
-        transport: Arc<Transport>,
-        host: SocketAddr,
-        events: mpsc::Receiver<InputEvent>,
-    ) -> Result<(), ClientError> {
-        let links = InputLinks {
-            events,
+    fn spawn_input(&mut self) -> Result<(), ClientError> {
+        let stage = InputStage {
+            lane: self.input.lane(),
             gamepads_done: Arc::clone(&self.gamepads_done),
             stop: Arc::clone(&self.stop),
-            counters: Arc::clone(&self.counters),
         };
-        let timing = InputTiming {
-            resend_delay: Duration::from_millis(u64::from(config.resend_delay_ms)),
-            snapshot_interval: Duration::from_millis(u64::from(config.snapshot_interval_ms)),
-        };
-
-        let stage = InputStage::new(transport, host, timing, links);
 
         self.spawn(Stage::Input, None, move || stage.run())
     }

@@ -101,8 +101,8 @@ paths:
   the audio and microphone threads as `ThreadRole::TimerDriven` as well, so a decode thread busy
   with a software decoder or a VAAPI readback cannot keep them at the default nice and starve the
   playback ring. The input stage (it sleeps toward the repeat and snapshot deadlines) and the
-  gamepad stage (5 ms poll) are `ThreadRole::TimerDriven` too: an input event crosses them on
-  its way to the socket and must not wait behind that decode thread either. A refused request
+  gamepad stage (5 ms poll, and it sends its own events) are `ThreadRole::TimerDriven` too: input
+  must not wait behind that decode thread either. A refused request
   leaves the thread at its default and is counted in `ClientStats::thread_priority_failures`,
   which also takes what the sink's own thread was refused (`FrameSink::thread_priority_failures`,
   read once at connect; the window's presenter, below) and the Wayland input capture thread's
@@ -346,21 +346,37 @@ paths:
   slow stage lets the capture ring drop its newest frames (`microphone_overruns`), and a starved
   source sends nothing and consumes no number. `MicrophoneEncoder` is the testable core. A
   source or send error ends the stage and with it the stream.
-- Input (`input.rs`): `ClientStream::input()` returns a cloneable `InputHandle` whose `send`
-  queues an `InputEvent` for the input stage. The stage, started once the host answered the
-  hello (so gamepad `Connected` events are not lost), owns a clone of the `Arc<Transport>` that
-  the receive stage also uses (`send_to` takes `&self`), coalesces what has queued up
-  (`EventCoalescer`), packs it with `InputPacketer` into `StreamKind::Input` datagrams within
-  `Transport::max_datagram_len` and sends them straight away. `InputPacketer` is pure: it splits
-  a batch into sections of at most half the datagram budget, repeats the previous section in
-  every datagram and emits the empty repeat datagram after state changes
-  (`input.resend_delay_ms`). The stage feeds every event it sends to a `HeldInput` and, every
-  `input.snapshot_interval_ms` and in a back-off after each state change (`SnapshotSchedule`,
-  `input.md`), packs its `snapshot` records with `InputPacketer::pack_state`
-  into datagrams of the same sequence (`input_snapshots_sent`), so the host can repair a key
-  whose release was lost with its repeat. The stage's wait ends at the repeat or the snapshot,
-  whichever is due first. A send error ends the input stage and with
-  it the stream; the gamepad stage never returns an error.
+- Input (`input.rs`): `ClientStream::input()` returns a cloneable `InputHandle` over the stream's
+  `InputLane`. **The thread that captured the events sends them**: `send` and `send_all` queue them
+  in the lane's `EventCoalescer` under its mutex and, when nobody else is sending, pack and send
+  what is queued before they return, so pointer motion wakes no other client thread.
+  - One thread sends at a time (`LaneState::sending`), and the mutex is released around
+    `Transport::send_to`. Events that arrive meanwhile are only queued, their caller returns at
+    once, and the sender packs them as its next pass, so motion that piles up behind a slow send
+    leaves summed in one event. The queue order is the send order, whichever threads capture.
+  - A caller passes everything it captured together to one `send_all`, because that is what merges
+    the events that waited in the compositor's socket while the capturing thread itself was
+    sending.
+  - `Outbound` holds what is due: the queued events, the repeat datagram and the snapshot
+    (`pack_due`). It packs with `InputPacketer` into `StreamKind::Input` datagrams within
+    `Transport::max_datagram_len`. `InputPacketer` is pure: it splits
+    a batch into sections of at most half the datagram budget, repeats the previous section in
+    every datagram and emits the empty repeat datagram after state changes
+    (`input.resend_delay_ms`). Every event sent feeds a `HeldInput` and, every
+    `input.snapshot_interval_ms` and in a back-off after each state change (`SnapshotSchedule`,
+    `input.md`), its `snapshot` records go through `InputPacketer::pack_state`
+    into datagrams of the same sequence (`input_snapshots_sent`), so the host can repair a key
+    whose release was lost with its repeat.
+  - The input stage is left with the timers. It opens the lane once the host answered the hello
+    (what was queued before, such as a gamepad's `Connected`, goes out then), sleeps on the lane's
+    condition variable until the repeat or the snapshot, at most `IDLE_WAKE`, and sends what is
+    due. A sender wakes it only when it brought a deadline forward (`stage_wakes_at`), which a
+    state change does and motion does not. A deadline that passes while another thread sends is
+    handled by that thread's next pass. A send error closes the lane and ends the input stage and
+    with it the stream, whichever thread met it; `send` returns false from then on. The gamepad
+    stage never returns an error.
+  - `InputHandle::leave_to_stage` queues and wakes the stage instead. Only the macOS capture uses
+    it, because it runs on the app's main thread and under a lock (`platform-appkit.md`).
 - The gamepad stage drives `PhysicalGamepads` (5 ms poll, which also bounds how long a rumble
   command or a stop waits), sends its events through the same `InputHandle`, and applies
   `PadFeedback`s from a channel. The receive stage fills that channel from
@@ -370,7 +386,7 @@ paths:
   such LED, hidraw node or pad), and in `feedback_failures` when it failed; `gamepad_failures`
   counts the stage's own poll failure. None is
   fatal to the stream. On the way out it sends `Disconnected` for every pad, and the input stage
-  waits for it (`gamepads_done`) before its final drain so the host's virtual pads go away.
+  waits for it (`gamepads_done`) before its final send so the host's virtual pads go away.
   `ClientStats` gains `input_packets_sent`, `input_events_sent`, `rumble_commands`,
   `rumble_failures`, `feedback_commands`, `feedback_dropped`, `feedback_failures` and `gamepad_failures`.
 - `ClientStats` copies the output's `underruns`, `trims` and `overflows` after every packet.

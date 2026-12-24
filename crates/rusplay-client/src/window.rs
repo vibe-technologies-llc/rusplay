@@ -24,7 +24,10 @@ use rusplay_config::{
     PresentPacing, VideoDecoderConfig,
 };
 use rusplay_core::Resolution;
-use rusplay_input::capture::{ActivePointer, CaptureOptions, ClientAction, EscapeHold};
+use rusplay_input::{
+    InputEvent,
+    capture::{ActivePointer, CaptureOptions, ClientAction, EscapeHold},
+};
 use rusplay_priority::{ThreadRole, ThreadTuning};
 use rusplay_scale::ColorVolume;
 
@@ -37,7 +40,8 @@ pub use crate::window::{
     presentation::PresentationStats,
 };
 use crate::{
-    ClientError, ClientStream, DisplayImage, FrameSink, Gpu, LatestCursor, PresentedFrame, Stage,
+    ClientError, ClientStream, DisplayImage, FrameSink, Gpu, InputHandle, LatestCursor,
+    PresentedFrame, Stage,
     cursor::CursorWatcher,
     display::resolve_target,
     stats::Counter,
@@ -380,9 +384,7 @@ impl StreamWindow {
                 &self.target,
                 CaptureOptions::from(input),
                 stream.thread_start(INPUT_CAPTURE_ROLE),
-                move |event| {
-                    handle.send(event);
-                },
+                move |events: &[InputEvent]| hand_over(&handle, events),
             )
         }?;
 
@@ -514,6 +516,16 @@ impl Drop for StreamWindow {
     fn drop(&mut self) {
         self.shut_down().ok();
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hand_over(handle: &InputHandle, events: &[InputEvent]) {
+    handle.send_all(events.iter().copied());
+}
+
+#[cfg(target_os = "macos")]
+fn hand_over(handle: &InputHandle, events: &[InputEvent]) {
+    handle.leave_to_stage(events.iter().copied());
 }
 
 fn display_for(config: &Config, surface: &Surface) -> Result<Display, ClientError> {

@@ -45,6 +45,8 @@ const CURSOR_SHAPE_VERSIONS: std::ops::RangeInclusive<u32> = 1..=2;
 const WHEEL_UNITS_PER_NOTCH: f64 = 10.0;
 const VALUE120_PER_NOTCH: f64 = 120.0;
 
+type Sink = Box<dyn FnMut(&[InputEvent]) + Send>;
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Command {
     Engage,
@@ -62,7 +64,8 @@ struct ScrollFrame {
 
 pub(super) struct State {
     core: Arc<Mutex<CaptureCore>>,
-    sink: Box<dyn FnMut(InputEvent) + Send>,
+    sink: Sink,
+    captured: Vec<InputEvent>,
     surface: WlSurface,
     handle: QueueHandle<State>,
     seat: WlSeat,
@@ -90,7 +93,7 @@ impl State {
         handle: &QueueHandle<State>,
         surface: WlSurface,
         core: Arc<Mutex<CaptureCore>>,
-        sink: Box<dyn FnMut(InputEvent) + Send>,
+        sink: Sink,
     ) -> Result<Self, InputError> {
         let missing = |interface| {
             move |source: BindError| InputError::WaylandGlobalMissing {
@@ -129,6 +132,7 @@ impl State {
         Ok(Self {
             core,
             sink,
+            captured: Vec::new(),
             surface,
             handle: handle.clone(),
             seat,
@@ -152,13 +156,11 @@ impl State {
     }
 
     pub(super) fn command(&mut self, command: Command) {
-        let mut out = Vec::new();
-
         let transition = {
             let mut core = self.core.lock();
             match command {
                 Command::Engage => core.engage(),
-                Command::Release => core.release(&mut out),
+                Command::Release => core.release(&mut self.captured),
 
                 Command::SetMode(mode) => {
                     core.set_mode(mode);
@@ -179,31 +181,25 @@ impl State {
 
         self.apply(transition);
         self.sync_pointer_lock();
-        self.deliver(out);
     }
 
     pub(super) fn tick(&mut self) {
         let now = Instant::now();
-        let mut out = Vec::new();
 
-        let advance = self.core.lock().advance(now, &mut out);
+        let advance = self.with_core(|core, out| core.advance(now, out));
 
         self.apply(advance.transition);
 
         if advance.switched {
             self.sync_pointer_lock();
         }
-
-        self.deliver(out);
     }
 
     pub(super) fn shutdown(&mut self) {
-        let mut out = Vec::new();
-
-        let transition = self.core.lock().release(&mut out);
+        let transition = self.with_core(CaptureCore::release);
 
         self.apply(transition);
-        self.deliver(out);
+        self.deliver();
 
         if let Some(relative) = self.relative.take() {
             relative.destroy();
@@ -239,18 +235,13 @@ impl State {
     }
 
     fn with_core<R>(&mut self, act: impl FnOnce(&mut CaptureCore, &mut Vec<InputEvent>) -> R) -> R {
-        let mut out = Vec::new();
-
-        let result = act(&mut self.core.lock(), &mut out);
-
-        self.deliver(out);
-
-        result
+        act(&mut self.core.lock(), &mut self.captured)
     }
 
-    fn deliver(&mut self, events: Vec<InputEvent>) {
-        for event in events {
-            (self.sink)(event);
+    pub(super) fn deliver(&mut self) {
+        if !self.captured.is_empty() {
+            (self.sink)(&self.captured);
+            self.captured.clear();
         }
     }
 

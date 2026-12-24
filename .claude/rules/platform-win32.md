@@ -70,7 +70,10 @@ capture"); this file records only what differs on Windows and why.
   keyboard messages because `RIDEV_NOLEGACY` is not set.
 - The thread waits in `MsgWaitForMultipleObjectsEx` (`QS_ALLINPUT`, `MWMO_INPUTAVAILABLE`) for at
   most the 10 ms tick, drains its queue, applies commands, ticks the core (`set_locks`, then
-  `advance`: auto pointer switch and the Esc hold) and then `sync`s the OS state. Commands
+  `advance`: auto pointer switch and the Esc hold) and then `sync`s the OS state. Events collect in
+  `Worker::captured` and go to the sink as one slice after the queue is drained, at the end of the
+  pass and at the end of a hook call (`Worker::deliver`); the sink sends them from this thread
+  (`InputHandle::send_all`, `client.md`). Commands
   (`Release`, `SetMode`, `CycleMode`, `HostCursor`) and `CursorObserver::observe` go over a
   channel exactly like `HostCursorObserver`.
 - Input counts only while gpui's top-level window (`GetAncestor(GA_ROOT)`) is the foreground
