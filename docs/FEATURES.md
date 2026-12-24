@@ -13,7 +13,6 @@
 # Windows and macOS
 - [M] `host-windows-window-capture`: capture one window on Windows (`capture.source = "window"`, refused today with `SourceUnavailable`) through Windows Graphics Capture, with the window's own size following
 - [L] `host-windows-virtual-output`: a virtual display on Windows for `capture.source = "virtual"` (an IddCx indirect display driver sized to the client's `Display`), refused today with `SourceUnavailable`
-- [S] `hostd-windows-autostart`: start `rusplay-hostd` at logon on Windows (a per-user scheduled task or a Run key, the counterpart of the systemd user unit) and document it
 - [M] `host-windows-encode-d3d11`: zero-copy input to Media Foundation: hand the GPU pipeline's converted NV12/P010 frame (the D3D12 shared memory NVENC already takes, `platform-windows-host.md`) to the transform through an `IMFDXGIDeviceManager` (`MF_SA_D3D11_AWARE`, samples from `MFCreateDXGISurfaceBuffer`), with `device::device_input` answering for it, so the Media Foundation path stops reading back to the CPU
 - [L] `host-macos-capture`: capture on macOS through ScreenCaptureKit into `Frame`s (IOSurface-backed, handed to VideoToolbox without a copy), the colour description from the display's colour space, the screen recording permission prompt and its failure as a specific error
 - [L] `host-macos-encode`: VideoToolbox H.264, HEVC (Main, Main10, 4:2:2 where the hardware offers it) with low-latency rate control and forced keyframes, behind the encoder trait

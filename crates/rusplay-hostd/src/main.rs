@@ -1,3 +1,5 @@
+#[cfg(any(windows, test))]
+mod autostart;
 mod cli;
 mod config;
 mod control;
@@ -23,6 +25,8 @@ use rusplay_config::{Config, ConfigEnvironment, ConfigError};
 use rusplay_host::{HostError, HostService, PeerStore};
 use thiserror::Error;
 
+#[cfg(windows)]
+use crate::{autostart::AutostartError, cli::AutostartAction};
 use crate::{
     cli::{CliError, Command, ConfigAction, HELP, PeersAction, VERSION},
     control::{ControlError, Request},
@@ -49,6 +53,9 @@ enum HostdError {
     PinFile(#[from] PinFileError),
     #[error(transparent)]
     Control(#[from] ControlError),
+    #[cfg(windows)]
+    #[error(transparent)]
+    Autostart(#[from] AutostartError),
 }
 
 fn main() -> ExitCode {
@@ -72,6 +79,8 @@ fn run() -> Result<(), HostdError> {
     match cli::parse(env::args_os().skip(1))? {
         Command::Help => {
             print!("{HELP}");
+            #[cfg(windows)]
+            print!("{}", cli::WINDOWS_HELP);
             Ok(())
         }
 
@@ -85,6 +94,14 @@ fn run() -> Result<(), HostdError> {
         Command::Config { config, action } => manage_config(config, action),
         Command::Pin { config } => show_pin(&load_config(config)?),
         Command::Control { config, request } => send_request(&load_config(config)?, &request),
+        #[cfg(windows)]
+        Command::Autostart { config, action } => manage_autostart(config.as_deref(), action),
+
+        #[cfg(windows)]
+        Command::Background { config } => {
+            autostart::detach()?;
+            serve(&load_config(config)?)
+        }
     }
 }
 
@@ -99,6 +116,21 @@ fn manage_config(path: Option<PathBuf>, action: ConfigAction) -> Result<(), Host
             println!("{}", config::check(&source)?);
         }
     }
+
+    Ok(())
+}
+
+#[cfg(windows)]
+fn manage_autostart(config: Option<&Path>, action: AutostartAction) -> Result<(), HostdError> {
+    let config = config.map(autostart::absolute).transpose()?;
+
+    if action == AutostartAction::Install
+        && let Some(path) = &config
+    {
+        Config::load(path)?;
+    }
+
+    autostart::run(action, config.as_deref())?;
 
     Ok(())
 }

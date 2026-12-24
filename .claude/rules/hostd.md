@@ -90,7 +90,8 @@ paths:
   when it is absent). `dist/systemd/rusplay-hostd.service` is a user unit
   (`PartOf=graphical-session.target`, `Restart=on-failure`) expecting the binary at
   `/usr/bin/rusplay-hostd`; the portal grant already survives restarts through
-  `capture.restore_token_file`.
+  `capture.restore_token_file`. Its Windows counterpart is `autostart install`
+  (`platform-windows-host.md`).
 - `control.rs` and `control_server.rs` are the control socket, over `endpoint.rs`: a Unix socket
   (`endpoint/unix.rs`) on Linux, a token-guarded loopback TCP port (`endpoint/windows.rs`,
   `control.endpoint`, and `%LOCALAPPDATA%` as the runtime directory when `XDG_RUNTIME_DIR` is

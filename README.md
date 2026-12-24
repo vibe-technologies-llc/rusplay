@@ -56,6 +56,12 @@ It needs no system packages beyond the platform's Rust toolchain. Nothing but AV
 yet, so the host must stream AV1. The Windows and macOS clients are built and tested in CI but
 have not been run on real machines yet.
 
+On Windows, `rusplay-hostd autostart install` starts the host at your logon, without administrator
+rights or a console window; add `--config <PATH>` to carry a config file. Its output goes to
+`%LOCALAPPDATA%\rusplay\hostd.log`, and `rusplay-hostd new-pin` prints a pairing PIN.
+`rusplay-hostd autostart status` shows the entry and `autostart remove` deletes it. Run `install`
+again after moving the executable.
+
 ### Arch Linux
 
 `dist/arch/PKGBUILD` packages the checkout it sits in, uncommitted changes included: both

@@ -5263,6 +5263,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-plasma",
  "wgpu",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

@@ -50,6 +50,22 @@ Without --config the first of these that exists is used, otherwise the built-in 
   ~/.config/rusplay/host.toml
 ";
 
+#[cfg(windows)]
+pub const WINDOWS_HELP: &str = "\
+Start at logon (this user only, no administrator rights):
+  rusplay-hostd [--config PATH] autostart install
+                       Start the daemon at every logon, with this executable and config file.
+                       It runs without a console window and writes its output to
+                       %LOCALAPPDATA%\\rusplay\\hostd.log; `new-pin` prints a pairing PIN.
+                       Running it again replaces the entry.
+  rusplay-hostd autostart status
+                       Print whether the entry exists, its command line and the log path
+  rusplay-hostd autostart remove
+                       Delete the entry and the log. A running daemon keeps running.
+  rusplay-hostd [--config PATH] --background
+                       What the entry runs: serve without the console, logging to the file
+";
+
 pub const VERSION: &str = concat!("rusplay-hostd ", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Error)]
@@ -72,6 +88,23 @@ pub enum CliError {
     UnknownConfigAction(String),
     #[error("unexpected argument {0:?}")]
     UnexpectedArgument(String),
+    #[cfg(windows)]
+    #[error("autostart needs an action, install, remove or status")]
+    AutostartActionMissing,
+    #[cfg(windows)]
+    #[error("unknown autostart action {0:?}")]
+    UnknownAutostartAction(String),
+    #[cfg(windows)]
+    #[error("--background takes no command")]
+    BackgroundWithCommand,
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutostartAction {
+    Install,
+    Remove,
+    Status,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +139,15 @@ pub enum Command {
         config: Option<PathBuf>,
         request: Request,
     },
+    #[cfg(windows)]
+    Autostart {
+        config: Option<PathBuf>,
+        action: AutostartAction,
+    },
+    #[cfg(windows)]
+    Background {
+        config: Option<PathBuf>,
+    },
     Help,
     Version,
 }
@@ -118,6 +160,8 @@ where
     let mut parser = Parser::from_args(args);
     let mut config = None;
     let mut words = Vec::new();
+    #[cfg(windows)]
+    let mut background = false;
 
     while let Some(arg) = parser.next()? {
         match arg {
@@ -132,9 +176,21 @@ where
                 config = Some(PathBuf::from(parser.value()?));
             }
 
+            #[cfg(windows)]
+            Arg::Long("background") => background = true,
+
             Arg::Value(word) => words.push(word.string()?),
             other => return Err(other.unexpected().into()),
         }
+    }
+
+    #[cfg(windows)]
+    if background {
+        return if words.is_empty() {
+            Ok(Command::Background { config })
+        } else {
+            Err(CliError::BackgroundWithCommand)
+        };
     }
 
     let mut words = words.into_iter();
@@ -145,6 +201,11 @@ where
 
     if command == "config" {
         return parse_config(config, words);
+    }
+
+    #[cfg(windows)]
+    if command == "autostart" {
+        return parse_autostart(config, words);
     }
 
     if command == "pin" {
@@ -176,6 +237,26 @@ where
     }
 
     Ok(Command::Peers { config, action })
+}
+
+#[cfg(windows)]
+fn parse_autostart(
+    config: Option<PathBuf>,
+    mut words: impl Iterator<Item = String>,
+) -> Result<Command, CliError> {
+    let action = match words.next().as_deref() {
+        None => return Err(CliError::AutostartActionMissing),
+        Some("install") => AutostartAction::Install,
+        Some("remove") => AutostartAction::Remove,
+        Some("status") => AutostartAction::Status,
+        Some(other) => return Err(CliError::UnknownAutostartAction(other.to_owned())),
+    };
+
+    if let Some(extra) = words.next() {
+        return Err(CliError::UnexpectedArgument(extra));
+    }
+
+    Ok(Command::Autostart { config, action })
 }
 
 fn control_request(
@@ -467,6 +548,43 @@ mod tests {
         let error = parse_strs(&["-c", "a.toml", "-c", "b.toml"]).unwrap_err();
 
         assert!(matches!(error, CliError::ConfigRepeated));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn autostart_actions_and_the_background_flag_parse() {
+        assert_eq!(
+            parse_strs(&["-c", "a.toml", "autostart", "install"]).unwrap(),
+            Command::Autostart {
+                config: Some(PathBuf::from("a.toml")),
+                action: AutostartAction::Install
+            }
+        );
+        assert_eq!(
+            parse_strs(&["autostart", "remove"]).unwrap(),
+            Command::Autostart {
+                config: None,
+                action: AutostartAction::Remove
+            }
+        );
+        assert_eq!(
+            parse_strs(&["--background", "--config", "a.toml"]).unwrap(),
+            Command::Background {
+                config: Some(PathBuf::from("a.toml"))
+            }
+        );
+        assert!(matches!(
+            parse_strs(&["autostart"]),
+            Err(CliError::AutostartActionMissing)
+        ));
+        assert!(matches!(
+            parse_strs(&["autostart", "on"]),
+            Err(CliError::UnknownAutostartAction(word)) if word == "on"
+        ));
+        assert!(matches!(
+            parse_strs(&["--background", "status"]),
+            Err(CliError::BackgroundWithCommand)
+        ));
     }
 
     #[test]

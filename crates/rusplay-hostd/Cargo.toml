@@ -31,6 +31,10 @@ rustix = { workspace = true, features = ["net", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 getrandom = { workspace = true, features = ["std"] }
+windows-sys = {
+    workspace = true,
+    features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Registry"]
+}
 
 [[test]]
 name = "nested"

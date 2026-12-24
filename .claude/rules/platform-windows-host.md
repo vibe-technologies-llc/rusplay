@@ -9,6 +9,8 @@ paths:
   - "crates/rusplay-host/src/desktop.rs"
   - "crates/rusplay-host/src/gpu.rs"
   - "crates/rusplay-hostd/src/endpoint/**"
+  - "crates/rusplay-hostd/src/autostart*"
+  - "crates/rusplay-hostd/src/autostart/**"
   - "crates/rusplay-encode/src/nvenc/**"
 ---
 
@@ -109,3 +111,27 @@ under Wine and the code cross-lints with `cargo xwin`.
   `NotASocket` when it does not parse). The rest of the protocol is `hostd.md`'s.
 - The runtime directory for the PIN file and the endpoint is `XDG_RUNTIME_DIR` when absolute,
   else `%LOCALAPPDATA%`, each followed by `rusplay/`.
+
+## Start at logon (`rusplay-hostd/src/autostart/`)
+
+- `rusplay-hostd autostart install|status|remove` manages one value, `rusplay-hostd`, under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, through the registry API: per user, no
+  administrator rights, nothing enabled unless asked. A Run key over a scheduled task: it needs no
+  COM and runs in the interactive session capture needs, and gives up restarting a daemon that
+  failed.
+- The value is `"<this exe>" --background [--config "<path>"]`, quoted by the
+  `CommandLineToArgvW` rules (`command_line`, pure and unit tested on every platform). `install`
+  makes the config path absolute and loads it first, and refuses a command over the 260 characters
+  Windows documents for a Run value (`CommandTooLong`). Installing again replaces the value.
+- `--background` points stdout and stderr at `%LOCALAPPDATA%\rusplay\hostd.log` (the runtime
+  directory of the PIN file; emptied at each start, then appended to) and calls `FreeConsole`, so
+  no console window stays. The program is a console one, so a window can show for an instant at
+  logon. The log takes the place of journald and holds the pairing PINs the daemon prints, under
+  the same per-user ACL as the control endpoint; `new-pin` prints one without reading it.
+- `remove` deletes the value, the `StartupApproved\Run` value Task Manager writes beside it when
+  the entry is switched off there, and the log. `status` does not read that switch, and neither
+  does `install` clear it. A running daemon is left running.
+- Only cross-linted and run under Wine: the registry round trip, the three commands, and the
+  stored command line started by `wineboot` with spaces in both paths, its error reaching the log.
+  Not seen on real Windows: the logon start itself, the console flash, and whether Windows
+  Terminal as the default terminal closes its tab on `FreeConsole`.
