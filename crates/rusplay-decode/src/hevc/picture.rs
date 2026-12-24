@@ -17,39 +17,11 @@ const MAX_CHROMA_QP_OFFSETS_MINUS1: u32 = 5;
 const EXTENSION_FOUR_BITS: usize = 4;
 
 #[derive(Debug)]
-#[allow(clippy::struct_excessive_bools)]
 pub(super) struct PictureParameters {
     pub(super) sequence: Rc<SequenceParameters>,
     pub(super) dependent_slice_segments_enabled: bool,
     pub(super) output_flag_present: bool,
     pub(super) extra_slice_header_bits: usize,
-    pub(super) cabac_init_present: bool,
-    pub(super) default_l0_references_minus1: u32,
-    pub(super) default_l1_references_minus1: u32,
-    pub(super) slice_chroma_qp_offsets_present: bool,
-    pub(super) weighted_prediction: bool,
-    pub(super) weighted_bi_prediction: bool,
-    pub(super) tiles_enabled: bool,
-    pub(super) entropy_coding_sync_enabled: bool,
-    pub(super) tile_columns_minus1: u32,
-    pub(super) tile_rows_minus1: u32,
-    pub(super) loop_filter_across_slices_enabled: bool,
-    pub(super) deblocking_filter_override_enabled: bool,
-    pub(super) deblocking_filter_disabled: bool,
-    pub(super) lists_modification_present: bool,
-    pub(super) chroma_qp_offset_list_enabled: bool,
-    pub(super) current_picture_reference_enabled: bool,
-    pub(super) slice_act_qp_offsets_present: bool,
-}
-
-struct Tiles {
-    columns_minus1: u32,
-    rows_minus1: u32,
-}
-
-struct ScreenContentExtension {
-    current_picture_reference_enabled: bool,
-    slice_act_qp_offsets_present: bool,
 }
 
 fn scan_tile_sizes(
@@ -73,7 +45,7 @@ fn scan_tile_sizes(
     Ok(())
 }
 
-fn scan_tiles(bits: &mut Bits, sequence: &SequenceParameters) -> Result<Tiles, Stop> {
+fn scan_tiles(bits: &mut Bits, sequence: &SequenceParameters) -> Result<(), Stop> {
     let columns_minus1 = bits.unsigned_max(sequence.width_in_ctbs - 1)?;
     let rows_minus1 = bits.unsigned_max(sequence.height_in_ctbs - 1)?;
 
@@ -106,15 +78,10 @@ fn scan_tiles(bits: &mut Bits, sequence: &SequenceParameters) -> Result<Tiles, S
         )?;
     }
 
-    bits.skip(1)?;
-
-    Ok(Tiles {
-        columns_minus1,
-        rows_minus1,
-    })
+    bits.skip(1)
 }
 
-fn scan_range_extension(bits: &mut Bits, transform_skip_enabled: bool) -> Result<bool, Stop> {
+fn scan_range_extension(bits: &mut Bits, transform_skip_enabled: bool) -> Result<(), Stop> {
     if transform_skip_enabled {
         bits.unsigned()?;
     }
@@ -137,18 +104,17 @@ fn scan_range_extension(bits: &mut Bits, transform_skip_enabled: bool) -> Result
     bits.unsigned()?;
     bits.unsigned()?;
 
-    Ok(chroma_qp_offset_list_enabled)
+    Ok(())
 }
 
 fn scan_screen_content_extension(
     bits: &mut Bits,
     sequence: &SequenceParameters,
-) -> Result<ScreenContentExtension, Stop> {
-    let current_picture_reference_enabled = bits.bit()?;
-    let mut slice_act_qp_offsets_present = false;
+) -> Result<(), Stop> {
+    bits.skip(1)?;
 
     if bits.bit()? {
-        slice_act_qp_offsets_present = bits.bit()?;
+        bits.skip(1)?;
 
         for _ in 0..3 {
             bits.signed()?;
@@ -186,10 +152,7 @@ fn scan_screen_content_extension(
         }
     }
 
-    Ok(ScreenContentExtension {
-        current_picture_reference_enabled,
-        slice_act_qp_offsets_present,
-    })
+    Ok(())
 }
 
 pub(super) fn scan_picture_parameter_set(
@@ -209,10 +172,9 @@ pub(super) fn scan_picture_parameter_set(
 
     bits.skip(1)?;
 
-    let cabac_init_present = bits.bit()?;
-
-    let default_l0_references_minus1 = bits.unsigned_max(MAX_DEFAULT_REFERENCES_MINUS1)?;
-    let default_l1_references_minus1 = bits.unsigned_max(MAX_DEFAULT_REFERENCES_MINUS1)?;
+    bits.skip(1)?;
+    bits.unsigned_max(MAX_DEFAULT_REFERENCES_MINUS1)?;
+    bits.unsigned_max(MAX_DEFAULT_REFERENCES_MINUS1)?;
 
     bits.signed()?;
     bits.skip(1)?;
@@ -226,31 +188,22 @@ pub(super) fn scan_picture_parameter_set(
     bits.signed()?;
     bits.signed()?;
 
-    let slice_chroma_qp_offsets_present = bits.bit()?;
-    let weighted_prediction = bits.bit()?;
-    let weighted_bi_prediction = bits.bit()?;
+    bits.skip(4)?;
+
+    let tiles_enabled = bits.bit()?;
 
     bits.skip(1)?;
 
-    let tiles_enabled = bits.bit()?;
-    let entropy_coding_sync_enabled = bits.bit()?;
-
-    let mut tiles = Tiles {
-        columns_minus1: 0,
-        rows_minus1: 0,
-    };
-
     if tiles_enabled {
-        tiles = scan_tiles(bits, &sequence)?;
+        scan_tiles(bits, &sequence)?;
     }
 
-    let loop_filter_across_slices_enabled = bits.bit()?;
-    let mut deblocking_filter_override_enabled = false;
-    let mut deblocking_filter_disabled = false;
+    bits.skip(1)?;
 
     if bits.bit()? {
-        deblocking_filter_override_enabled = bits.bit()?;
-        deblocking_filter_disabled = bits.bit()?;
+        bits.skip(1)?;
+
+        let deblocking_filter_disabled = bits.bit()?;
 
         if !deblocking_filter_disabled {
             bits.signed()?;
@@ -262,20 +215,13 @@ pub(super) fn scan_picture_parameter_set(
         scan_scaling_list_data(bits)?;
     }
 
-    let lists_modification_present = bits.bit()?;
-
+    bits.skip(1)?;
     bits.unsigned()?;
     bits.skip(1)?;
 
-    let mut chroma_qp_offset_list_enabled = false;
-    let mut screen_content = ScreenContentExtension {
-        current_picture_reference_enabled: false,
-        slice_act_qp_offsets_present: false,
-    };
-
     if bits.bit()? {
         if bits.bit()? {
-            chroma_qp_offset_list_enabled = scan_range_extension(bits, transform_skip_enabled)?;
+            scan_range_extension(bits, transform_skip_enabled)?;
         }
 
         if bits.bit()? || bits.bit()? {
@@ -283,7 +229,7 @@ pub(super) fn scan_picture_parameter_set(
         }
 
         if bits.bit()? {
-            screen_content = scan_screen_content_extension(bits, &sequence)?;
+            scan_screen_content_extension(bits, &sequence)?;
         }
 
         bits.skip(EXTENSION_FOUR_BITS)?;
@@ -296,23 +242,6 @@ pub(super) fn scan_picture_parameter_set(
             dependent_slice_segments_enabled,
             output_flag_present,
             extra_slice_header_bits,
-            cabac_init_present,
-            default_l0_references_minus1,
-            default_l1_references_minus1,
-            slice_chroma_qp_offsets_present,
-            weighted_prediction,
-            weighted_bi_prediction,
-            tiles_enabled,
-            entropy_coding_sync_enabled,
-            tile_columns_minus1: tiles.columns_minus1,
-            tile_rows_minus1: tiles.rows_minus1,
-            loop_filter_across_slices_enabled,
-            deblocking_filter_override_enabled,
-            deblocking_filter_disabled,
-            lists_modification_present,
-            chroma_qp_offset_list_enabled,
-            current_picture_reference_enabled: screen_content.current_picture_reference_enabled,
-            slice_act_qp_offsets_present: screen_content.slice_act_qp_offsets_present,
         },
     ))
 }

@@ -42,10 +42,7 @@ const TIMING_WORD_BITS: usize = 32;
 const VPS_ID_BITS: usize = 4;
 
 #[derive(Debug)]
-#[allow(clippy::struct_excessive_bools)]
 pub(super) struct SequenceParameters {
-    pub(super) chroma_format_idc: u32,
-    pub(super) chroma_array_type: u32,
     pub(super) bit_depth_luma_minus8: u32,
     pub(super) bit_depth_chroma_minus8: u32,
     pub(super) width_in_ctbs: u32,
@@ -54,11 +51,8 @@ pub(super) struct SequenceParameters {
     pub(super) max_dec_pic_buffering_minus1: u8,
     pub(super) short_term_sets: Vec<ShortTermSet>,
     pub(super) long_term_present: bool,
-    pub(super) long_term_used_by_current: Vec<bool>,
-    pub(super) temporal_mvp_enabled: bool,
-    pub(super) sample_adaptive_offset_enabled: bool,
+    pub(super) long_term_sequence_pictures: u32,
     pub(super) separate_colour_plane: bool,
-    pub(super) motion_vector_resolution_control_idc: u32,
     pub(super) palette_predictor_size: u32,
 }
 
@@ -230,17 +224,12 @@ fn scan_video_usability(bits: &mut Bits, sub_layers: usize) -> Result<(), Stop> 
     Ok(())
 }
 
-struct SccExtension {
-    motion_vector_resolution_control_idc: u32,
-    palette_predictor_size: u32,
-}
-
 fn scan_screen_content_extension(
     bits: &mut Bits,
     chroma_format_idc: u32,
     bit_depth_luma_minus8: u32,
     bit_depth_chroma_minus8: u32,
-) -> Result<SccExtension, Stop> {
+) -> Result<u32, Stop> {
     bits.skip(1)?;
 
     let mut palette_predictor_size = 0;
@@ -279,19 +268,13 @@ fn scan_screen_content_extension(
         }
     }
 
-    let motion_vector_resolution_control_idc = bits.bits(MOTION_VECTOR_RESOLUTION_BITS)?;
+    bits.skip(MOTION_VECTOR_RESOLUTION_BITS + 1)?;
 
-    bits.skip(1)?;
-
-    Ok(SccExtension {
-        motion_vector_resolution_control_idc,
-        palette_predictor_size,
-    })
+    Ok(palette_predictor_size)
 }
 
 struct Format {
     chroma_format_idc: u32,
-    chroma_array_type: u32,
     separate_colour_plane: bool,
     width: u32,
     height: u32,
@@ -303,12 +286,6 @@ fn scan_format(bits: &mut Bits) -> Result<Format, Stop> {
     let chroma_format_idc = bits.unsigned_max(MAX_CHROMA_FORMAT)?;
     let separate_colour_plane =
         chroma_format_idc == SEPARATE_COLOUR_PLANE_CHROMA_FORMAT && bits.bit()?;
-
-    let chroma_array_type = if separate_colour_plane {
-        0
-    } else {
-        chroma_format_idc
-    };
 
     let width = bits.unsigned()?;
     let height = bits.unsigned()?;
@@ -327,7 +304,6 @@ fn scan_format(bits: &mut Bits) -> Result<Format, Stop> {
 
     Ok(Format {
         chroma_format_idc,
-        chroma_array_type,
         separate_colour_plane,
         width,
         height,
@@ -393,27 +369,18 @@ fn scan_short_term_sets(
     Ok(short_term_sets)
 }
 
-fn scan_long_term_sequence_pictures(
-    bits: &mut Bits,
-    poc_lsb_bits: usize,
-) -> Result<Vec<bool>, Stop> {
+fn scan_long_term_sequence_pictures(bits: &mut Bits, poc_lsb_bits: usize) -> Result<u32, Stop> {
     let pictures = bits.unsigned_max(MAX_LONG_TERM_SPS_PICTURES)?;
 
-    let mut used_by_current = Vec::new();
-
     for _ in 0..pictures {
-        bits.skip(poc_lsb_bits)?;
-        used_by_current.push(bits.bit()?);
+        bits.skip(poc_lsb_bits + 1)?;
     }
 
-    Ok(used_by_current)
+    Ok(pictures)
 }
 
-fn scan_extensions(bits: &mut Bits, format: &Format) -> Result<SccExtension, Stop> {
-    let mut screen_content = SccExtension {
-        motion_vector_resolution_control_idc: 0,
-        palette_predictor_size: 0,
-    };
+fn scan_extensions(bits: &mut Bits, format: &Format) -> Result<u32, Stop> {
+    let mut palette_predictor_size = 0;
 
     if bits.bit()? {
         if bits.bit()? {
@@ -425,7 +392,7 @@ fn scan_extensions(bits: &mut Bits, format: &Format) -> Result<SccExtension, Sto
         }
 
         if bits.bit()? {
-            screen_content = scan_screen_content_extension(
+            palette_predictor_size = scan_screen_content_extension(
                 bits,
                 format.chroma_format_idc,
                 format.bit_depth_luma_minus8,
@@ -434,7 +401,7 @@ fn scan_extensions(bits: &mut Bits, format: &Format) -> Result<SccExtension, Sto
         }
     }
 
-    Ok(screen_content)
+    Ok(palette_predictor_size)
 }
 
 pub(super) fn scan_sequence_parameter_set(
@@ -460,9 +427,7 @@ pub(super) fn scan_sequence_parameter_set(
         scan_scaling_list_data(bits)?;
     }
 
-    bits.skip(1)?;
-
-    let sample_adaptive_offset_enabled = bits.bit()?;
+    bits.skip(2)?;
 
     if bits.bit()? {
         bits.skip(2 * PCM_BIT_DEPTH_BITS)?;
@@ -477,25 +442,21 @@ pub(super) fn scan_sequence_parameter_set(
     let pic_order_count_lsb_bits = count(poc_lsb_bits_minus4) + 4;
     let long_term_present = bits.bit()?;
 
-    let long_term_used_by_current = if long_term_present {
+    let long_term_sequence_pictures = if long_term_present {
         scan_long_term_sequence_pictures(bits, pic_order_count_lsb_bits)?
     } else {
-        Vec::new()
+        0
     };
 
-    let temporal_mvp_enabled = bits.bit()?;
-
-    bits.skip(1)?;
+    bits.skip(2)?;
 
     if bits.bit()? {
         scan_video_usability(bits, sub_layers)?;
     }
 
-    let screen_content = scan_extensions(bits, &format)?;
+    let palette_predictor_size = scan_extensions(bits, &format)?;
 
     let parameters = SequenceParameters {
-        chroma_format_idc: format.chroma_format_idc,
-        chroma_array_type: format.chroma_array_type,
         bit_depth_luma_minus8: format.bit_depth_luma_minus8,
         bit_depth_chroma_minus8: format.bit_depth_chroma_minus8,
         width_in_ctbs: format.width.div_ceil(ctb_size),
@@ -504,12 +465,9 @@ pub(super) fn scan_sequence_parameter_set(
         max_dec_pic_buffering_minus1,
         short_term_sets,
         long_term_present,
-        long_term_used_by_current,
-        temporal_mvp_enabled,
-        sample_adaptive_offset_enabled,
+        long_term_sequence_pictures,
         separate_colour_plane: format.separate_colour_plane,
-        motion_vector_resolution_control_idc: screen_content.motion_vector_resolution_control_idc,
-        palette_predictor_size: screen_content.palette_predictor_size,
+        palette_predictor_size,
     };
 
     Ok((u8::try_from(id).unwrap_or(0), parameters))

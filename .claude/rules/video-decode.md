@@ -297,16 +297,16 @@ paths:
   long-term pictures, and a slice of a PPS the checks never accepted. The entry point count has
   no limit beyond the spec's: the vendored `cros-codecs` keeps the offsets in a `Vec`
   (`.claude/rules/dependencies.md`), and x265's wavefront streams carry one per CTU row, 44 at
-  1440p. The slice scan (`src/hevc/slice.rs`) still follows 7.3.6.1 up to the entry point count,
-  including short-term set prediction, reference list modification and the prediction weight
-  tables, though only the long-term pictures need checking now (`decode-hevc-slice-scan-trim`). The scans copy the parser's
-  layout, not the spec's, wherever the two differ (a sub-layer's profile and level are both read
-  only when its level flag is set; the chroma weight flags of list 1 follow `chroma_format_idc`,
-  list 0's follow `chroma_array_type`), since a scan that desyncs from the parser misses what it
-  looks for. A unit the scan cannot finish (truncated, or a value the parser rejects) passes the
-  scan with nothing kept, and the parser reports it. Release builds are `panic = "abort"`, so
-  `catch_unwind` around `cros-codecs` is not available and every parse panic has to be
-  pre-validated or recorded in `docs/BUGS.md`.
+  1440p. The slice scan (`src/hevc/slice.rs`) follows 7.3.6.1 only as far as the long-term
+  picture counts and ends there, so it stops at the type of an IDR slice, which has none. On the way
+  it scans a short-term set the slice carries itself, which can trip the 64-picture limit above.
+  The scans copy the parser's layout, not the spec's, wherever the two differ (a sub-layer's profile
+  and level are both read only when its level flag is set), since a scan that desyncs from the parser
+  misses what it looks
+  for. A unit the scan cannot finish (truncated, or a value the parser rejects) passes the scan with
+  nothing kept, and the parser reports it. Release builds are `panic = "abort"`, so `catch_unwind`
+  around `cros-codecs` is not available and every parse panic has to be pre-validated or recorded in
+  `docs/BUGS.md`.
 - Hostile headers are rejected before `cros-codecs` computes on them. An H.264 SPS above level
   6.2's 139264 macroblocks, or 1055 macroblocks in either dimension, is `ResolutionUnsupported`
   (the DPB size divides by the macroblock count). Picture order count arithmetic on SPS and slice

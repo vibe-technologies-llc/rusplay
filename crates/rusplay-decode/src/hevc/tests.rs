@@ -251,7 +251,6 @@ struct Tiles {
 #[derive(Default)]
 struct Picture {
     tiles: Option<Tiles>,
-    entropy_coding_sync: bool,
 }
 
 impl Picture {
@@ -269,9 +268,7 @@ impl Picture {
         writer.bit(false).bit(false).bit(false);
         writer.unsigned(0).unsigned(0);
         writer.bit(false).bit(false).bit(false).bit(false);
-        writer
-            .bit(self.tiles.is_some())
-            .bit(self.entropy_coding_sync);
+        writer.bit(self.tiles.is_some()).bit(false);
 
         if let Some(tiles) = &self.tiles {
             writer
@@ -423,7 +420,6 @@ fn tiled(columns_minus1: u64, rows_minus1: u64, spacing: TileSpacing) -> Picture
             rows_minus1,
             spacing,
         }),
-        entropy_coding_sync: false,
     }
 }
 
@@ -735,6 +731,27 @@ fn long_term_pictures_from_the_sequence_count_against_the_limit() {
 
     assert!(is_malformed(
         &slice_result(&sequence, &picture, &overflows, TRAIL_R),
+        BitstreamUnit::SliceHeader
+    ));
+}
+
+#[test]
+fn a_slice_set_predicted_from_sixty_four_pictures_is_malformed() {
+    let mut short_term_sets = vec![ShortTermSet::Explicit(16)];
+
+    short_term_sets.extend([ShortTermSet::PredictedWithOneMore; 48]);
+
+    let sequence = Sequence {
+        short_term_sets,
+        ..Sequence::default()
+    };
+    let nalu = slice(TRAIL_R, |writer| {
+        writer.bits(POC_LSB_BITS, 0).bit(false);
+        writer.bit(true).unsigned(0).bit(false).unsigned(0);
+    });
+
+    assert!(is_malformed(
+        &slice_result(&sequence, &Picture::default(), &nalu, TRAIL_R),
         BitstreamUnit::SliceHeader
     ));
 }
