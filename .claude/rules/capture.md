@@ -99,6 +99,21 @@ described in `platform-windows-host.md`.
   `connect_with_thread_start`, `from_portal_with_thread_start`, `connect_streams` and
   `from_portal_streams` take an `FnOnce() + Send` hook that runs on it before anything else (`spawn_worker`, unit tested), and has returned by
   the time `connect` does.
+- The capture stream connects without `RT_PROCESS`, on purpose. PipeWire before 1.2 ran such a
+  stream's `process` through an invoke from the data loop to the main loop. Since 1.2 the stream's
+  node has `node.loop.class = "main"` and is scheduled on the main loop itself, so the producer's
+  trigger wakes `rusplay-pipewire` directly and there is no hop to save. Measured with PipeWire
+  1.6.12 in the nested KWin 6.8.4 at 1080p, from KWin queueing the buffer (stamped into its header
+  by a preload) to `next_frame_timeout` returning it, beside other work (load average 32 to 82),
+  the settings interleaved, about 4500 frames each: 59 us median, 478 us p90 and 2.6 ms p99 as it
+  is, 187 us, 665 us and 3.5 ms with `RT_PROCESS`. The fastest tenth took up to 38 us against 46 us,
+  and giving the data loop nice -10, or keeping the node async on it, left the median above the
+  main loop's too (167 us against 46 us and 165 us against 127 us in their own rounds). The
+  machine has no rtkit and no `RLIMIT_RTPRIO`, so its data loop is never realtime; one that is has
+  not been measured, and neither has an idle machine or PipeWire before 1.2. The flag also has costs
+  the numbers do not show: the node becomes synchronous, so the compositor's graph waits for
+  `process`; the shared-memory copy (33 MB at 4K) and the fd duplication would run on the data
+  loop; and `update_params` is refused off the main loop.
 - One connection, one thread, many streams: `PipeWireCapture::connect_streams(remote,
   Vec<StreamTarget>, hook)` connects one `pw_stream` per target on a single core and a single
   `rusplay-pipewire` thread and returns one `PipeWireCapture` per stream, all sharing that
