@@ -647,23 +647,17 @@ fn refresh_variants(codec: Codec, resolution: Resolution) -> Vec<Variant> {
     let rows_per_frame = rows.div_ceil(FRAME_RATE);
 
     let former_sweep = rows.div_ceil(rows_per_frame);
-    let named = |name: String, frames: Option<u32>| {
-        Variant::eight_bit(
-            name,
-            frames
-                .map(|frames| ("intra-refresh-frames", frames.to_string()))
-                .into_iter()
-                .collect(),
-        )
+    let named = |name: String, frames: u32| {
+        Variant::eight_bit(name, vec![("intra-refresh-frames", frames.to_string())])
     };
 
     vec![
         named(
             format!("sweep in {former_sweep} frames (former)"),
-            Some(former_sweep),
+            former_sweep,
         ),
-        named(format!("sweep in {FRAME_RATE} frames (default)"), None),
-        named("no intra refresh".to_owned(), Some(0)),
+        named(format!("sweep in {FRAME_RATE} frames"), FRAME_RATE),
+        named("no intra refresh".to_owned(), NO_INTRA_REFRESH),
     ]
 }
 

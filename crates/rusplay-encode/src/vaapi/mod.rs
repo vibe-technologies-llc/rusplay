@@ -60,6 +60,7 @@ const YUV420_8: PixelFormat = PixelFormat {
     depth: BitDepth::Eight,
 };
 const INFINITE_INTRA_PERIOD: u32 = 0xffff;
+const NO_INTRA_REFRESH: u32 = 0;
 const RECONSTRUCTED_ALIGNMENT: u32 = VAAPI_CODED_ALIGNMENT;
 const CODED_BUFFER_HEADROOM: u64 = 64 * 1024;
 const IMPORT_CACHE_CAPACITY: usize = 16;
@@ -194,6 +195,13 @@ impl CodecProfile {
             Self::H264(_) => H264Stream::refresh_block_size(),
             Self::Hevc(_) => HevcStream::refresh_block_size(),
             Self::Av1(_) => Av1Stream::refresh_block_size(),
+        }
+    }
+
+    const fn decodes_past_a_lost_picture(self) -> bool {
+        match self {
+            Self::H264(_) => true,
+            Self::Hevc(_) | Self::Av1(_) => false,
         }
     }
 }
@@ -395,9 +403,9 @@ impl Device {
         let quality_level = params.quality_level(&vendor, quality_levels)?;
 
         let packed_headers = packed.unwrap_or(0) & WANTED_PACKED_HEADERS;
-        let period = params
-            .intra_refresh_frames
-            .unwrap_or_else(|| default_refresh_period(video.stream_frame_rate()));
+        let period = params.intra_refresh_frames.unwrap_or_else(|| {
+            default_refresh_period(selection.profile, video.stream_frame_rate())
+        });
         let refresh = refresh.unwrap_or(0);
         let direction = if refresh & ffi::VA_ENC_INTRA_REFRESH_ROLLING_ROW != 0 {
             Some(RefreshDirection::Rows)
@@ -407,7 +415,7 @@ impl Device {
             None
         };
         let intra_refresh = direction
-            .filter(|_| period > 0)
+            .filter(|_| period != NO_INTRA_REFRESH)
             .map(|direction| IntraRefresh { direction, period });
 
         let config = Config::new(
@@ -452,7 +460,11 @@ impl Device {
     }
 }
 
-fn default_refresh_period(frame_rate: FrameRate) -> u32 {
+fn default_refresh_period(profile: CodecProfile, frame_rate: FrameRate) -> u32 {
+    if !profile.decodes_past_a_lost_picture() {
+        return NO_INTRA_REFRESH;
+    }
+
     frame_rate
         .numerator
         .div_ceil(frame_rate.denominator.max(1))

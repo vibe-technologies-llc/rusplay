@@ -32,9 +32,10 @@ use crate::{
     input::{bytes_per_sample, fixtures::yuv_frame, fourcc_for},
     open,
     vaapi::{
-        IntraRefresh, RefreshDirection,
+        Device, IntraRefresh, NO_INTRA_REFRESH, RefreshDirection,
         format::{pack, surface_format},
         long_term::driver_honours_long_term,
+        params::VaapiParams,
         radeonsi::is_radeonsi,
         refresh::{RefreshCadence, RefreshRegion},
         refresh_parameters,
@@ -51,6 +52,7 @@ const FRAME_INTERVAL_MICROS: u64 = 16_666;
 const FRAMES: u64 = 12;
 const BITRATE_KBPS: u32 = 20_000;
 const PSNR_FLOOR_DB: f64 = 34.0;
+const SWEEP_FRAMES: u32 = 60;
 
 fn pixel(chroma: ChromaSubsampling, depth: BitDepth) -> PixelFormat {
     PixelFormat { chroma, depth }
@@ -794,10 +796,21 @@ fn long_term_verified() -> bool {
     verified
 }
 
-fn without_intra_refresh(config: VideoConfig) -> VideoConfig {
+fn with_intra_refresh(config: VideoConfig, frames: u32) -> VideoConfig {
     with_vaapi(config, |vaapi| {
-        vaapi.params = [("intra-refresh-frames".to_owned(), "0".to_owned())].into();
+        vaapi.params = [("intra-refresh-frames".to_owned(), frames.to_string())].into();
     })
+}
+
+fn without_intra_refresh(config: VideoConfig) -> VideoConfig {
+    with_intra_refresh(config, NO_INTRA_REFRESH)
+}
+
+fn recover_with_and_without_intra_refresh(case: &LossCase) {
+    let config = || video(case.codec, case.format, RESOLUTION);
+
+    recover_after_a_loss(case, &with_intra_refresh(config(), SWEEP_FRAMES));
+    recover_after_a_loss(case, &without_intra_refresh(config()));
 }
 
 struct LossCase {
@@ -865,16 +878,12 @@ fn av1_case(acknowledged: Option<u64>) -> LossCase {
 
 #[test]
 fn av1_recovers_against_an_acknowledged_reference_without_a_keyframe() {
-    let case = av1_case(Some(12));
-
-    recover_after_a_loss(&case, &video(case.codec, case.format, RESOLUTION));
+    recover_with_and_without_intra_refresh(&av1_case(Some(12)));
 }
 
 #[test]
 fn av1_recovers_against_the_last_good_frame_without_acknowledgements() {
-    let case = av1_case(None);
-
-    recover_after_a_loss(&case, &video(case.codec, case.format, RESOLUTION));
+    recover_with_and_without_intra_refresh(&av1_case(None));
 }
 
 fn h26x_cases() -> Vec<(Codec, PixelFormat)> {
@@ -902,10 +911,8 @@ fn h26x_recovers_against_the_long_term_frame_without_a_keyframe() {
                 count: 32,
                 reference: Some(17),
             };
-            let config = video(codec, format, RESOLUTION);
 
-            recover_after_a_loss(&case, &config);
-            recover_after_a_loss(&case, &without_intra_refresh(config));
+            recover_with_and_without_intra_refresh(&case);
         }
     }
 }
@@ -951,10 +958,8 @@ fn h26x_recovers_from_the_older_slot_while_the_newest_candidate_is_unacknowledge
                 count: 30,
                 reference: Some(9),
             };
-            let config = video(codec, format, RESOLUTION);
 
-            recover_after_a_loss(&case, &config);
-            recover_after_a_loss(&case, &without_intra_refresh(config));
+            recover_with_and_without_intra_refresh(&case);
         }
     }
 }
@@ -1155,13 +1160,12 @@ fn h26x_survives_repeated_losses_with_acknowledgements() {
     for (codec, format) in h26x_cases() {
         let config = video(codec, format, RESOLUTION);
 
-        survive_losses(codec, format, &config, &REPEATED_LOSSES);
-        survive_losses(
-            codec,
-            format,
-            &without_intra_refresh(config),
-            &REPEATED_LOSSES,
-        );
+        for config in [
+            with_intra_refresh(config.clone(), SWEEP_FRAMES),
+            without_intra_refresh(config),
+        ] {
+            survive_losses(codec, format, &config, &REPEATED_LOSSES);
+        }
     }
 }
 
@@ -1310,6 +1314,56 @@ fn intra_refresh_and_quality_params_encode() {
                 check_pictures(codec, &pictures, format, RESOLUTION);
             }
         }
+    }
+}
+
+#[test]
+fn only_h264_sweeps_by_default_and_every_codec_when_asked() {
+    if !device_present() {
+        return;
+    }
+
+    let refresh = |codec: Codec, requested: Option<u32>| {
+        let vaapi = VaapiConfig::default();
+        let params = VaapiParams {
+            intra_refresh_frames: requested,
+            ..VaapiParams::default()
+        };
+        let config = video(codec, yuv420(BitDepth::Eight), RESOLUTION);
+
+        match Device::open(&config, &vaapi, &params) {
+            Ok(device) => Some(device.intra_refresh.map(|refresh| refresh.period)),
+
+            Err(error @ EncodeError::CodecUnsupported { .. }) => {
+                hardware::unsupported(&error);
+                None
+            }
+
+            Err(error) => panic!("opening the {codec} vaapi device: {error}"),
+        }
+    };
+
+    for (codec, default) in [
+        (Codec::H264, Some(60)),
+        (Codec::Hevc, None),
+        (Codec::Av1, None),
+    ] {
+        let Some(asked) = refresh(codec, Some(30)) else {
+            continue;
+        };
+
+        if asked.is_none() {
+            hardware::unsupported(format_args!("intra refresh in {codec}"));
+            continue;
+        }
+
+        assert_eq!(asked, Some(30), "{codec}");
+        assert_eq!(refresh(codec, None), Some(default), "{codec}");
+        assert_eq!(
+            refresh(codec, Some(NO_INTRA_REFRESH)),
+            Some(None),
+            "{codec}"
+        );
     }
 }
 

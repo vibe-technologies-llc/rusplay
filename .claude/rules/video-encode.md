@@ -38,8 +38,9 @@ paths:
   is `BackendNotCompiled`. Tests hold `capabilities` and `open` to the same answer for every pair.
   `Capabilities::format_set` is the same answer as a `FormatSet`, which the host session
   intersects with the client's decodable set (`host.md`).
-- Defaults are low latency: no B-frames, no lookahead, one frame in flight, infinite GOP with
-  intra refresh, and IDR only on explicit request (`request_keyframe`, driven by loss reports).
+- Defaults are low latency: no B-frames, no lookahead, one frame in flight, infinite GOP, and IDR
+  only on explicit request (`request_keyframe`, driven by loss reports). Intra refresh is on by
+  default where the backend has it, except in VAAPI HEVC and AV1, where it heals nothing (below).
 - Loss recovery against a reference: `VideoEncoder` identifies its outputs by `OutputIndex`, the
   count of `Some` results `encode` returned since the encoder opened, from 0. `acknowledge(index)`
   says the client decoded that output on an unbroken chain (a candidate to keep as a long-term
@@ -390,8 +391,11 @@ paths:
   `set_bitrate` applies without re-creating the encoder.
 - Intra refresh: when the driver offers rolling rows (preferred) or columns
   (`VAConfigAttribEncIntraRefresh`), a sweep crosses the picture in units of 16 (H.264
-  macroblocks) or 64 (HEVC CTBs, AV1 superblocks) once per `intra-refresh-frames` frames (default:
-  the frame rate rounded up, one second). `RefreshCadence` (`vaapi/refresh.rs`) spreads the units
+  macroblocks) or 64 (HEVC CTBs, AV1 superblocks) once per `intra-refresh-frames` frames. The
+  default is the frame rate rounded up (one second) for H.264 and no sweep for HEVC and AV1, whose
+  streams do not decode past a lost picture (`decodes_past_a_lost_picture`, below); a value the
+  user sets is honoured in every codec
+  (`only_h264_sweeps_by_default_and_every_codec_when_asked`). `RefreshCadence` (`vaapi/refresh.rs`) spreads the units
   evenly over the period: `f` frames into a sweep, `f * units / period` units are done. With fewer
   units than frames (17 CTB rows at 1080p against 60 frames) one row is refreshed on 17 of the 60
   frames and the frames between carry no intra region; with more (135 macroblock rows at 4K)
@@ -446,10 +450,22 @@ paths:
     does not keep motion vectors out of the rows not yet refreshed, so the healing is exact only
     where prediction does not reach across them: a still smooth gradient (vertical vectors cost
     nothing there) decoded at 23 dB against its source after its sweep and 42 dB after the next,
-    and vertical motion of 4 pixels a frame needed a second sweep to be exact. HEVC and
-    AV1 streams do not decode past a lost picture at all
-    (`encode-vaapi-intra-refresh-heals-h264-only` in `docs/BUGS.md`); there the recovery is
-    `recover` or a keyframe.
+    and vertical motion of 4 pixels a frame needed a second sweep to be exact. HEVC and AV1
+    streams do not decode past a lost picture at all. Every HEVC P slice's reference picture set
+    names the lost picture, so FFmpeg stops (`Could not find ref with POC`) and `VaapiDecoder`
+    refuses with `ReferenceMissing`. AV1 P frames take their probabilities from LAST, so rav1d
+    refuses one of the next frames (`Error parsing OBU data`).
+  - Why HEVC and AV1 do not sweep: nothing would use the healing. After a loss the client skips
+    every frame until a recovery frame or a keyframe (`client.md`), and the host answers its
+    request with `recover`, or with a keyframe when no reference is left, so a stream is whole
+    again one round trip after the loss, sweep or no sweep, in every codec. No part of the
+    keyframe pacing, the recovery or the bitrate control reads the sweep. The sweep costs HEVC
+    0.1 dB (the table above). AV1 can be made to heal: with `disable_frame_end_update_cdf` on
+    every frame rav1d decodes past the loss, and a still picture was identical to the unbroken
+    stream's 50 frames later (one sweep per 60 frames), but moving content was only at 30 dB from
+    it after 110 frames (Mesa 26.3.3, 400x216), far slower than `recover`, and the flag costs
+    0.02 dB of luma at 1080p60 20 Mbps. `primary_ref_frame` none on P frames makes a stream that
+    rav1d refuses even without a loss on this driver.
 - `params` keys: `intra-refresh-frames` (frames per sweep, `0` turns intra refresh off);
   `quality-level`, the raw `VAEncMiscParameterBufferQualityLevel::quality_level` (`1` up to the
   driver's `VAConfigAttribEncQualityRange`, sent on keyframes), whose meaning is the driver's: a
@@ -484,8 +500,8 @@ paths:
     1080p and 5.3 to 9.0 ms at 4K. `high-quality` takes 33 ms for a 4K frame on AV1 and HEVC,
     two 60 fps frame intervals, and on H.264 gives the bitrate and scores of `quality`. So the
     modes stay opt in.
-  - Measured like the intra refresh cadences above (same GPU, scene and method, default intra
-    refresh) with sixteen encoders in the round: every preset with VBAQ and pre-encode on and
+  - Measured like the intra refresh cadences above (same GPU, scene and method, every codec
+    sweeping once per 60 frames, the default at the time) with sixteen encoders in the round: every preset with VBAQ and pre-encode on and
     off. Median ms, then luma PSNR / luma XPSNR in dB; the bitrates of a column are within 1.6%
     of each other and 6 to 10% above the target
     (`cargo nextest run -p rusplay-encode --all-features --lib --run-ignored only --no-capture
