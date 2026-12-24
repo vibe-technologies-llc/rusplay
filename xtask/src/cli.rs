@@ -24,8 +24,8 @@ Commands:
   xpsnr-reference <DIR>  Write the XPSNR reference sequences to DIR and print FFmpeg's scores
   overlay-fonts          Regenerate the stream overlay's font subsets with fontTools
   package-windows        Build rusplay.exe and rusplay-hostd.exe for x86_64-pc-windows-msvc
-                         (through cargo-xwin off Windows) and zip them with the licences into
-                         target/package/
+                         (through cargo-xwin off Windows, which needs GPUI_SHADERS_DIR) and
+                         zip them with the licences into target/package/
   install-vk-layer       Build the game capture Vulkan layer in release and install it with its
                          implicit layer manifest under $XDG_DATA_HOME (~/.local/share), and the
                          32-bit one where the i686 target can be built and linked

@@ -1,6 +1,8 @@
 use std::{
+    env,
+    ffi::OsString,
     fs::{self, File},
-    io::{self, BufWriter},
+    io::{self, BufWriter, Read},
     path::{Path, PathBuf},
 };
 
@@ -42,6 +44,23 @@ const DOCUMENTS: [(&str, &str); 3] = [
     ),
 ];
 
+const SHADERS_VARIABLE: &str = "GPUI_SHADERS_DIR";
+
+const SHADER_MODULES: [&str; 8] = [
+    "quad",
+    "opaque_quad",
+    "shadow",
+    "path_tile",
+    "underline",
+    "monochrome_sprite",
+    "subpixel_sprite",
+    "polychrome_sprite",
+];
+
+const SHADER_STAGES: [&str; 2] = ["vs", "ps"];
+
+const SHADER_MAGIC: &[u8; 4] = b"DXBC";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
@@ -49,8 +68,17 @@ pub struct Entry {
 }
 
 pub fn package_windows() -> Result<(), XtaskError> {
+    let shaders = shader_directory(env::var_os(SHADERS_VARIABLE), cfg!(windows))?;
+    let mut build = at_root("cargo");
+
+    build.args(build_args(cfg!(windows)));
+
+    if let Some(shaders) = shaders {
+        build.env(SHADERS_VARIABLE, shaders);
+    }
+
     step("windows release build");
-    run(at_root("cargo").args(build_args(cfg!(windows))))?;
+    run(&mut build)?;
 
     let version = env!("CARGO_PKG_VERSION");
     let directory = root().join("target").join("package");
@@ -92,6 +120,63 @@ pub fn build_args(native: bool) -> Vec<String> {
     args.push(WINDOWS_FEATURES.join(","));
 
     args
+}
+
+pub fn shader_directory(
+    configured: Option<OsString>,
+    native: bool,
+) -> Result<Option<PathBuf>, XtaskError> {
+    let Some(configured) = configured else {
+        return if native {
+            Ok(None)
+        } else {
+            Err(XtaskError::ShaderDirectoryUnset)
+        };
+    };
+    let configured = PathBuf::from(configured);
+    let directory = std::path::absolute(&configured).map_err(|source| XtaskError::Read {
+        path: configured,
+        source,
+    })?;
+
+    if !directory.is_dir() {
+        return Err(XtaskError::ShaderDirectoryMissing { path: directory });
+    }
+
+    for name in shader_names() {
+        check_shader(&directory.join(name))?;
+    }
+
+    Ok(Some(directory))
+}
+
+fn shader_names() -> impl Iterator<Item = String> {
+    SHADER_MODULES.into_iter().flat_map(|module| {
+        SHADER_STAGES
+            .into_iter()
+            .map(move |stage| format!("{module}_{stage}.cso"))
+    })
+}
+
+fn check_shader(path: &Path) -> Result<(), XtaskError> {
+    let mut magic = Vec::new();
+
+    let read = File::open(path)
+        .and_then(|file| file.take(SHADER_MAGIC.len() as u64).read_to_end(&mut magic));
+
+    match read {
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Err(XtaskError::ShaderMissing {
+            path: path.to_owned(),
+        }),
+        Err(source) => Err(XtaskError::Read {
+            path: path.to_owned(),
+            source,
+        }),
+        Ok(_) if magic != SHADER_MAGIC => Err(XtaskError::ShaderNotCompiled {
+            path: path.to_owned(),
+        }),
+        Ok(_) => Ok(()),
+    }
 }
 
 pub fn folder_name(version: &str) -> String {
@@ -157,6 +242,96 @@ mod tests {
     use zip::ZipArchive;
 
     use super::*;
+
+    const SHADERS_GPUI_REVISION: &str = "1595841379ee08c06aa439d4351b5d327e0c0c1e";
+
+    fn shader_fixture() -> tempfile::TempDir {
+        let directory = tempfile::tempdir().unwrap();
+
+        for name in shader_names() {
+            fs::write(directory.path().join(name), b"DXBC and the rest").unwrap();
+        }
+
+        directory
+    }
+
+    fn check(directory: &Path, native: bool) -> Result<Option<PathBuf>, XtaskError> {
+        shader_directory(Some(directory.into()), native)
+    }
+
+    #[test]
+    fn a_complete_shader_directory_is_passed_on_absolute() {
+        let directory = shader_fixture();
+
+        let checked = check(directory.path(), false).unwrap().unwrap();
+
+        assert!(checked.is_absolute());
+        assert_eq!(checked, directory.path());
+        assert_eq!(shader_names().count(), 16);
+    }
+
+    #[test]
+    fn only_a_cross_build_needs_the_shader_directory() {
+        assert!(matches!(shader_directory(None, true), Ok(None)));
+        assert!(matches!(
+            shader_directory(None, false),
+            Err(XtaskError::ShaderDirectoryUnset)
+        ));
+    }
+
+    #[test]
+    fn a_shader_directory_that_is_not_there_is_refused() {
+        let directory = shader_fixture();
+        let absent = directory.path().join("absent");
+
+        let error = check(&absent, true).unwrap_err();
+
+        assert!(matches!(
+            error,
+            XtaskError::ShaderDirectoryMissing { path } if path == absent
+        ));
+    }
+
+    #[test]
+    fn a_missing_shader_is_named() {
+        let directory = shader_fixture();
+        let shader = directory.path().join("shadow_ps.cso");
+
+        fs::remove_file(&shader).unwrap();
+
+        let error = check(directory.path(), false).unwrap_err();
+
+        assert!(matches!(
+            error,
+            XtaskError::ShaderMissing { path } if path == shader
+        ));
+    }
+
+    #[test]
+    fn the_empty_placeholder_of_a_debug_cross_build_is_refused() {
+        let directory = shader_fixture();
+        let shader = directory.path().join("quad_vs.cso");
+
+        fs::write(&shader, []).unwrap();
+
+        let error = check(directory.path(), false).unwrap_err();
+
+        assert!(matches!(
+            error,
+            XtaskError::ShaderNotCompiled { path } if path == shader
+        ));
+    }
+
+    #[test]
+    fn the_shader_list_belongs_to_the_pinned_gpui() {
+        let manifest = fs::read_to_string(root().join("Cargo.toml")).unwrap();
+
+        assert_eq!(
+            manifest.matches(SHADERS_GPUI_REVISION).count(),
+            2,
+            "gpui moved: check the shader list against gpui_renderer_d3d11/build.rs"
+        );
+    }
 
     #[test]
     fn a_cross_build_goes_through_xwin_and_a_native_one_does_not() {

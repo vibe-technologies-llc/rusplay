@@ -67,7 +67,12 @@ paths:
   `cargo xwin` off Windows) and zips them with `LICENSE` and the font licences into
   `target/package/rusplay-<version>-windows-x86_64.zip` with the `zip` crate (deflate through
   zlib-rs, pure Rust). Signing is manual, the
-  `release-windows` skill.
+  `release-windows` skill. gpui compiles its D3D11 shaders with `fxc.exe` only on Windows, so off
+  Windows `GPUI_SHADERS_DIR` must name the `.cso` files of a Windows build. Before building, xtask
+  checks that all sixteen are there and start with the `DXBC` magic (which refuses the empty
+  placeholders of a debug cross build) and passes the directory on as an absolute path, since the
+  build script runs elsewhere. Natively the variable is optional and checked the same way when
+  set. The list mirrors `gpui_renderer_d3d11/build.rs`, and a test fails when the gpui pin moves.
 - **CI is `.github/workflows/ci.yml`**: two Linux jobs in parallel on `archlinux:base-devel`
   containers, plus a `client` matrix job on `windows-latest` and `macos-latest`, because the build generates bindings against the system's libva, SVT-AV1, x264,
   x265 and FFmpeg headers and Arch carries the versions the code is written against (the same

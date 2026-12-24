@@ -61,6 +61,25 @@ pub enum XtaskError {
         #[source]
         source: zip::result::ZipError,
     },
+    #[error(
+        "building the app for Windows off Windows needs GPUI_SHADERS_DIR, a directory with gpui's \
+         compiled .cso shaders: build rusplay-app in release on Windows and copy them from the \
+         gpui_renderer_d3d11 out directory under target (the release-windows skill), or run \
+         package-windows on Windows"
+    )]
+    ShaderDirectoryUnset,
+    #[error("GPUI_SHADERS_DIR names {}, which is not a directory", path.display())]
+    ShaderDirectoryMissing { path: PathBuf },
+    #[error(
+        "{} is missing: GPUI_SHADERS_DIR needs every .cso of gpui_renderer_d3d11's out directory",
+        path.display()
+    )]
+    ShaderMissing { path: PathBuf },
+    #[error(
+        "{} is not a compiled shader, copy it from a release build made on Windows",
+        path.display()
+    )]
+    ShaderNotCompiled { path: PathBuf },
     #[error("neither XDG_DATA_HOME nor HOME names an absolute directory to install the layer in")]
     DataHomeMissing,
     #[error("could not create a scratch file")]
