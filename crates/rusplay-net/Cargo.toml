@@ -16,7 +16,7 @@ reed-solomon-simd = { workspace = true, features = ["std"] }
 rusplay-config.workspace = true
 rusplay-protocol.workspace = true
 sha2.workspace = true
-socket2.workspace = true
+socket2 = { workspace = true, features = ["all"] }
 spake2 = { workspace = true, features = ["getrandom", "std"] }
 subtle.workspace = true
 thiserror.workspace = true

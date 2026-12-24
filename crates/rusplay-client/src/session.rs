@@ -1,4 +1,5 @@
 use std::{
+    error::Error,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{
         Arc,
@@ -231,6 +232,9 @@ impl ClientSession {
             SocketAddr::new(bind_address(network.bind_address, host), 0),
             TransportOptions::from(network),
         )?;
+
+        report_dscp_refusals(&transport);
+
         let paired = authenticate(&transport, host, credentials, &self.config)?;
         let transport = Arc::new(transport);
         let (input_sender, input_events) = mpsc::channel();
@@ -329,6 +333,16 @@ pub(crate) fn bind_address(configured: IpAddr, host: SocketAddr) -> IpAddr {
         (configured, host) if configured.is_ipv4() == host.is_ipv4() => configured,
         (_, SocketAddr::V4(_)) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
         (_, SocketAddr::V6(_)) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+    }
+}
+
+pub(crate) fn report_dscp_refusals(transport: &Transport) {
+    for refusal in transport.dscp_refusals() {
+        let cause = refusal
+            .source()
+            .map_or_default(|source| format!(": {source}"));
+
+        eprintln!("rusplay-client: network: {refusal}{cause}");
     }
 }
 

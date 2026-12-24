@@ -13,6 +13,7 @@ const PIN_DIGITS_RANGE: RangeInclusive<u8> = 4..=12;
 const PACING_WINDOW_RANGE: RangeInclusive<u8> = 1..=100;
 const NICE_RANGE: RangeInclusive<i8> = -20..=19;
 const RTKIT_PRIORITY_MAX: u8 = 99;
+const DSCP_MAX: u8 = 63;
 const KBPS_PER_MBPS: u32 = 1_000;
 const BACKOFF_PERCENT_RANGE: RangeInclusive<u8> = 1..=90;
 const LINK_TEST_STEP_RANGE_MS: RangeInclusive<u16> = 200..=10_000;
@@ -43,6 +44,7 @@ pub struct NetworkConfig {
     pub rtkit_priority: u8,
     pub send_timer_slack_us: u32,
     pub socket_buffer_bytes: u32,
+    pub dscp: u8,
     pub reassembly_timeout_ms: u16,
     pub reassembly_reorder_grace_ms: u16,
     pub reassembly_max_pending_frames: u8,
@@ -94,6 +96,7 @@ impl Default for NetworkConfig {
             rtkit_priority: 0,
             send_timer_slack_us: 1,
             socket_buffer_bytes: 8 * 1024 * 1024,
+            dscp: 0,
             reassembly_timeout_ms: 100,
             reassembly_reorder_grace_ms: 2,
             reassembly_max_pending_frames: 8,
@@ -158,6 +161,10 @@ impl NetworkConfig {
 
         if self.rtkit_priority > RTKIT_PRIORITY_MAX {
             return Err(ConfigError::RtkitPriorityOutOfRange(self.rtkit_priority));
+        }
+
+        if self.dscp > DSCP_MAX {
+            return Err(ConfigError::DscpOutOfRange(self.dscp));
         }
 
         if self.reassembly_timeout_ms == 0 {
@@ -527,6 +534,29 @@ mod tests {
         assert!(matches!(
             config.validate(),
             Err(ConfigError::RtkitPriorityOutOfRange(100))
+        ));
+    }
+
+    #[test]
+    fn packets_are_unmarked_unless_a_six_bit_dscp_is_configured() {
+        let older: NetworkConfig = toml::from_str("mtu = 1400").unwrap();
+        let marked: NetworkConfig = toml::from_str("dscp = 46").unwrap();
+        let highest = NetworkConfig {
+            dscp: 63,
+            ..NetworkConfig::default()
+        };
+        let seven_bits = NetworkConfig {
+            dscp: 64,
+            ..NetworkConfig::default()
+        };
+
+        assert_eq!(older.dscp, 0);
+        assert_eq!(marked.dscp, 46);
+        assert!(marked.validate().is_ok());
+        assert!(highest.validate().is_ok());
+        assert!(matches!(
+            seven_bits.validate(),
+            Err(ConfigError::DscpOutOfRange(64))
         ));
     }
 

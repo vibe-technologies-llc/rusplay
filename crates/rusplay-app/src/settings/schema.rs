@@ -130,6 +130,7 @@ const SOCKET_BUFFER: Kind = Kind::Bytes {
 
 const NICE: Kind = Kind::Integer { min: -20, max: 19 };
 const RTKIT_PRIORITY: Kind = Kind::Integer { min: 0, max: 99 };
+const DSCP: Kind = Kind::Integer { min: 0, max: 63 };
 const BACKOFF_PERCENT: Kind = Kind::Integer { min: 1, max: 90 };
 
 const CODECS: &[&str] = &["auto", "h264", "hevc", "av1"];
@@ -1155,6 +1156,15 @@ pub static FIELDS: &[Field] = &[
     )
     .zero_reads("kernel default")
     .note("Asked for both the send and the receive buffer. Linux caps it at net.core.wmem_max and rmem_max."),
+    field(
+        Audience::Shared,
+        Section::Network,
+        "Socket",
+        "network.dscp",
+        "Packet priority (DSCP)",
+        DSCP,
+    )
+    .note("Marks every packet this machine sends for routers and Wi-Fi that sort by it. 0 leaves packets unmarked, 46 is the usual value for real-time traffic."),
     field(
         Audience::Shared,
         Section::Network,

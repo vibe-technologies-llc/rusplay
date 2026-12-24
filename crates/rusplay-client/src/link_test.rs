@@ -13,7 +13,7 @@ use rusplay_protocol::{ControlMessage, PacketHeader, ProbePacket, StreamKind};
 
 use crate::{
     ClientError, Credentials,
-    session::{authenticate, bind_address},
+    session::{authenticate, bind_address, report_dscp_refusals},
 };
 
 const GOODPUT_PERCENT: u64 = 90;
@@ -272,6 +272,9 @@ impl LinkTest {
             SocketAddr::new(bind_address(network.bind_address, host), 0),
             TransportOptions::from(network),
         )?;
+
+        report_dscp_refusals(&transport);
+
         let paired = authenticate(&transport, host, credentials, &self.config)?;
 
         let mut prober = Prober::new(transport, host, network);

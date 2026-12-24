@@ -1,4 +1,5 @@
 use std::{
+    error::Error,
     fmt,
     net::SocketAddr,
     sync::{
@@ -70,6 +71,16 @@ impl fmt::Debug for HostSession {
     }
 }
 
+fn report_dscp_refusals(transport: &Transport) {
+    for refusal in transport.dscp_refusals() {
+        let cause = refusal
+            .source()
+            .map_or_default(|source| format!(": {source}"));
+
+        eprintln!("rusplay-host: network: {refusal}{cause}");
+    }
+}
+
 impl HostSession {
     pub fn bind(config: Config, peers: PeerStore) -> Result<Self, HostError> {
         Self::bind_shared(config, Arc::new(RwLock::new(peers)))
@@ -81,6 +92,8 @@ impl HostSession {
             SocketAddr::new(network.bind_address, network.port),
             TransportOptions::from(network),
         )?;
+
+        report_dscp_refusals(&transport);
 
         Ok(Self {
             config,

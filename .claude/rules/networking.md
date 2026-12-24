@@ -114,6 +114,18 @@ paths:
   `SO_SNDBUF` and `SO_RCVBUF` with `socket2` before any traffic flows; `0` leaves the kernel
   default. Linux clamps the request to `net.core.wmem_max`/`rmem_max` without an error, so
   `Transport::socket_buffers` reports the sizes actually in force for the caller to log or warn on.
+- `network.dscp` (default 0, off, `DscpOutOfRange` above 63) marks every datagram of the media
+  socket, on the host and on the client, each from its own config. `Transport::bind` writes the
+  DSCP shifted over the two ECN bits with `set_tos_v4` for a socket that reaches IPv4 peers (an
+  IPv4 address, `::`, or a v4-mapped one) and `set_tclass_v6` for one that reaches IPv6 peers,
+  because a dual-stack socket takes each header's value from its own option (seen on Linux with
+  `IP_RECVTOS`: `IP_TOS` alone marks only the v4-mapped traffic). A refusal never fails the bind:
+  it is kept in `Transport::dscp_refusals` (`DscpIpv4`, `DscpIpv6`, or `DscpIpv6Unsupported` on
+  Windows, where `socket2` has no traffic class setter) and the host session, the client session
+  and the link test print each one with its cause to stderr. Microsoft documents `IP_TOS` as
+  something to leave to its QoS API, so an accepted value on Windows does not prove the packets
+  carry it. The discovery sockets are not marked. The `all` feature of `socket2` is on for
+  `set_tclass_v6`.
 - Fragments of a frame leave in one `sendmmsg` call (`Transport::send_batch`, through rustix;
   the whole batch is refused up front if any datagram exceeds the budget). Every `sendmmsg` passes
   `MSG_DONTWAIT`, so a full send buffer returns a short count instead of blocking the thread and

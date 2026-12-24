@@ -14,8 +14,8 @@ const BUFFER_BYTES: u32 = 4 * 1024 * 1024;
 
 fn options() -> TransportOptions {
     TransportOptions {
-        mtu: 1500,
         socket_buffer_bytes: BUFFER_BYTES,
+        ..TransportOptions::default()
     }
 }
 

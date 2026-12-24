@@ -23,6 +23,12 @@ pub enum NetError {
     SendBufferSize { requested: usize, source: io::Error },
     #[error("failed to set the receive buffer to {requested} bytes")]
     ReceiveBufferSize { requested: usize, source: io::Error },
+    #[error("failed to mark ipv4 packets with dscp {dscp}")]
+    DscpIpv4 { dscp: u8, source: io::Error },
+    #[error("failed to mark ipv6 packets with dscp {dscp}")]
+    DscpIpv6 { dscp: u8, source: io::Error },
+    #[error("ipv6 packets cannot be marked with dscp {dscp} on this system")]
+    DscpIpv6Unsupported { dscp: u8 },
     #[error("failed to query the socket buffer sizes")]
     BufferSizeQuery(#[source] io::Error),
     #[error("failed to switch the socket blocking mode")]

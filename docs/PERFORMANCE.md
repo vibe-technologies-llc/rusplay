@@ -7,7 +7,7 @@
 - [S] `capture-pipewire-rt-process`: the PipeWire stream connects without `RT_PROCESS`, so each buffer takes libpipewire's hop from the data loop to the main loop before `process` runs. Processing on the data loop removes one wake per frame but `HeldBuffers` is an `Rc<RefCell>` and `update_params` is called from `process`, so both need a thread-safe shape first
 
 # Networking
-- [S] `net-dscp-marking`: neither socket sets a DSCP or `SO_PRIORITY` (`Transport::bind` in `rusplay-net/src/transport.rs` sets only the buffer sizes), so on Wi-Fi the client's input and control datagrams share the best-effort queue with everything else. Add a `network` option, off by default, applied with `set_ip_tos`/`set_ipv6_tclass`, and measure input round trip on a busy Wi-Fi link with and without it before choosing a default; it does nothing on plain wired links
+- [S] `net-dscp-marking`: measure the input round trip on a busy Wi-Fi link with `network.dscp` at 0 and at 46 on both ends (34 and 48 are worth a run: Wi-Fi access categories follow the top three bits), and pick the shipped default from it; it is 0, unmarked, until then. A wired link shows nothing. On Windows check with a packet capture that the marking reaches the wire at all
 
 # Input
 - [M] `input-fewer-thread-hops`: an input event wakes five threads between capture and injection: capture thread to the client input stage's channel, the host control thread to the input stage's channel, and the input stage to the injector thread and back. Run the host's per-session input stage on the injector thread, fed directly by the control stage, and pack and send on the capturing thread on the client with the stage kept for timers, without losing the coalescing of motion that piles up behind a send

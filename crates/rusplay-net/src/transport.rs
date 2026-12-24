@@ -1,7 +1,7 @@
 use std::{
     borrow::Cow,
     io,
-    net::{SocketAddr, UdpSocket},
+    net::{IpAddr, SocketAddr, UdpSocket},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -21,6 +21,7 @@ use crate::{
 
 const IPV4_UDP_OVERHEAD: usize = 28;
 const IPV6_UDP_OVERHEAD: usize = 48;
+const ECN_BITS: u32 = 2;
 
 pub fn max_datagram_len(mtu: u16, peer: &SocketAddr) -> usize {
     let overhead = if peer.is_ipv6() {
@@ -36,6 +37,7 @@ pub fn max_datagram_len(mtu: u16, peer: &SocketAddr) -> usize {
 pub struct TransportOptions {
     pub mtu: u16,
     pub socket_buffer_bytes: u32,
+    pub dscp: u8,
 }
 
 impl Default for TransportOptions {
@@ -49,6 +51,7 @@ impl From<&NetworkConfig> for TransportOptions {
         Self {
             mtu: config.mtu,
             socket_buffer_bytes: config.socket_buffer_bytes,
+            dscp: config.dscp,
         }
     }
 }
@@ -66,6 +69,7 @@ pub struct Transport {
     session: RwLock<Option<Arc<SessionCipher>>>,
     rejected: AtomicU64,
     read_timeout: Mutex<Option<Duration>>,
+    dscp_refusals: Vec<NetError>,
 }
 
 pub(crate) fn seal_with<'a>(
@@ -101,6 +105,54 @@ fn bind_dual_stack(addr: SocketAddr) -> Result<UdpSocket, NetError> {
     Ok(socket.into())
 }
 
+fn serves_ipv4(addr: SocketAddr) -> bool {
+    match addr.ip() {
+        IpAddr::V4(_) => true,
+        IpAddr::V6(ip) => ip.is_unspecified() || ip.to_ipv4_mapped().is_some(),
+    }
+}
+
+fn serves_ipv6(addr: SocketAddr) -> bool {
+    match addr.ip() {
+        IpAddr::V4(_) => false,
+        IpAddr::V6(ip) => ip.to_ipv4_mapped().is_none(),
+    }
+}
+
+fn mark_ipv4(socket: &SockRef<'_>, dscp: u8) -> Result<(), NetError> {
+    socket
+        .set_tos_v4(u32::from(dscp) << ECN_BITS)
+        .map_err(|source| NetError::DscpIpv4 { dscp, source })
+}
+
+#[cfg(unix)]
+fn mark_ipv6(socket: &SockRef<'_>, dscp: u8) -> Result<(), NetError> {
+    socket
+        .set_tclass_v6(u32::from(dscp) << ECN_BITS)
+        .map_err(|source| NetError::DscpIpv6 { dscp, source })
+}
+
+#[cfg(not(unix))]
+fn mark_ipv6(_: &SockRef<'_>, dscp: u8) -> Result<(), NetError> {
+    Err(NetError::DscpIpv6Unsupported { dscp })
+}
+
+fn mark_packets(socket: &UdpSocket, addr: SocketAddr, dscp: u8) -> Vec<NetError> {
+    if dscp == 0 {
+        return Vec::new();
+    }
+
+    let socket = SockRef::from(socket);
+    let ipv4 = serves_ipv4(addr).then(|| mark_ipv4(&socket, dscp));
+    let ipv6 = serves_ipv6(addr).then(|| mark_ipv6(&socket, dscp));
+
+    [ipv4, ipv6]
+        .into_iter()
+        .flatten()
+        .filter_map(Result::err)
+        .collect()
+}
+
 impl Transport {
     pub fn bind(addr: SocketAddr, options: TransportOptions) -> Result<Self, NetError> {
         let socket = bind_dual_stack(addr)?;
@@ -118,13 +170,20 @@ impl Transport {
                 .map_err(|source| NetError::ReceiveBufferSize { requested, source })?;
         }
 
+        let dscp_refusals = mark_packets(&socket, addr, options.dscp);
+
         Ok(Self {
             socket,
             mtu: options.mtu,
             session: RwLock::new(None),
             rejected: AtomicU64::new(0),
             read_timeout: Mutex::new(None),
+            dscp_refusals,
         })
+    }
+
+    pub fn dscp_refusals(&self) -> &[NetError] {
+        &self.dscp_refusals
     }
 
     pub fn socket_buffers(&self) -> Result<SocketBuffers, NetError> {
@@ -314,11 +373,11 @@ mod tests {
 
     use super::*;
 
-    const LOOPBACK_V4: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    const LOOPBACK_V4: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
     #[test]
     fn datagram_budget_leaves_room_for_ip_and_udp_headers() {
-        let v6 = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::LOCALHOST), 0);
+        let v6 = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 0);
 
         assert_eq!(max_datagram_len(1500, &LOOPBACK_V4), 1472);
         assert_eq!(max_datagram_len(1500, &v6), 1452);
@@ -337,8 +396,8 @@ mod tests {
         let transport = Transport::bind(
             LOOPBACK_V4,
             TransportOptions {
-                mtu: 1500,
                 socket_buffer_bytes: 65_536,
+                ..options(1500)
             },
         )
         .unwrap();
@@ -355,8 +414,8 @@ mod tests {
         let untouched = Transport::bind(
             LOOPBACK_V4,
             TransportOptions {
-                mtu: 1500,
                 socket_buffer_bytes: 0,
+                ..options(1500)
             },
         )
         .unwrap();
@@ -374,6 +433,7 @@ mod tests {
         let config = NetworkConfig {
             mtu: 1400,
             socket_buffer_bytes: 123_456,
+            dscp: 46,
             ..NetworkConfig::default()
         };
 
@@ -382,14 +442,99 @@ mod tests {
             TransportOptions {
                 mtu: 1400,
                 socket_buffer_bytes: 123_456,
+                dscp: 46,
             }
+        );
+    }
+
+    const EXPEDITED_FORWARDING: u8 = 46;
+    #[cfg(unix)]
+    const EXPEDITED_FORWARDING_CLASS: u32 = 0xb8;
+    const WILDCARD_V6: SocketAddr = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
+
+    fn marked(addr: SocketAddr) -> Transport {
+        Transport::bind(
+            addr,
+            TransportOptions {
+                dscp: EXPEDITED_FORWARDING,
+                ..options(1500)
+            },
+        )
+        .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ipv4_transport_marks_its_packets_only_when_asked() {
+        let plain = Transport::bind(LOOPBACK_V4, options(1500)).unwrap();
+        let marked = marked(LOOPBACK_V4);
+
+        let plain_class = SockRef::from(&plain.socket).tos_v4().unwrap();
+        let marked_class = SockRef::from(&marked.socket).tos_v4().unwrap();
+
+        assert_eq!(plain_class, 0);
+        assert_eq!(marked_class, EXPEDITED_FORWARDING_CLASS);
+        assert!(marked.dscp_refusals().is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dual_stack_transport_marks_ipv4_and_ipv6_packets() {
+        let transport = marked(WILDCARD_V6);
+        let socket = SockRef::from(&transport.socket);
+
+        assert_eq!(socket.tos_v4().unwrap(), EXPEDITED_FORWARDING_CLASS);
+        assert_eq!(socket.tclass_v6().unwrap(), EXPEDITED_FORWARDING_CLASS);
+        assert!(transport.dscp_refusals().is_empty());
+    }
+
+    #[test]
+    fn a_refused_mark_is_a_specific_error_beside_the_accepted_one() {
+        let ipv4_only = UdpSocket::bind(LOOPBACK_V4).unwrap();
+
+        let refusals = mark_packets(&ipv4_only, WILDCARD_V6, EXPEDITED_FORWARDING);
+
+        assert!(matches!(
+            refusals.as_slice(),
+            [NetError::DscpIpv6 { dscp: 46, .. } | NetError::DscpIpv6Unsupported { dscp: 46 }]
+        ));
+    }
+
+    #[test]
+    fn a_marked_transport_still_carries_datagrams() {
+        let sender = marked(LOOPBACK_V4);
+        let receiver = marked(LOOPBACK_V4);
+        let mut buf = [0; 64];
+
+        sender
+            .send_to(b"marked", receiver.local_addr().unwrap())
+            .unwrap();
+
+        let (len, _) = receiver
+            .recv_from_timeout(&mut buf, Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(&buf[..len], b"marked");
+    }
+
+    #[test]
+    fn each_bind_address_is_marked_for_the_families_it_serves() {
+        let mapped = SocketAddr::new(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped()), 0);
+        let loopback_v6 = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 0);
+
+        let families = [LOOPBACK_V4, WILDCARD_V6, mapped, loopback_v6]
+            .map(|addr| (serves_ipv4(addr), serves_ipv6(addr)));
+
+        assert_eq!(
+            families,
+            [(true, false), (true, true), (true, false), (false, true)]
         );
     }
 
     #[test]
     fn an_ipv6_wildcard_transport_serves_ipv4_peers() {
-        let wildcard = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
-        let transport = Transport::bind(wildcard, options(1500)).unwrap();
+        let transport = Transport::bind(WILDCARD_V6, options(1500)).unwrap();
         let port = transport.local_addr().unwrap().port();
         let peer = UdpSocket::bind(LOOPBACK_V4).unwrap();
 
