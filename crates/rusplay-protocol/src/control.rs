@@ -1,9 +1,12 @@
-use rusplay_core::{FormatSet, Resolution};
+use rusplay_core::{FormatSet, PackedChroma, Resolution};
 
 use crate::{
     ClientDisplay, ClipboardChunk, DisplaySelection, HostDisplays, PacketFlags, PacketHeader,
     ProtocolError, ProtocolVersion, QualityReport, QualityUnavailableReason, StreamDescription,
-    StreamKind, layout::check_resolution, stream::Reader,
+    StreamKind,
+    layout::check_resolution,
+    packing::{PACKED_CHROMA_LEN, packed_chroma_bytes, read_packed_chroma},
+    stream::Reader,
 };
 
 const TAG_HELLO: u8 = 0;
@@ -34,6 +37,8 @@ const TAG_RESOLUTION_REJECTED: u8 = 24;
 const TAG_LINK_TEST_STEP: u8 = 25;
 const TAG_LINK_TEST_SENT: u8 = 26;
 
+const HELLO_FORMATS_LEN: usize = 6;
+const HELLO_LEN: usize = HELLO_FORMATS_LEN + PACKED_CHROMA_LEN;
 pub const TRIGGER_EFFECT_LEN: usize = 11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +46,7 @@ pub enum ControlMessage {
     Hello {
         version: ProtocolVersion,
         formats: FormatSet,
+        packed: PackedChroma,
     },
     RequestKeyframe {
         frame: u32,
@@ -140,7 +146,8 @@ impl ControlMessage {
             | Self::BitrateCeiling { .. }
             | Self::AcknowledgeFrame { .. }
             | Self::Lightbar { .. } => 5,
-            Self::Hello { .. } | Self::ReportLoss { .. } | Self::LinkTestSent { .. } => 7,
+            Self::Hello { .. } => 1 + HELLO_LEN,
+            Self::ReportLoss { .. } | Self::LinkTestSent { .. } => 7,
             Self::Goodbye | Self::Keepalive => 1,
             Self::QualityRequest { .. }
             | Self::QualityUnavailable { .. }
@@ -173,11 +180,11 @@ impl ControlMessage {
         };
 
         match self {
-            Self::Hello { version, formats } => {
-                out[0] = TAG_HELLO;
-                out[1..3].copy_from_slice(&version.0.to_be_bytes());
-                out[3..7].copy_from_slice(&formats.bits().to_be_bytes());
-            }
+            Self::Hello {
+                version,
+                formats,
+                packed,
+            } => write_hello(out, *version, *formats, *packed),
 
             Self::RequestKeyframe { frame } => write_word(out, TAG_REQUEST_KEYFRAME, *frame),
 
@@ -300,7 +307,8 @@ impl ControlMessage {
             | TAG_BITRATE_HINT
             | TAG_ACKNOWLEDGE_FRAME
             | TAG_BITRATE_CEILING => 4,
-            TAG_HELLO | TAG_REPORT_LOSS => 6,
+            TAG_HELLO => HELLO_LEN,
+            TAG_REPORT_LOSS => 6,
             TAG_GOODBYE | TAG_KEEPALIVE => 0,
             TAG_RUMBLE => 9,
             TAG_CLOCK_PING | TAG_REQUEST_RECOVERY => 8,
@@ -344,6 +352,9 @@ impl ControlMessage {
                     version: ProtocolVersion(u16::from_be_bytes([body[0], body[1]])),
                     formats: FormatSet::from_bits(bits)
                         .ok_or(ProtocolError::UnknownFormatBits(bits))?,
+                    packed: read_packed_chroma(std::array::from_fn(|at| {
+                        body[HELLO_FORMATS_LEN + at]
+                    }))?,
                 }
             }
 
@@ -382,6 +393,13 @@ impl ControlMessage {
             _ => Self::Goodbye,
         })
     }
+}
+
+fn write_hello(out: &mut [u8], version: ProtocolVersion, formats: FormatSet, packed: PackedChroma) {
+    out[0] = TAG_HELLO;
+    out[1..3].copy_from_slice(&version.0.to_be_bytes());
+    out[3..7].copy_from_slice(&formats.bits().to_be_bytes());
+    out[7..].copy_from_slice(&packed_chroma_bytes(packed));
 }
 
 fn write_word(out: &mut [u8], tag: u8, word: u32) {
@@ -732,6 +750,10 @@ mod tests {
             ControlMessage::Hello {
                 version: ProtocolVersion::CURRENT,
                 formats: FormatSet::ALL,
+                packed: PackedChroma {
+                    hevc: Some(Resolution::new(8192, 4352)),
+                    av1: None,
+                },
             },
             ControlMessage::RequestKeyframe { frame: 0xDEAD_BEEF },
             ControlMessage::ReportLoss {
@@ -1204,23 +1226,59 @@ mod tests {
     }
 
     #[test]
-    fn hello_carries_the_format_set_after_the_version() {
+    fn hello_carries_the_format_set_and_packed_chroma_after_the_version() {
         let mut buf = [0; ControlMessage::MAX_ENCODED_LEN];
 
         let len = ControlMessage::Hello {
             version: ProtocolVersion(0x0102),
             formats: FormatSet::from_bits(0x0403_0201).unwrap(),
+            packed: PackedChroma {
+                hevc: Some(Resolution::new(8192, 4352)),
+                av1: Some(Resolution::new(4096, 2304)),
+            },
         }
         .encode(&mut buf)
         .unwrap();
 
-        assert_eq!(&buf[..len], [0, 1, 2, 4, 3, 2, 1]);
+        assert_eq!(
+            &buf[..len],
+            [0, 1, 2, 4, 3, 2, 1, 0x20, 0, 0x11, 0, 0x10, 0, 0x09, 0]
+        );
+    }
+
+    #[test]
+    fn a_protocol_29_hello_without_packed_chroma_is_refused() {
+        let hello = [TAG_HELLO, 0, 29, 0, 0, 0, 1];
+
+        assert_eq!(
+            ControlMessage::decode(&hello),
+            Err(ProtocolError::BufferTooShort {
+                needed: 1 + HELLO_LEN,
+                available: hello.len(),
+            })
+        );
+    }
+
+    #[test]
+    fn hello_with_half_a_packed_chroma_limit_is_rejected() {
+        let mut hello = [0; 1 + HELLO_LEN];
+
+        hello[2] = 30;
+        hello[8] = 64;
+
+        assert_eq!(
+            ControlMessage::decode(&hello),
+            Err(ProtocolError::HalfPackedChromaLimit {
+                width: 64,
+                height: 0,
+            })
+        );
     }
 
     #[test]
     fn hello_with_unknown_format_bits_is_rejected() {
         assert_eq!(
-            ControlMessage::decode(&[TAG_HELLO, 0, 14, 0x80, 0, 0, 0]),
+            ControlMessage::decode(&[TAG_HELLO, 0, 14, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
             Err(ProtocolError::UnknownFormatBits(0x8000_0000))
         );
     }

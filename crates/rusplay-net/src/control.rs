@@ -582,6 +582,7 @@ mod tests {
             ControlMessage::Hello {
                 version: ProtocolVersion::CURRENT,
                 formats: rusplay_core::FormatSet::ALL,
+                packed: rusplay_core::PackedChroma::NONE,
             },
             Instant::now(),
         )

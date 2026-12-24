@@ -16,6 +16,15 @@ impl Resolution {
     pub const fn pixel_count(self) -> u64 {
         self.width as u64 * self.height as u64
     }
+
+    #[must_use]
+    pub fn smaller_sides(self, other: Self) -> Self {
+        Self::new(self.width.min(other.width), self.height.min(other.height))
+    }
+
+    pub const fn fits_in(self, largest: Self) -> bool {
+        self.width <= largest.width && self.height <= largest.height
+    }
 }
 
 impl fmt::Display for Resolution {

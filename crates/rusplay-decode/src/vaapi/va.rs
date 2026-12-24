@@ -10,6 +10,8 @@ pub(super) trait DecoderDisplay {
     fn has_decoder(&self, profile: Profile) -> Result<bool, DecodeError>;
 
     fn rt_formats(&self, profile: Profile) -> Result<u32, DecodeError>;
+
+    fn largest_picture(&self, profile: Profile, rt_format: u32) -> Result<Resolution, DecodeError>;
 }
 
 impl DecoderDisplay for Rc<Display> {
@@ -40,6 +42,38 @@ impl DecoderDisplay for Rc<Display> {
 
         Ok(rt_formats.unwrap_or(0))
     }
+
+    fn largest_picture(&self, profile: Profile, rt_format: u32) -> Result<Resolution, DecodeError> {
+        let [max_width, max_height] = self.attributes(
+            profile,
+            ffi::VAEntrypoint_VAEntrypointVLD,
+            [
+                ffi::VAConfigAttribType_VAConfigAttribMaxPictureWidth,
+                ffi::VAConfigAttribType_VAConfigAttribMaxPictureHeight,
+            ],
+        )?;
+
+        let reported = Resolution::new(
+            max_width.unwrap_or(u32::MAX),
+            max_height.unwrap_or(u32::MAX),
+        );
+        let limits = decode_config(self, profile, rt_format)?.size_limits()?;
+
+        Ok(limits.max.smaller_sides(reported))
+    }
+}
+
+fn decode_config(
+    display: &Rc<Display>,
+    profile: Profile,
+    rt_format: u32,
+) -> Result<Config, DecodeError> {
+    Ok(Config::new(
+        display,
+        profile,
+        ffi::VAEntrypoint_VAEntrypointVLD,
+        &[(ffi::VAConfigAttribType_VAConfigAttribRTFormat, rt_format)],
+    )?)
 }
 
 pub(super) struct Session {
@@ -55,12 +89,7 @@ impl Session {
         width: u32,
         height: u32,
     ) -> Result<Self, DecodeError> {
-        let config = Config::new(
-            display,
-            profile,
-            ffi::VAEntrypoint_VAEntrypointVLD,
-            &[(ffi::VAConfigAttribType_VAConfigAttribRTFormat, rt_format)],
-        )?;
+        let config = decode_config(display, profile, rt_format)?;
         let context = Context::new(&config, width, height, &[])?;
 
         Ok(Self {

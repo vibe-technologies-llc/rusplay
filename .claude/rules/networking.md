@@ -158,13 +158,18 @@ paths:
   hints. `network.pacing_max_mbps` (default 0, off) is an absolute rate for a link that was
   measured: alone it paces every frame at that rate, with the multiple it caps it.
   `network.pacing = false` sends each frame in one `sendmmsg` burst.
-- Every video frame handed to the `Packetizer` starts with the 13-byte big-endian
+- Every video frame handed to the `Packetizer` starts with the 17-byte big-endian
   `VideoFrameHeader`: the capture time in microseconds on the host's stream clock (zero at session
-  start, `rusplay-host`'s `StreamClock`), a flags byte (bit 0 recovery; other bits are
-  `UnknownVideoFrameFlags`) and a u32 reference frame number. A recovery frame
+  start, `rusplay-host`'s `StreamClock`), a flags byte (bit 0 recovery, bit 1 stacked; other bits are
+  `UnknownVideoFrameFlags`), a u32 reference frame number and the stacked picture's u16 width and
+  height. A recovery frame
   (`recovers_from: Some(reference)`) is a non-keyframe that references only frame `reference` or
   older frames the client decoded before it, so a client that decoded `reference` can resume on
-  it; without the flag the reference must be zero (`ReferenceWithoutRecovery`). It is part of the
+  it; without the flag the reference must be zero (`ReferenceWithoutRecovery`). A stacked frame
+  (`stacked: Some(picture)`) carries 4:4:4 packed in 4:2:0 for a picture of that size; without the
+  flag the size must be zero (`PictureWithoutPacking`). The frame says so itself because a resize
+  can turn packing on or off, and a `StreamFormat` on the control channel can arrive after the
+  first frame it describes. The header is part of the
   frame, so the first fragment carries it and FEC covers it. The receiver strips it after reassembly and treats a frame shorter than the
   header as malformed (counted, answered with a keyframe request).
 - `ControlMessage::ClockPing { sent_micros }` (tag 8, client to host) and
@@ -191,19 +196,26 @@ paths:
   the mastering primaries in the same form plus max and min luminance as u32 0.0001 cd/m²
   units, and MaxCLL/MaxFALL as u16, then the `configured` `CodecFormat` (codec tag, chroma
   tag, depth bits): the host's configured format, so `is_fallback` tells the client when the
-  stream is a negotiated fallback (format negotiation, below), and last the chroma `siting` byte
+  stream is a negotiated fallback (format negotiation, below), then the chroma `siting` byte
   (0 left, 1 centre, other values are `UnknownChromaSiting`): the `scaling.chroma_siting` the host
   converted with, which the client uses when the bitstream cannot say (AV1 has no centred
-  horizontal position). Variable length, at most 78 bytes
+  horizontal position), and last the `packing` byte (0 none, 1 stacked, which only 4:4:4 may name:
+  `PackedChromaNotFull`; other values are `UnknownChromaPacking`). Resolution and format are always
+  the picture's, never the coded frame's. Variable length, at most 79 bytes
   with its tag (`ControlMessage::MAX_ENCODED_LEN`). Decoding validates everything it reads (custom primaries
   through `Chromaticities::new`, luminance through `Luminance::from_units`, each resolution axis in
   `1..=StreamDescription::MAX_DIMENSION` (16384), reference white and peak in `1..=10000` nits and
   mastering minimum below maximum), each failure its own `ProtocolError`. Delivery is unordered, so receivers keep only a newer generation.
-- `ControlMessage::Hello { version, formats }` (tag 0, 7 bytes): the u16 protocol version, then
+- `ControlMessage::Hello { version, formats, packed }` (tag 0, 15 bytes): the u16 protocol version, then
   a big-endian u32 `FormatSet` (`rusplay-core`), one bit per `CodecFormat` at
   `codec * 9 + chroma * 3 + depth` (codec H.264, HEVC, AV1; chroma 4:2:0, 4:2:2, 4:4:4; depth 8,
   10, 12). Bits 27 and up are `UnknownFormatBits`. The client sends what its decoder decodes,
-  the host answers with what its encoder produces.
+  the host answers with what its encoder produces. `packed` (`PackedChroma`) is the largest coded
+  size at which that end takes 4:4:4 packed in 4:2:0, a u16 width and height for HEVC and then for
+  AV1, all zero for a codec that cannot (one zero side is `HalfPackedChromaLimit`). It is its own
+  field, not a `FormatSet` bit, because it needs the limit and ranks differently.
+  `ProtocolVersion::CURRENT` 30 added it, `StreamDescription::packing` and
+  `VideoFrameHeader::stacked`.
 - `ControlMessage::Display(ClientDisplay)` (tag 15, client to host, 27 to 43 bytes with the tag):
   the client's display, sent right after its `Hello` whatever the host's source, so no host depends
   on the order the two arrive in. Big-endian u32 width and height (each `1..=StreamDescription::MAX_DIMENSION`,
@@ -232,7 +244,8 @@ paths:
   more closely. HEVC 4:2:2 8-bit on a radeonsi host (HEVC 4:2:0 only) becomes HEVC 4:2:0 8-bit.
   An empty intersection is `NoCommonFormat { encodable, decodable }` on both ends: the host
   still answers the `Hello` with its set before its `Goodbye`, and the client computes the same
-  empty intersection from it. The order is unit tested in `rusplay-core/src/format.rs`.
+  empty intersection from it. The order is unit tested in `rusplay-core/src/format.rs`. Packed
+  4:4:4 joins the ranking only when the best shared native format is not 4:4:4 (`auto.md`).
 - The control channel (hello, keyframe and recovery requests, frame acknowledgements, loss
   reports, bitrate hints and the bitrate ceiling, keepalives, stream format, clock ping and pong, clipboard text, link test steps and reports, goodbye) has its own small acknowledgement and retransmit scheme on the same socket, kept off
   the media path.

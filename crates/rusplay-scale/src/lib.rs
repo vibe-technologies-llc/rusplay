@@ -70,6 +70,7 @@ pub use crate::{
     scaler::{Reconfigured, ScaleSettings, Scaler},
     scrgb::{SCRGB_UNIT_NITS, ScrgbEncoder, scrgb_to_bt2020_nits},
     sigmoid::Sigmoid,
+    stacked::unstack,
     table::TapTable,
     taps::Taps,
     unpack::{NormalizedPlanes, OutputLight, RgbConvertSettings, RgbConverter},

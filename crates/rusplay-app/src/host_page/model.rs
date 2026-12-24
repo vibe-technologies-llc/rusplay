@@ -145,12 +145,9 @@ impl HostModel {
     pub fn format_line(&self) -> Option<String> {
         self.format.map(|format| {
             if format.is_fallback() {
-                format!(
-                    "Negotiated {}; configured {}",
-                    format.chosen, format.configured
-                )
+                format!("Negotiated {format}; configured {}", format.configured)
             } else {
-                format.chosen.to_string()
+                format.to_string()
             }
         })
     }
@@ -448,7 +445,11 @@ mod tests {
         let chosen = rusplay_core::CodecFormat::new(rusplay_core::Codec::Av1, configured.format);
         let mut model = running();
 
-        model.format = Some(NegotiatedFormat { configured, chosen });
+        model.format = Some(NegotiatedFormat {
+            configured,
+            chosen,
+            packed: None,
+        });
 
         assert_eq!(
             model.format_line().unwrap(),
@@ -458,6 +459,7 @@ mod tests {
         model.format = Some(NegotiatedFormat {
             configured,
             chosen: configured,
+            packed: None,
         });
 
         assert_eq!(model.format_line().unwrap(), configured.to_string());

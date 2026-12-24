@@ -122,7 +122,7 @@ paths:
   reply cap) and `NotRunning` says no daemon answers.
 - `stats.rs` (`StreamLog`, one per client, created on `ClientAdmitted`) logs the session from
   `HostService::snapshot`, which the supervisor reads every 50 ms: it prints the negotiated
-  format once, a one-line `HostStats` summary (RTT, frame, keyframe, datagram, loss, audio,
+  format when it is agreed and again when it changes (a resize that no longer fits packed 4:4:4), a one-line `HostStats` summary (RTT, frame, keyframe, datagram, loss, audio,
   cursor and input counters) to stderr every `network.stats_log_interval_ms` (default 10000, `0`
   turns the periodic line off) and, on `ClientLeft`, a final `session summary` line from
   `HostService::ended_stream`, the snapshot the service reads just before it joins the stages, even

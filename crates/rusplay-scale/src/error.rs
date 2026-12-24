@@ -1,6 +1,6 @@
 #[cfg(target_os = "linux")]
 use ash::vk;
-use rusplay_core::{ChromaSubsampling, PixelFormat, Resolution, TransferFunction};
+use rusplay_core::{ChromaSubsampling, PixelFormat, QualityError, Resolution, TransferFunction};
 #[cfg(target_os = "linux")]
 use rustix::io::Errno;
 use thiserror::Error;
@@ -52,6 +52,15 @@ pub enum ScaleError {
     StackedChroma(ChromaSubsampling),
     #[error("a stacked frame pads its extent to at most 64 samples, not {0}")]
     StackedExtentAlignment(u32),
+    #[error("a stacked picture is coded as 4:2:0, not {0}")]
+    StackedCodedChroma(ChromaSubsampling),
+    #[error("a stacked picture is {coded}, its layout needs {expected}")]
+    StackedCodedSize {
+        coded: Resolution,
+        expected: Resolution,
+    },
+    #[error("a stacked picture could not be taken apart")]
+    StackedSamples(#[source] QualityError),
     #[error("a frame of {bytes} bytes exceeds the addressable 16 GiB")]
     FrameTooLarge { bytes: u64 },
     #[error("reference white {0} cd/m² is outside 0..=10000")]

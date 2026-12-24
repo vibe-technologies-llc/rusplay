@@ -402,9 +402,24 @@ fn copied_hevc_output_matches_native_luma_and_chroma() {
         copy_output: true,
         ..config.clone()
     };
-    let formats = rusplay_decode::capabilities(&VideoDecoderConfig::Vaapi(copied_config.clone()))
-        .unwrap()
-        .formats();
+    let offer = |config: &VaapiDecoderConfig| {
+        rusplay_decode::capabilities(&VideoDecoderConfig::Vaapi(config.clone()))
+            .unwrap()
+            .offer()
+    };
+
+    let (native, copied) = (offer(&config), offer(&copied_config));
+    let formats = copied.formats;
+
+    for codec in [Codec::Hevc, Codec::Av1] {
+        assert_eq!(copied.packed.largest(codec), None, "{codec}");
+        assert_eq!(
+            native.packed.largest(codec).is_some(),
+            formats.iter().any(|format| format.codec == codec),
+            "{codec}: {:?}",
+            native.packed
+        );
+    }
 
     assert!(
         formats

@@ -468,7 +468,7 @@ impl HostStream {
     }
 
     pub fn format(&self) -> Option<NegotiatedFormat> {
-        self.shared.negotiation.agreed()
+        self.shared.negotiation.streamed()
     }
 
     pub fn virtual_output(&self) -> Option<OutputRequest> {

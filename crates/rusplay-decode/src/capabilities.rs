@@ -1,19 +1,19 @@
 use rusplay_config::{
     MediaFoundationDecoderConfig, NvdecDecoderConfig, VaapiDecoderConfig, VideoDecoderConfig,
 };
-use rusplay_core::{Codec, CodecFormat, FormatSet};
+use rusplay_core::{Codec, CodecFormat, FormatOffer, FormatSet, PackedChroma};
 
 use crate::{Backend, DecodeError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
     backend: Backend,
-    formats: FormatSet,
+    offer: FormatOffer,
 }
 
 impl Capabilities {
-    pub const fn new(backend: Backend, formats: FormatSet) -> Self {
-        Self { backend, formats }
+    pub const fn new(backend: Backend, offer: FormatOffer) -> Self {
+        Self { backend, offer }
     }
 
     pub const fn backend(&self) -> Backend {
@@ -21,16 +21,24 @@ impl Capabilities {
     }
 
     pub const fn formats(&self) -> FormatSet {
-        self.formats
+        self.offer.formats
+    }
+
+    pub const fn packed_chroma(&self) -> PackedChroma {
+        self.offer.packed
+    }
+
+    pub const fn offer(&self) -> FormatOffer {
+        self.offer
     }
 
     pub const fn supports(&self, format: CodecFormat) -> bool {
-        self.formats.contains(format)
+        self.offer.formats.contains(format)
     }
 }
 
 pub fn capabilities(config: &VideoDecoderConfig) -> Result<Capabilities, DecodeError> {
-    let formats = match config {
+    let offer = match config {
         VideoDecoderConfig::Auto(_) => {
             return match crate::resolve(config, &crate::PresentingGpu::default()) {
                 VideoDecoderConfig::Auto(_) => Err(DecodeError::NoDecoderAvailable),
@@ -38,15 +46,15 @@ pub fn capabilities(config: &VideoDecoderConfig) -> Result<Capabilities, DecodeE
             };
         }
 
-        VideoDecoderConfig::Vaapi(vaapi) => vaapi_formats(vaapi)?,
-        VideoDecoderConfig::Nvdec(nvdec) => nvdec_formats(nvdec)?,
+        VideoDecoderConfig::Vaapi(vaapi) => vaapi_offer(vaapi)?,
+        VideoDecoderConfig::Nvdec(nvdec) => nvdec_formats(nvdec)?.into(),
 
         VideoDecoderConfig::MediaFoundation(media_foundation) => {
-            media_foundation_formats(media_foundation)?
+            media_foundation_formats(media_foundation)?.into()
         }
 
         VideoDecoderConfig::Software(_) if cfg!(any(feature = "software", feature = "ffmpeg")) => {
-            software_formats()
+            software_formats().into()
         }
 
         VideoDecoderConfig::Software(_) => {
@@ -58,16 +66,16 @@ pub fn capabilities(config: &VideoDecoderConfig) -> Result<Capabilities, DecodeE
 
     let backend = Backend::of(config).ok_or(DecodeError::NoDecoderAvailable)?;
 
-    Ok(Capabilities::new(backend, formats))
+    Ok(Capabilities::new(backend, offer))
 }
 
 #[cfg(all(feature = "vaapi", target_os = "linux"))]
-fn vaapi_formats(config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeError> {
+fn vaapi_offer(config: &VaapiDecoderConfig) -> Result<FormatOffer, DecodeError> {
     crate::vaapi::capabilities(config)
 }
 
 #[cfg(not(all(feature = "vaapi", target_os = "linux")))]
-fn vaapi_formats(_config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeError> {
+fn vaapi_offer(_config: &VaapiDecoderConfig) -> Result<FormatOffer, DecodeError> {
     Err(DecodeError::BackendNotCompiled {
         backend: Backend::Vaapi,
     })
@@ -148,7 +156,11 @@ mod tests {
             return;
         }
 
-        let formats = result.unwrap().formats();
+        let found = result.unwrap();
+        let formats = found.formats();
+
+        assert_eq!(found.packed_chroma(), PackedChroma::NONE);
+
         let count = |codec| {
             formats
                 .iter()

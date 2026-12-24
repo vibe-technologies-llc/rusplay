@@ -12,8 +12,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusplay_core::{FrameRate, QualityScore, SamplePicture, SamplePlane, TemporalOrder, measure};
+use rusplay_core::{
+    FrameRate, QualityScore, Resolution, SamplePicture, SamplePlane, TemporalOrder, measure,
+};
 use rusplay_protocol::QualityUnavailableReason;
+use rusplay_scale::unstack;
+
+use crate::HostError;
 
 const QUALITY_THREAD: &str = "rusplay-host-quality";
 
@@ -35,6 +40,13 @@ pub(crate) enum Sample {
 pub(crate) struct PictureSample {
     pub source: SamplePicture,
     pub reconstruction: Option<SamplePicture>,
+    pub stacked: Option<Resolution>,
+}
+
+impl PictureSample {
+    fn size(&self) -> Resolution {
+        self.stacked.unwrap_or_else(|| self.source.resolution())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,8 +78,23 @@ struct Job {
     frame: u32,
     source: SamplePicture,
     reconstruction: SamplePicture,
+    stacked: Option<Resolution>,
     history: Vec<SamplePlane>,
     order: TemporalOrder,
+}
+
+impl Job {
+    fn score(&self) -> Result<QualityScore, HostError> {
+        let history: Vec<&SamplePlane> = self.history.iter().collect();
+        let Some(picture) = self.stacked else {
+            return measure(&self.source, &self.reconstruction, &history, self.order)
+                .map_err(HostError::QualityMeasure);
+        };
+        let source = unstack(&self.source, picture)?;
+        let reconstruction = unstack(&self.reconstruction, picture)?;
+
+        measure(&source, &reconstruction, &history, self.order).map_err(HostError::QualityMeasure)
+    }
 }
 
 struct QualityWorker {
@@ -110,8 +137,7 @@ impl Drop for QualityWorker {
 
 fn work(queue: &Receiver<Job>, sink: &dyn QualitySink) {
     while let Ok(job) = queue.recv() {
-        let history: Vec<&SamplePlane> = job.history.iter().collect();
-        let event = match measure(&job.source, &job.reconstruction, &history, job.order) {
+        let event = match job.score() {
             Ok(score) => QualityEvent::Report {
                 frame: job.frame,
                 score,
@@ -209,14 +235,7 @@ impl QualitySampler {
             (Some(Sample::Luma(luma)), Some(_)) => self.remember(luma),
 
             (Some(Sample::Picture(picture)), Some(frame)) => {
-                let PictureSample {
-                    source,
-                    reconstruction,
-                } = *picture;
-                match reconstruction {
-                    Some(reconstruction) => self.measure(frame, source, reconstruction, now),
-                    None => self.restart(),
-                }
+                self.measure(frame, *picture, now);
             }
 
             (Some(Sample::Unsupported), _) => self.refuse(Refusal::EncoderUnsupported),
@@ -252,18 +271,20 @@ impl QualitySampler {
         }
     }
 
-    fn measure(
-        &mut self,
-        frame: u32,
-        source: SamplePicture,
-        reconstruction: SamplePicture,
-        now: Instant,
-    ) {
-        let luma = source.luma();
-        let history_fits = self
-            .history
-            .iter()
-            .all(|earlier| earlier.width() == luma.width() && earlier.height() == luma.height());
+    fn measure(&mut self, frame: u32, picture: PictureSample, now: Instant) {
+        let size = picture.size();
+        let history_fits = self.history.iter().all(|earlier| {
+            earlier.width() == size.width as usize && earlier.height() == size.height as usize
+        });
+        let PictureSample {
+            source,
+            reconstruction: Some(reconstruction),
+            stacked,
+        } = picture
+        else {
+            self.restart();
+            return;
+        };
 
         if !history_fits {
             self.restart();
@@ -274,6 +295,7 @@ impl QualitySampler {
             frame,
             source,
             reconstruction,
+            stacked,
             history: self.history.drain(..).rev().collect(),
             order: self.settings.order,
         };

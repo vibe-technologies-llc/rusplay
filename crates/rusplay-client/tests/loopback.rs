@@ -20,7 +20,7 @@ use rusplay_client::{
 };
 use rusplay_core::{
     BitDepth, ChromaSubsampling, Codec, CodecFormat, ColorPrimaries, ColorRange, ColorSpace,
-    FormatSet, FrameRate, PixelFormat, Resolution,
+    FormatSet, FrameRate, PackedChroma, PixelFormat, Resolution,
 };
 use rusplay_input::{InputEvent, StateRecord};
 use rusplay_net::NetError;
@@ -763,7 +763,7 @@ fn the_hello_names_what_the_client_decodes_and_a_fallback_is_visible() {
     let format = format.expect("the host's stream format never arrived");
 
     assert!(format.is_fallback());
-    assert_eq!(format.coded().codec, Codec::Av1);
+    assert_eq!(format.carried().codec, Codec::Av1);
     assert_eq!(
         format.configured,
         CodecFormat::new(
@@ -777,6 +777,7 @@ fn the_hello_names_what_the_client_decodes_and_a_fallback_is_visible() {
     assert!(host.messages().contains(&ControlMessage::Hello {
         version: rusplay_protocol::ProtocolVersion::CURRENT,
         formats: software_decodable(),
+        packed: PackedChroma::NONE,
     }));
 }
 

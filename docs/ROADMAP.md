@@ -11,7 +11,7 @@ Outstanding work, split by kind. Finished items are deleted, not ticked off.
 
 ## Next
 
-`video-packed-444` in [FEATURES.md](FEATURES.md) is the first item to do.
+`scale-chroma-from-luma` in [FEATURES.md](FEATURES.md) is the first item to do.
 
 ## Item format
 

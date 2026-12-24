@@ -1,5 +1,7 @@
 use rusplay_config::VideoEncoderConfig;
-use rusplay_core::{BitDepth, ChromaSubsampling, Codec, CodecFormat, FormatSet, PixelFormat};
+use rusplay_core::{
+    BitDepth, ChromaSubsampling, Codec, CodecFormat, FormatSet, PackedChroma, PixelFormat,
+};
 
 use crate::{Backend, EncodeError};
 
@@ -15,6 +17,7 @@ const DEPTHS: [BitDepth; 3] = [BitDepth::Eight, BitDepth::Ten, BitDepth::Twelve]
 pub struct Capabilities {
     backend: Backend,
     formats: Vec<(Codec, PixelFormat)>,
+    packed: PackedChroma,
 }
 
 impl Capabilities {
@@ -36,7 +39,20 @@ impl Capabilities {
             }
         }
 
-        Ok(Self { backend, formats })
+        Ok(Self {
+            backend,
+            formats,
+            packed: PackedChroma::NONE,
+        })
+    }
+
+    #[must_use]
+    pub fn with_packed_chroma(self, packed: PackedChroma) -> Self {
+        Self { packed, ..self }
+    }
+
+    pub const fn packed_chroma(&self) -> PackedChroma {
+        self.packed
     }
 
     pub fn backend(&self) -> Backend {

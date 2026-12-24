@@ -109,6 +109,7 @@ fn outgoing(number: u32, bytes: usize) -> Outgoing {
         number,
         captured_micros: u64::from(number) * 1_000,
         recovers_from: None,
+        stacked: None,
         suspensions: 0,
         frame: EncodedFrame {
             codec: Codec::Av1,
@@ -125,6 +126,7 @@ fn packetized(packetizer: &mut Packetizer, outgoing: &Outgoing) -> Vec<Vec<u8>> 
     VideoFrameHeader {
         captured_micros: outgoing.captured_micros,
         recovers_from: outgoing.recovers_from,
+        stacked: outgoing.stacked,
     }
     .write(&mut header);
 

@@ -8,7 +8,7 @@ use std::{
 };
 
 use rusplay_capture::OutputRequest;
-use rusplay_core::{CodecFormat, EncodedFrame, FormatSet, FrameRate, Resolution, Timestamp};
+use rusplay_core::{CodecFormat, EncodedFrame, FormatOffer, FrameRate, Resolution, Timestamp};
 
 use crate::{
     CaptureFeed, HostError,
@@ -32,13 +32,16 @@ const RETAINED_RETRY_BACKOFF: u32 = 2;
 const LONGEST_RETAINED_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 pub(crate) trait PipelineFactory: Send {
-    fn encodable(&mut self) -> Result<FormatSet, HostError>;
+    fn encodable(&mut self) -> Result<FormatOffer, HostError>;
 
     fn use_output(&mut self, _request: OutputRequest) {}
 
     fn use_frame_rate(&mut self, _rate: FrameRate) {}
 
-    fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError>;
+    fn build(
+        self: Box<Self>,
+        format: NegotiatedFormat,
+    ) -> Result<Box<dyn VideoPipeline>, HostError>;
 }
 
 #[derive(Debug)]
@@ -46,6 +49,7 @@ pub(crate) struct Outgoing {
     pub number: u32,
     pub captured_micros: u64,
     pub recovers_from: Option<u32>,
+    pub stacked: Option<Resolution>,
     pub suspensions: u32,
     pub frame: EncodedFrame,
 }
@@ -54,6 +58,7 @@ pub(crate) struct Outgoing {
 struct Origin {
     captured_micros: u64,
     suspensions: u32,
+    stacked: Option<Resolution>,
     output: Option<OutputRef>,
 }
 
@@ -145,7 +150,7 @@ fn open_negotiated(
             }
 
             return Ok(Some(NegotiatedPipeline {
-                pipeline: factory.build(negotiated.chosen)?,
+                pipeline: factory.build(negotiated)?,
                 negotiated,
             }));
         }
@@ -436,11 +441,14 @@ impl EncodeStage {
                 continue;
             };
 
-            self.announce(pipeline.stream_format(), negotiated.configured, links)?;
+            let format = pipeline.stream_format();
+
+            self.announce(format, negotiated.configured, links)?;
 
             let origin = Origin {
                 captured_micros,
                 suspensions,
+                stacked: format.and_then(StreamFormat::stacked),
                 output: pipeline.last_output(),
             };
             match self.forward(encoded, origin, links) {
@@ -580,6 +588,7 @@ impl EncodeStage {
 
         self.generation = self.generation.wrapping_add(1);
         self.announced = Some(format);
+        links.shared.negotiation.carry(format.packing);
         links
             .outbox
             .announce(format.describe(self.generation, configured))
@@ -645,6 +654,7 @@ impl EncodeStage {
         let Origin {
             captured_micros,
             suspensions,
+            stacked,
             output,
         } = origin;
         let number = self.next_number;
@@ -655,6 +665,7 @@ impl EncodeStage {
             number,
             captured_micros,
             recovers_from,
+            stacked,
             suspensions,
             frame,
         }) {

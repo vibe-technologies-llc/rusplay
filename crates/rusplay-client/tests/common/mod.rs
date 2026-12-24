@@ -23,8 +23,8 @@ use rusplay_client::{
 };
 use rusplay_config::{Config, NetworkConfig, SoftwareDecoderConfig, VideoDecoderConfig};
 use rusplay_core::{
-    BitDepth, ChromaSiting, ChromaSubsampling, Codec, CodecFormat, ColorPrimaries, ColorRange,
-    ColorSpace, FormatSet, PixelFormat, Resolution, TransferFunction,
+    BitDepth, ChromaPacking, ChromaSiting, ChromaSubsampling, Codec, CodecFormat, ColorPrimaries,
+    ColorRange, ColorSpace, FormatSet, PackedChroma, PixelFormat, Resolution, TransferFunction,
 };
 use rusplay_input::{InputEvent, InputRecord, StateRecord};
 use rusplay_net::{
@@ -105,6 +105,7 @@ pub fn stream_description() -> StreamDescription {
             },
         ),
         siting: ChromaSiting::Left,
+        packing: ChromaPacking::None,
     }
 }
 
@@ -464,6 +465,7 @@ fn answer_hello(
     let hello = ControlMessage::Hello {
         version: ProtocolVersion::CURRENT,
         formats: options.encodable,
+        packed: PackedChroma::NONE,
     };
 
     let ceiling = ControlMessage::BitrateCeiling {
@@ -651,6 +653,7 @@ fn serve(
             VideoFrameHeader {
                 captured_micros: host_micros(),
                 recovers_from: None,
+                stacked: None,
             }
             .write(&mut payload);
             payload.extend_from_slice(&fixture[fixture_index]);

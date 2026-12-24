@@ -9,6 +9,7 @@ mod header;
 mod input;
 mod layout;
 mod name;
+mod packing;
 mod pairing;
 mod probe;
 mod quality;

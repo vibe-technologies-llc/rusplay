@@ -25,7 +25,7 @@ use std::{
 use rusplay_config::{RateControl, VaapiConfig, VideoConfig};
 use rusplay_core::{
     BitDepth, ChromaSiting, ChromaSubsampling, Codec, ColorSpace, EncodedFrame, Frame, FrameBuffer,
-    FrameRate, PixelFormat, Plane, Resolution, SamplePicture, Timestamp,
+    FrameRate, PackedChroma, PixelFormat, Plane, Resolution, SamplePicture, Timestamp,
 };
 use rusplay_va::ffi;
 
@@ -302,8 +302,70 @@ fn select(
 pub(crate) fn capabilities(vaapi: &VaapiConfig) -> Result<Capabilities, EncodeError> {
     let display = Display::open(&vaapi.device)?;
 
-    Capabilities::probe(BACKEND, |codec, format| {
+    let found = Capabilities::probe(BACKEND, |codec, format| {
         Ok(select(&display, codec, format, vaapi.low_power)?.is_some())
+    })?;
+    let packed = PackedChroma::probe(|codec| largest_picture(&display, &found, codec, vaapi))?;
+
+    Ok(found.with_packed_chroma(packed))
+}
+
+fn largest_picture(
+    display: &Rc<Display>,
+    found: &Capabilities,
+    codec: Codec,
+    vaapi: &VaapiConfig,
+) -> Result<Option<Resolution>, EncodeError> {
+    let formats = found
+        .formats(codec)
+        .filter(|format| format.chroma == ChromaSubsampling::Yuv420);
+    let mut largest: Option<Resolution> = None;
+
+    for format in formats {
+        let Some(selection) = select(display, codec, format, vaapi.low_power)? else {
+            continue;
+        };
+        let config = Config::new(
+            display,
+            selection.profile.va(),
+            selection.entrypoint,
+            &[(
+                ffi::VAConfigAttribType_VAConfigAttribRTFormat,
+                rt_format(format),
+            )],
+        )?;
+
+        let limit = size_limits(display, selection, &config)?.max;
+
+        largest = Some(largest.map_or(limit, |largest| largest.smaller_sides(limit)));
+    }
+
+    Ok(largest)
+}
+
+fn size_limits(
+    display: &Display,
+    selection: Selection,
+    config: &Config,
+) -> Result<SizeLimits, EncodeError> {
+    let [max_width, max_height] = display.attributes(
+        selection.profile.va(),
+        selection.entrypoint,
+        [
+            ffi::VAConfigAttribType_VAConfigAttribMaxPictureWidth,
+            ffi::VAConfigAttribType_VAConfigAttribMaxPictureHeight,
+        ],
+    )?;
+    let limits = config.size_limits()?;
+
+    let reported = Resolution::new(
+        max_width.unwrap_or(u32::MAX),
+        max_height.unwrap_or(u32::MAX),
+    );
+
+    Ok(SizeLimits {
+        max: limits.max.smaller_sides(reported),
+        ..limits
     })
 }
 
@@ -372,15 +434,7 @@ impl Device {
             .ok_or_else(|| unsupported(video.stream_codec(), format))?;
         let profile = selection.profile.va();
 
-        let [
-            rate_controls,
-            packed,
-            refresh,
-            quality_levels,
-            max_width,
-            max_height,
-            av1_features,
-        ] = display.attributes(
+        let [rate_controls, packed, refresh, quality_levels, av1_features] = display.attributes(
             profile,
             selection.entrypoint,
             [
@@ -388,8 +442,6 @@ impl Device {
                 ffi::VAConfigAttribType_VAConfigAttribEncPackedHeaders,
                 ffi::VAConfigAttribType_VAConfigAttribEncIntraRefresh,
                 ffi::VAConfigAttribType_VAConfigAttribEncQualityRange,
-                ffi::VAConfigAttribType_VAConfigAttribMaxPictureWidth,
-                ffi::VAConfigAttribType_VAConfigAttribMaxPictureHeight,
                 ffi::VAConfigAttribType_VAConfigAttribEncAV1,
             ],
         )?;
@@ -439,16 +491,7 @@ impl Device {
             ],
         )?;
 
-        let mut limits = config.size_limits()?;
-
-        if let Some(width) = max_width {
-            limits.max.width = limits.max.width.min(width);
-        }
-
-        if let Some(height) = max_height {
-            limits.max.height = limits.max.height.min(height);
-        }
-
+        let limits = size_limits(&display, selection, &config)?;
         let long_term_references = driver_honours_long_term(&vendor);
         let palette = match selection.profile {
             CodecProfile::Av1(_) => params.palette(av1::offers_palette(av1_features))?,

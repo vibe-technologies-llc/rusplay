@@ -12,7 +12,7 @@ use std::{
 use parking_lot::RwLock;
 use rusplay_clipboard::{ClipboardError, ClipboardLink};
 use rusplay_config::{Config, NetworkConfig};
-use rusplay_core::{CodecFormat, FormatSet, Resolution};
+use rusplay_core::{FormatOffer, Resolution};
 use rusplay_net::{
     ControlEvent, NetError, PeerStore, ReconnectTiming, RecvBatch, SessionTakeover, Transport,
     busy_reply, proves_peer_liveness,
@@ -28,7 +28,7 @@ use crate::{
     accept::{Replay, refresh_peers},
     datagrams::ForwardedDatagram,
     mailbox::RecoveryRequest,
-    negotiate::{StreamChoice, negotiate},
+    negotiate::{NegotiatedFormat, StreamChoice, negotiate},
     outbox::ControlOutbox,
     pipeline::StreamSize,
     probe::{ProbeLinks, ProbeReport, ProbeSender, ProbeStep},
@@ -140,7 +140,7 @@ pub(crate) struct ControlStage {
     links: ControlLinks,
     takeover: SessionTakeover,
     streaming: bool,
-    unanswered_hello: Option<FormatSet>,
+    unanswered_hello: Option<FormatOffer>,
     ceiling_owed: bool,
     displays_sent: Option<HostDisplays>,
     display: Option<ClientDisplay>,
@@ -348,17 +348,29 @@ impl ControlStage {
 
     fn resume_after_takeover(
         &mut self,
-        chosen: CodecFormat,
-        encodable: FormatSet,
-        decodable: FormatSet,
+        agreed: NegotiatedFormat,
+        encodable: FormatOffer,
+        decodable: FormatOffer,
         now: Instant,
     ) -> Result<(), HostError> {
-        if !decodable.contains(chosen) {
+        let codec = agreed.chosen.codec;
+
+        if !decodable.formats.contains(agreed.chosen) {
             self.say_goodbye();
             return Err(HostError::NoCommonFormat {
-                encodable,
-                decodable,
+                encodable: encodable.formats,
+                decodable: decodable.formats,
             });
+        }
+
+        if let Some(needed) = agreed.packed
+            && !decodable
+                .packed
+                .largest(codec)
+                .is_some_and(|largest| needed.fits_in(largest))
+        {
+            self.say_goodbye();
+            return Err(HostError::TakeoverCannotUnpack { codec, needed });
         }
 
         self.streaming = true;
@@ -524,7 +536,11 @@ impl ControlStage {
 
         for event in events.drain(..) {
             match event {
-                ControlEvent::Received(ControlMessage::Hello { version, formats }) => {
+                ControlEvent::Received(ControlMessage::Hello {
+                    version,
+                    formats,
+                    packed,
+                }) => {
                     if version != ProtocolVersion::CURRENT {
                         self.say_goodbye();
                         return Err(HostError::VersionMismatch {
@@ -533,7 +549,7 @@ impl ControlStage {
                         });
                     }
 
-                    self.unanswered_hello = Some(formats);
+                    self.unanswered_hello = Some(FormatOffer { formats, packed });
                     self.end_link_test(now);
                 }
 
@@ -714,7 +730,8 @@ impl ControlStage {
         self.send(
             ControlMessage::Hello {
                 version: ProtocolVersion::CURRENT,
-                formats: encodable,
+                formats: encodable.formats,
+                packed: encodable.packed,
             },
             now,
         )?;
@@ -726,7 +743,7 @@ impl ControlStage {
         }
 
         if let Some(agreed) = shared.negotiation.agreed() {
-            return self.resume_after_takeover(agreed.chosen, encodable, decodable, now);
+            return self.resume_after_takeover(agreed, encodable, decodable, now);
         }
 
         let source = self.links.source.source_traits();

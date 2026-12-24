@@ -181,7 +181,7 @@ fn a_refused_handoff_falls_back_to_the_readback() {
 
     pipeline.config.video.color_mode = rusplay_config::StreamColorMode::Configured;
     pipeline.encoder = Some(OpenEncoder {
-        resolution: Resolution::new(640, 360),
+        picture: CodedPicture::new(Resolution::new(640, 360), None),
         color: pipeline.config.video.color,
         encoder: Box::new(RejectHandoff),
         epoch: 0,

@@ -44,7 +44,8 @@ clips per channel.
   `.claude/rules/video-encode.md`). The chroma siting the host converted with travels the same two
   ways: `StreamDescription::siting` and the VUI `chroma_sample_loc_type` / AV1
   `chroma_sample_position`; the client prefers the bitstream, then the description, then its own
-  `scaling.chroma_siting`. The decoder reports what the bitstream says
+  `scaling.chroma_siting`. A stream with stacked 4:4:4 is always signalled centred, which is how its
+  upper half is sited, whatever `scaling.chroma_siting` says. The decoder reports what the bitstream says
   (`DecodedFrame::color`, `.claude/rules/video-decode.md`), and the client lays it over the
   stream description, so the bitstream wins wherever it says something.
 - **The client owns the mapping to its display.** The target is the output's image description

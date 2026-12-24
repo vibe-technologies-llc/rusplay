@@ -258,7 +258,7 @@ paths:
     leaves the announcement pending and the control stage sends it on its next pass; an
     undeliverable announcement that is still the latest is sent again.
   - `rusplay-host-send` passes each encoded frame's `VideoFrameHeader` to the packetizer as a
-    prefix (`begin_frame`, one reused 13-byte buffer, the frame is not joined) into one reused
+    prefix (`begin_frame`, one reused 17-byte buffer, the frame is not joined) into one reused
     `DatagramArena`, owns the video `Packetizer` (created after the keys are installed, FEC
     blocks of up to 32 data shards with `network.fec_overhead_percent` parity) and sends each
     frame with `send_arena`, which seals the datagrams in place. The first burst leaves before any parity exists:
@@ -279,14 +279,15 @@ paths:
     a frame takes the whole window (`Pacing::rate_kbps`, `networking.md` has the reasoning).
   - `rusplay-host-control` owns the `ControlChannel` and is the only reader of the socket. It
     keeps the client's `Hello` (another version is `VersionMismatch`, after a `Goodbye`) until the
-    encode stage has offered its encodable set, then answers with its own `Hello` carrying that
-    set and negotiates (`src/negotiate.rs`, the order in `networking.md`): the agreed
+    encode stage has offered its encodable set and packed 4:4:4 limits (`FormatOffer`), then answers
+    with its own `Hello` carrying them and negotiates (`src/negotiate.rs`, the order in `networking.md`): the agreed
     `NegotiatedFormat` goes to `Shared::negotiation` before the mailbox starts, and
-    `HostStream::format` exposes it (`rusplay-hostd` logs it once, naming both formats on a
-    fallback). No shared format answers the `Hello`, says `Goodbye` and ends the session with
+    `HostStream::format` exposes it (`rusplay-hostd` logs it when it changes, naming both formats on
+    a fallback). No shared format answers the `Hello`, says `Goodbye` and ends the session with
     `NoCommonFormat`, a session failure. After a session takeover the format is never
     renegotiated, since the encoder is already built for it: the new client's `Hello` must list the
-    agreed format (`resume_after_takeover`), otherwise the session ends with `NoCommonFormat`.
+    agreed format (`resume_after_takeover`), otherwise the session ends with `NoCommonFormat`, and
+    its packed limit must cover the agreed one, otherwise it ends with `TakeoverCannotUnpack`.
     With `capture.source = "virtual"` it also keeps the client's `ControlMessage::Display` and does
     not answer the `Hello` until it has both (a client that never sends one ends in
     `HandshakeTimeout`, an older client is refused by the protocol version before that). The
@@ -510,7 +511,9 @@ paths:
   encoder that answers `false` is reported `EncoderUnsupported` once and never sampled again for
   that request; a read that fails is `MeasurementFailed`, never a frame error. The measured
   source, reconstruction and history go to the `rusplay-host-quality` thread through a queue of
-  one (a busy thread skips the sample), which runs `rusplay_core::measure` off the frame path and
+  one (a busy thread skips the sample), which runs `rusplay_core::measure` off the frame path
+  (after `rusplay_scale::unstack` on both pictures of a stacked stream, so the scores are of the
+  4:4:4 picture and history stays the picture's luma) and
   sends the `QualityReport` (numbered as the frame went out) or `QualityUnavailable` through
   `ControlOutbox`'s `QualitySink`, best effort: a full control window drops it. The thread ends
   with the encode stage.
@@ -606,6 +609,17 @@ paths:
     `video.pixel_format`, `scaling.downscale.chroma_filter`, `scaling.chroma_siting`) writes the `YuvFrame`
     into one of two targets (`Target` in `src/pipeline.rs`): exported memory handed to the encoder
     on the GPU, or a buffer read back to shared memory.
+  - Packed 4:4:4 (`auto.md`): `NegotiatedFormat::chosen` is the coded 4:2:0 format, which is what
+    the pipeline's config is pinned to, and `packed` the agreed limit. `CodedPicture` in
+    `src/pipeline.rs` is the one place that turns a picture size into a packing and a coded size:
+    a picture whose stacked size fits the limit (`packing_for`) is converted with
+    `PlaneLayout::Stacked`, and any other goes out as plain 4:2:0. The choice is made per frame, so
+    a resize or display switch past the limit falls back and a smaller one packs again, each with the
+    encoder reopen any size change costs, and the session never fails over it. The encoder,
+    `Handoff` and the readback see the coded size and format; `StreamFormat`, `StreamDescription` and
+    the stats see the picture's. `Negotiation::carry` keeps what is streamed now, so
+    `HostStream::format` shows the fallback. Each `Outgoing` frame carries its picture size
+    into the `VideoFrameHeader`.
   - GPU hand-off (`src/handoff.rs`): with `video.encoder_gpu_handoff` on (default),
     `Handoff::plan` takes `rusplay_encode::device::device_input` for the backend and format (VAAPI
     4:2:0 as a DMA-BUF in `NV12`/`P010`/`P012`; NVENC 4:2:0 `NV12`/`P010`, 4:2:2 `NV16`/`P210` and 4:4:4 `YU24`/`Q410`
@@ -643,7 +657,8 @@ paths:
     buffer again (`readback_held`). Any other encoder gets the planes repacked row by row into the
     reused buffer of its input `Frame` in the CPU input contract layout (`EncoderPlanes`: luma
     pitch of the width rounded up to even, chroma pitch half of it when subsampled), the one copy
-    out of the GPU. One frame is in flight: upload, convert, read back and encode run back to
+    out of the GPU. A stacked readback is semi-planar with its samples in the high bits, so it always
+    takes this path, through `EncoderPlanes::repack_semi_planar`. One frame is in flight: upload, convert, read back and encode run back to
     back.
   - Measured at 3840x2160 on an RX 9070 XT (radeonsi, VCN 5) from a DMA-BUF `XR24` capture,
     `GpuPipeline::encode` from import to encoded frame, median of 240 frames with both paths run
@@ -806,8 +821,9 @@ paths:
   VAAPI AV1 (GPU hand-off) into the real `rusplay_client::ClientSession` (software decode, a test-only
   dev-dependency, configured for H.264 so only the host's `StreamFormat` can make it decode AV1)
   with a capturing `AudioOutput`, and checks the decoded grey in linear light, the tone's
-  amplitude and the final cursor position and image. Two (VAAPI) cover the bitrate ceiling end to end: a host configured above the real client ends at the client's bitrate with no hint clamped, and a host configured below it is never raised. Two more cover negotiation end to end:
-  SVT-AV1 configured for 4:4:4 falls back to 4:2:0 and the client's description shows it, and
+  amplitude and the final cursor position and image. Two (VAAPI) cover the bitrate ceiling end to end: a host configured above the real client ends at the client's bitrate with no hint clamped, and a host configured below it is never raised. The rest cover negotiation end to end:
+  SVT-AV1 configured for 4:4:4 falls back to 4:2:0 and the client's description shows it;
+  VAAPI HEVC and AV1 with `packed_chroma` on keep single-pixel red and blue columns apart in the VAAPI client, through a live resize, while the option off streams plain 4:2:0; and
   an x265 host against a software client that cannot decode HEVC fails with `NoCommonFormat` on both ends. With the `ffmpeg` feature compiled in, that client decodes HEVC, so the test returns before opening a session. Each skips visibly without a GPU adapter or
   without the encoder backend and format. The assertions hold on a loaded machine: the client's
   decode queue is raised to its maximum so the warm-up cannot overflow it, and "the first

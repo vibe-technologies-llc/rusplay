@@ -2,8 +2,8 @@ use rusplay_config::VideoDecoderConfig;
 #[cfg(any(target_os = "linux", windows))]
 use rusplay_config::VideoEncoderConfig;
 use rusplay_core::{
-    AutoDepth, BitDepth, ChromaSubsampling, Codec, CodecFormat, DepthPreference, FormatPreference,
-    FormatSet,
+    AutoDepth, BitDepth, ChromaSubsampling, Codec, CodecFormat, DepthPreference, FormatOffer,
+    FormatPreference, FormatSet,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,14 +67,15 @@ pub fn audio_gap(codec: &str, flac_compiled: bool) -> Option<&'static str> {
 pub fn encoder_outlook(
     backend: &str,
     preference: FormatPreference,
-    available: FormatSet,
+    offer: FormatOffer,
 ) -> OutlookLine {
-    let Some(produced) = available.best_for(preference) else {
+    let Some(best) = offer.best_for(preference) else {
         return OutlookLine {
             text: format!("This {backend} encoder has no format it can send."),
             attention: true,
         };
     };
+    let produced = best.carried();
     let configured = preference.configured(produced);
 
     if produced != configured {
@@ -88,8 +89,20 @@ pub fn encoder_outlook(
         };
     }
 
+    if best.packing().is_packed() {
+        return OutlookLine {
+            text: format!(
+                "This {backend} encoder will send {} packed in {}, or plain {} when the client cannot unpack it or the picture is too large.",
+                format_name(produced),
+                best.coded.format.chroma,
+                best.coded.format.chroma
+            ),
+            attention: false,
+        };
+    }
+
     let deep = match preference.depth {
-        DepthPreference::Auto(_) => available.best_for(FormatPreference {
+        DepthPreference::Auto(_) => offer.formats.best_for(FormatPreference {
             depth: DepthPreference::Auto(AutoDepth::of_source(BitDepth::Ten)),
             ..preference
         }),
@@ -291,7 +304,7 @@ const WIDEST: &[ChromaSubsampling] = &[
 
 #[cfg(test)]
 mod tests {
-    use rusplay_core::{ChromaSubsampling, PixelFormat};
+    use rusplay_core::{ChromaSubsampling, PackedChroma, PixelFormat, Resolution};
 
     use super::*;
 
@@ -315,7 +328,7 @@ mod tests {
         let outlook = encoder_outlook(
             "VAAPI",
             FormatPreference::pinned(configured),
-            without_twelve(),
+            without_twelve().into(),
         );
 
         assert!(outlook.attention);
@@ -331,7 +344,7 @@ mod tests {
         let outlook = encoder_outlook(
             "NVENC",
             FormatPreference::pinned(configured),
-            FormatSet::ALL,
+            FormatSet::ALL.into(),
         );
 
         assert!(!outlook.attention);
@@ -350,7 +363,11 @@ mod tests {
             BitDepth::Eight,
         )]);
 
-        let outlook = encoder_outlook("x264", FormatPreference::pinned(configured), only_h264);
+        let outlook = encoder_outlook(
+            "x264",
+            FormatPreference::pinned(configured),
+            only_h264.into(),
+        );
 
         assert!(outlook.attention);
         assert_eq!(
@@ -373,7 +390,7 @@ mod tests {
             true,
         );
 
-        let outlook = encoder_outlook("VAAPI", automatic, available);
+        let outlook = encoder_outlook("VAAPI", automatic, available.into());
 
         assert!(!outlook.attention);
         assert_eq!(
@@ -383,12 +400,37 @@ mod tests {
     }
 
     #[test]
+    fn an_encoder_that_packs_full_chroma_says_when_it_does_not() {
+        let offer = FormatOffer {
+            formats: only(&[format(Codec::Av1, ChromaSubsampling::Yuv420, BitDepth::Ten)]),
+            packed: PackedChroma {
+                hevc: None,
+                av1: Some(Resolution::new(8192, 4352)),
+            },
+        };
+        let automatic = rusplay_config::format_preference(
+            rusplay_config::CodecChoice::Auto,
+            rusplay_config::PixelFormatChoice::default(),
+            None,
+            true,
+        );
+
+        let outlook = encoder_outlook("VAAPI", automatic, offer);
+
+        assert!(!outlook.attention);
+        assert_eq!(
+            outlook.text,
+            "This VAAPI encoder will send AV1 4:4:4 10-bit packed in 4:2:0, or plain 4:2:0 when the client cannot unpack it or the picture is too large."
+        );
+    }
+
+    #[test]
     fn an_encoder_with_nothing_to_send_says_so() {
         let configured = format(Codec::Hevc, ChromaSubsampling::Yuv422, BitDepth::Ten);
         let outlook = encoder_outlook(
             "VAAPI",
             FormatPreference::pinned(configured),
-            FormatSet::EMPTY,
+            FormatSet::EMPTY.into(),
         );
 
         assert_eq!(

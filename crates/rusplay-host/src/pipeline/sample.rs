@@ -1,6 +1,6 @@
 use std::sync::mpsc;
 
-use rusplay_core::{PixelFormat, PlaneBytes, SamplePicture, SamplePlane};
+use rusplay_core::{PixelFormat, PlaneBytes, Resolution, SamplePicture, SamplePlane};
 use rusplay_encode::VideoEncoder;
 use rusplay_scale::{ExportedFrame, FrameLayout, Plane};
 
@@ -17,10 +17,16 @@ pub(super) enum SourceSample {
 
 pub(super) type CapturedSource = Result<SourceSample, HostError>;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SampledPicture {
+    pub format: PixelFormat,
+    pub resolution: Resolution,
+}
+
 pub(super) fn read_source(
     layout: &FrameLayout,
     bytes: &[u8],
-    format: PixelFormat,
+    sampled: SampledPicture,
     kind: SampleKind,
 ) -> CapturedSource {
     let shift = layout.sample_shift();
@@ -47,11 +53,16 @@ pub(super) fn read_source(
     let [luma, chroma @ ..] = layout.planes.as_slice() else {
         return Err(HostError::QualitySourceLayout { planes: 0 });
     };
-    let luma = read(luma)?;
 
     if kind == SampleKind::Luma {
-        return Ok(SourceSample::Luma(luma));
+        let Resolution { width, height } = sampled.resolution;
+
+        return SamplePlane::read(plane_bytes(luma), width as usize, height as usize)
+            .map(SourceSample::Luma)
+            .map_err(HostError::QualitySourceUnreadable);
     }
+
+    let luma = read(luma)?;
 
     let [cb, cr] = match chroma {
         [interleaved] => {
@@ -73,7 +84,7 @@ pub(super) fn read_source(
         }
     };
 
-    SamplePicture::new(format, [luma, cb, cr])
+    SamplePicture::new(sampled.format, [luma, cb, cr])
         .map(SourceSample::Picture)
         .map_err(HostError::QualitySourceUnreadable)
 }
@@ -81,7 +92,7 @@ pub(super) fn read_source(
 pub(super) fn read_exported(
     gpu: &Gpu,
     exported: &ExportedFrame,
-    format: PixelFormat,
+    sampled: SampledPicture,
     kind: SampleKind,
 ) -> CapturedSource {
     let frame = exported.frame();
@@ -120,7 +131,7 @@ pub(super) fn read_exported(
     let read = copy
         .get_mapped_range(..)
         .map_err(HostError::GpuMappedRange)
-        .and_then(|view| read_source(frame.layout(), &view, format, kind));
+        .and_then(|view| read_source(frame.layout(), &view, sampled, kind));
 
     copy.unmap();
 
@@ -135,6 +146,7 @@ pub(super) fn finish(
     encoder: &mut dyn VideoEncoder,
     source: Option<CapturedSource>,
     armed: bool,
+    stacked: Option<Resolution>,
 ) -> Option<Sample> {
     let sample = match source? {
         Err(_) => Sample::Failed,
@@ -144,6 +156,7 @@ pub(super) fn finish(
             Ok(reconstruction) => Sample::Picture(Box::new(PictureSample {
                 source,
                 reconstruction,
+                stacked,
             })),
             Err(_) => Sample::Failed,
         },

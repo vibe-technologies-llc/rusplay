@@ -1,4 +1,5 @@
 mod scenes;
+mod session;
 
 use std::{fs, thread, time::Instant};
 
@@ -320,6 +321,69 @@ fn stream_config(coded: Resolution, bitrate_kbps: u32) -> Config {
     config
 }
 
+fn restored_target(gpu: &Gpu, resolution: Resolution) -> wgpu::TextureView {
+    view(&gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rusplay-measured-restored"),
+        size: extent(resolution),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    }))
+}
+
+fn unpack_decoded(
+    gpu: &Gpu,
+    importer: &mut DmaBufImporter,
+    converter: &mut RgbConverter,
+    restored: &wgpu::TextureView,
+    decoded: &DecodedFrame,
+) -> DmaBufTexture {
+    let DecodedBuffer::DmaBuf(buffer) = &decoded.buffer else {
+        unreachable!("the vaapi decoder exports dma-bufs");
+    };
+    let image = buffer.image();
+    let planes = image
+        .planes
+        .iter()
+        .enumerate()
+        .map(|(index, plane)| DmaBufPlane {
+            fd: image.plane_fd(index).unwrap(),
+            offset: plane.offset,
+            stride: plane.pitch,
+        })
+        .collect();
+
+    let surface = importer
+        .import_external(&DmaBuf {
+            fourcc: image.fourcc.as_u32(),
+            modifier: image.modifier,
+            width: image.width,
+            height: image.height,
+            planes,
+        })
+        .unwrap();
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+
+    let acquire = surface.acquire(&gpu.device).unwrap();
+
+    converter
+        .encode_planes(&gpu.device, &mut encoder, &surface, restored)
+        .unwrap();
+
+    let release = surface.release(&gpu.device, &mut encoder).unwrap();
+
+    gpu.queue
+        .submit(acquire.into_iter().chain([encoder.finish()]).chain(release));
+    wait(gpu);
+    surface
+}
+
 impl Arm {
     fn new(
         gpu: &Gpu,
@@ -337,17 +401,6 @@ impl Arm {
         let exported = pack
             .create_exported_frame(&gpu.device, handoff.handle())
             .unwrap();
-        let restored = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("rusplay-measured-restored"),
-            size: extent(resolution),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
 
         Self {
             name,
@@ -359,54 +412,20 @@ impl Arm {
             decoder: VaapiDecoder::new(Codec::Hevc, &VaapiDecoderConfig::default()).unwrap(),
             importer: DmaBufImporter::new(&gpu.device).unwrap(),
             unpack: RgbConverter::new(pipelines, &gpu.device, unpack_settings(&settings)).unwrap(),
-            restored: view(&restored),
+            restored: restored_target(gpu, resolution),
             decoded_luma: None,
             tally: Tally::default(),
         }
     }
 
     fn unpack(&mut self, gpu: &Gpu, decoded: &DecodedFrame) -> DmaBufTexture {
-        let DecodedBuffer::DmaBuf(buffer) = &decoded.buffer else {
-            unreachable!("the vaapi decoder exports dma-bufs");
-        };
-        let image = buffer.image();
-        let planes = image
-            .planes
-            .iter()
-            .enumerate()
-            .map(|(index, plane)| DmaBufPlane {
-                fd: image.plane_fd(index).unwrap(),
-                offset: plane.offset,
-                stride: plane.pitch,
-            })
-            .collect();
-
-        let surface = self
-            .importer
-            .import_external(&DmaBuf {
-                fourcc: image.fourcc.as_u32(),
-                modifier: image.modifier,
-                width: image.width,
-                height: image.height,
-                planes,
-            })
-            .unwrap();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-
-        let acquire = surface.acquire(&gpu.device).unwrap();
-
-        self.unpack
-            .encode_planes(&gpu.device, &mut encoder, &surface, &self.restored)
-            .unwrap();
-
-        let release = surface.release(&gpu.device, &mut encoder).unwrap();
-
-        gpu.queue
-            .submit(acquire.into_iter().chain([encoder.finish()]).chain(release));
-        wait(gpu);
-        surface
+        unpack_decoded(
+            gpu,
+            &mut self.importer,
+            &mut self.unpack,
+            &self.restored,
+            decoded,
+        )
     }
 
     fn run(&mut self, gpu: &Gpu, source: &wgpu::TextureView, frame: u32, stage: Stage) {

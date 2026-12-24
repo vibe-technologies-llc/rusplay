@@ -10,7 +10,9 @@ use std::{
 
 use parking_lot::Mutex;
 use rusplay_config::{DebandConfig, ScalingConfig};
-use rusplay_core::{ChromaSiting, Resolution, Timestamp};
+use rusplay_core::{
+    ChromaPacking, ChromaSiting, ChromaSubsampling, PixelFormat, Resolution, Timestamp,
+};
 #[cfg(target_os = "linux")]
 use rusplay_decode::DmaBufImage;
 use rusplay_decode::{CpuFrame, DecodedBuffer};
@@ -278,16 +280,22 @@ impl PresentStage {
         Ok(())
     }
 
+    fn decoded_picture(&self, video: &DecodedVideo) -> Result<DecodedPicture, ClientError> {
+        let coded = &video.decoded;
+
+        self.gpu.check_extent(coded.resolution)?;
+        DecodedPicture::of(coded.resolution, coded.format, video.stacked)
+    }
+
     fn present(
         &mut self,
         video: DecodedVideo,
         links: &mut PresentLinks,
     ) -> Result<(), ClientError> {
-        let source = video.decoded.resolution;
+        let picture = self.decoded_picture(&video)?;
+        let source = picture.resolution;
 
-        self.gpu.check_extent(source)?;
-
-        let decoded = FrameColor::of_stream(video.color, video.decoded.format);
+        let decoded = FrameColor::of_stream(video.color, picture.format);
         let display = links.sink.color_target().unwrap_or(self.options.display);
         let device = &self.gpu.device;
 
@@ -299,7 +307,7 @@ impl PresentStage {
             source,
             decoded,
             route.unpack,
-            layout,
+            picture.layout(layout)?,
             video.siting,
         );
         let unpacker = ensure_unpacker(&self.pipelines, device, &mut self.unpacker, settings)?;
@@ -401,6 +409,56 @@ impl PresentStage {
         self.retained = Some(retained);
 
         Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DecodedPicture {
+    resolution: Resolution,
+    format: PixelFormat,
+    packing: ChromaPacking,
+}
+
+impl DecodedPicture {
+    fn of(
+        decoded: Resolution,
+        format: PixelFormat,
+        stacked: Option<Resolution>,
+    ) -> Result<Self, ClientError> {
+        let Some(resolution) = stacked else {
+            return Ok(Self {
+                resolution: decoded,
+                format,
+                packing: ChromaPacking::None,
+            });
+        };
+        let expected = PlaneLayout::Stacked.coded_resolution(resolution);
+
+        if format.chroma != ChromaSubsampling::Yuv420 {
+            return Err(ClientError::StackedChromaDecodedAs(format.chroma));
+        }
+
+        if decoded != expected {
+            return Err(ClientError::StackedSizeMismatch {
+                picture: resolution,
+                decoded,
+                expected,
+            });
+        }
+
+        Ok(Self {
+            resolution,
+            format: ChromaPacking::Stacked.carried_by(format),
+            packing: ChromaPacking::Stacked,
+        })
+    }
+
+    const fn layout(self, decoded: PlaneLayout) -> Result<PlaneLayout, ClientError> {
+        match (self.packing, decoded) {
+            (ChromaPacking::None, decoded) => Ok(decoded),
+            (ChromaPacking::Stacked, PlaneLayout::SemiPlanar) => Ok(PlaneLayout::Stacked),
+            (ChromaPacking::Stacked, _) => Err(ClientError::StackedPlanesNotSemiPlanar),
+        }
     }
 }
 
@@ -863,6 +921,73 @@ fn create_texture(device: &wgpu::Device, label: &str, resolution: Resolution) ->
 }
 
 #[cfg(test)]
+mod stacked_tests {
+    use rusplay_core::BitDepth;
+
+    use super::*;
+
+    const PICTURE: Resolution = Resolution::new(401, 225);
+    const CODED: Resolution = Resolution::new(512, 482);
+
+    const fn ten_bit(chroma: ChromaSubsampling) -> PixelFormat {
+        PixelFormat {
+            chroma,
+            depth: BitDepth::Ten,
+        }
+    }
+
+    #[test]
+    fn a_stacked_frame_is_shown_at_its_picture_size_in_full_chroma() {
+        let subsampled = ten_bit(ChromaSubsampling::Yuv420);
+
+        let plain = DecodedPicture::of(CODED, subsampled, None).unwrap();
+        let stacked = DecodedPicture::of(CODED, subsampled, Some(PICTURE)).unwrap();
+
+        assert_eq!((plain.resolution, plain.format), (CODED, subsampled));
+        assert_eq!(
+            plain.layout(PlaneLayout::Planar).unwrap(),
+            PlaneLayout::Planar
+        );
+        assert_eq!(stacked.resolution, PICTURE);
+        assert_eq!(stacked.format, ten_bit(ChromaSubsampling::Yuv444));
+        assert_eq!(
+            stacked.layout(PlaneLayout::SemiPlanar).unwrap(),
+            PlaneLayout::Stacked
+        );
+    }
+
+    #[test]
+    fn a_stacked_frame_that_cannot_be_taken_apart_is_refused() {
+        let subsampled = ten_bit(ChromaSubsampling::Yuv420);
+
+        let resized = DecodedPicture::of(PICTURE, subsampled, Some(PICTURE));
+        let full = DecodedPicture::of(CODED, ten_bit(ChromaSubsampling::Yuv444), Some(PICTURE));
+        let planar = DecodedPicture::of(CODED, subsampled, Some(PICTURE))
+            .unwrap()
+            .layout(PlaneLayout::Planar);
+
+        assert!(matches!(
+            resized,
+            Err(ClientError::StackedSizeMismatch {
+                picture: PICTURE,
+                decoded: PICTURE,
+                expected: CODED,
+            })
+        ));
+        assert!(matches!(
+            full,
+            Err(ClientError::StackedChromaDecodedAs(
+                ChromaSubsampling::Yuv444
+            ))
+        ));
+        assert!(matches!(
+            planar,
+            Err(ClientError::StackedPlanesNotSemiPlanar)
+        ));
+    }
+}
+
+#[cfg(test)]
 mod siting_tests {
     use rusplay_config::Config;
     use rusplay_core::{BitDepth, ChromaSubsampling, ColorSpace, PixelFormat};
@@ -1101,6 +1226,7 @@ mod tests {
                 keyframe: frame.keyframe,
                 color: self.color,
                 siting,
+                stacked: None,
                 captured_micros: 0,
                 received_at: Instant::now(),
                 decoded_at: Instant::now(),
@@ -1334,6 +1460,7 @@ mod tests {
                     keyframe: frame.keyframe,
                     color,
                     siting,
+                    stacked: None,
                     captured_micros: 0,
                     received_at: Instant::now(),
                     decoded_at: Instant::now(),

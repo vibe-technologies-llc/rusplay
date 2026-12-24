@@ -2,6 +2,7 @@ use std::{thread, time::Duration};
 
 use parking_lot::Mutex;
 use rusplay_core::{BitDepth, ChromaSubsampling, PixelFormat};
+use rusplay_scale::PlaneLayout;
 
 use super::*;
 
@@ -91,6 +92,7 @@ fn a_second_order_rate_collects_two_earlier_lumas_before_the_measured_frame() {
         Some(Sample::Picture(Box::new(PictureSample {
             source: picture(14),
             reconstruction: Some(picture(15)),
+            stacked: None,
         }))),
         Some(3),
         now,
@@ -134,6 +136,7 @@ fn the_next_sample_waits_for_the_interval() {
         Some(Sample::Picture(Box::new(PictureSample {
             source: picture(10),
             reconstruction: Some(picture(10)),
+            stacked: None,
         }))),
         Some(2),
         now,
@@ -251,6 +254,7 @@ fn a_history_of_another_size_is_not_measured() {
         Some(Sample::Picture(Box::new(PictureSample {
             source: picture(10),
             reconstruction: Some(picture(10)),
+            stacked: None,
         }))),
         Some(2),
         now,
@@ -292,6 +296,7 @@ fn the_history_reaches_the_measurement_newest_first() {
         Some(Sample::Picture(Box::new(PictureSample {
             source,
             reconstruction: Some(reconstruction),
+            stacked: None,
         }))),
         Some(3),
         now,
@@ -304,4 +309,51 @@ fn the_history_reaches_the_measurement_newest_first() {
             score: expected
         }]
     );
+}
+
+fn stacked_picture(size: Resolution, cb_base: u16) -> SamplePicture {
+    let coded = PlaneLayout::Stacked.coded_resolution(size);
+    let (width, height) = (coded.width as usize, coded.height as usize);
+
+    let halved = |value: u16| {
+        SamplePlane::new(width / 2, height / 2, vec![value; width * height / 4]).unwrap()
+    };
+    let format = PixelFormat {
+        chroma: ChromaSubsampling::Yuv420,
+        depth: BitDepth::Eight,
+    };
+    let luma = SamplePlane::new(width, height, vec![128; width * height]).unwrap();
+
+    SamplePicture::new(format, [luma, halved(cb_base), halved(128)]).unwrap()
+}
+
+#[test]
+fn a_stacked_picture_is_scored_as_the_full_chroma_picture() {
+    let (mut sampler, link) = sampler(1_000, 30);
+    let now = Instant::now();
+    let size = Resolution::new(40, 20);
+    let earlier = SamplePlane::new(40, 20, vec![128; 800]).unwrap();
+
+    sampler.plan(true, now);
+    sampler.record(Some(Sample::Luma(earlier)), Some(1), now);
+    sampler.plan(true, now);
+    sampler.record(
+        Some(Sample::Picture(Box::new(PictureSample {
+            source: stacked_picture(size, 128),
+            reconstruction: Some(stacked_picture(size, 129)),
+            stacked: Some(size),
+        }))),
+        Some(2),
+        now,
+    );
+
+    let events = wait_for_events(&link);
+
+    let [QualityEvent::Report { frame: 2, score }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+
+    assert!(score.psnr.luma.is_identical());
+    assert!(!score.psnr.cb.is_identical());
+    assert!(score.psnr.cr.is_identical());
 }

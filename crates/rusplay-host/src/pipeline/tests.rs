@@ -139,7 +139,7 @@ fn luma_row(pipeline: &mut GpuPipeline, frame: &Frame) -> Vec<u32> {
 
 fn first_row(pipeline: &GpuPipeline) -> Vec<u32> {
     let input = pipeline.input.as_ref().unwrap();
-    let FrameBuffer::Shm { data, .. } = &input.buffer else {
+    let FrameBuffer::Shm { data, .. } = &input.frame.buffer else {
         unreachable!("the encoder input is always shared memory");
     };
     let sample = match pipeline.config.video.stream_pixel_format().depth {
@@ -148,7 +148,7 @@ fn first_row(pipeline: &GpuPipeline) -> Vec<u32> {
     };
 
     data.chunks_exact(sample)
-        .take(input.resolution.width as usize)
+        .take(input.frame.resolution.width as usize)
         .map(|bytes| match bytes {
             [low] => u32::from(*low),
             [low, high] => u32::from(u16::from_le_bytes([*low, *high])),

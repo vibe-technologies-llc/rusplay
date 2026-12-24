@@ -2,7 +2,7 @@ use std::{net::SocketAddr, time::Duration};
 
 use rusplay_client::{ClientStats, StreamDescription};
 use rusplay_config::{InputConfig, VideoDecoderConfig};
-use rusplay_core::{Codec, ColorRange};
+use rusplay_core::{ChromaPacking, Codec, ColorRange};
 
 use super::chord_label;
 use crate::stats::{
@@ -252,10 +252,11 @@ impl Sources<'_> {
                 "Codec",
                 format.map(|format| {
                     format!(
-                        "{} · {}-bit {}",
+                        "{} · {}-bit {}{}",
                         codec_label(format.codec),
                         format.format.depth.bits(),
-                        format.format.chroma
+                        format.format.chroma,
+                        packing_label(format.packing)
                     )
                 }),
             ),
@@ -482,6 +483,13 @@ pub fn host_limit_text(kbps: u32) -> String {
         "constant quality".to_owned()
     } else {
         bitrate_text(kbps)
+    }
+}
+
+const fn packing_label(packing: ChromaPacking) -> &'static str {
+    match packing {
+        ChromaPacking::None => "",
+        ChromaPacking::Stacked => " packed",
     }
 }
 

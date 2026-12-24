@@ -1,5 +1,10 @@
+use std::rc::Rc;
+
 use rusplay_config::VaapiDecoderConfig;
-use rusplay_core::{BitDepth, ChromaSubsampling, Codec, CodecFormat, FormatSet};
+use rusplay_core::{
+    BitDepth, ChromaSubsampling, Codec, CodecFormat, FormatOffer, FormatSet, PackedChroma,
+    PixelFormat, Resolution,
+};
 
 use crate::{
     DecodeError,
@@ -9,7 +14,7 @@ use crate::{
     },
 };
 
-pub(crate) fn probe(config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeError> {
+pub(crate) fn probe(config: &VaapiDecoderConfig) -> Result<FormatOffer, DecodeError> {
     let display = Display::open(&config.device)?;
     let mut formats = FormatSet::EMPTY;
 
@@ -29,7 +34,41 @@ pub(crate) fn probe(config: &VaapiDecoderConfig) -> Result<FormatSet, DecodeErro
         }
     }
 
-    Ok(formats)
+    let splits_planes = config.copy_output;
+    let packed = if splits_planes {
+        PackedChroma::NONE
+    } else {
+        PackedChroma::probe(|codec| largest_picture(&display, formats, codec))?
+    };
+
+    Ok(FormatOffer { formats, packed })
+}
+
+fn largest_picture(
+    display: &Rc<Display>,
+    formats: FormatSet,
+    codec: Codec,
+) -> Result<Option<Resolution>, DecodeError> {
+    let mut largest: Option<Resolution> = None;
+
+    for depth in [BitDepth::Eight, BitDepth::Ten] {
+        let format = CodecFormat::new(
+            codec,
+            PixelFormat {
+                chroma: ChromaSubsampling::Yuv420,
+                depth,
+            },
+        );
+        let Some(profile) = profile_for(format).filter(|_| formats.contains(format)) else {
+            continue;
+        };
+
+        let limit = display.largest_picture(profile, rt_format(format.format))?;
+
+        largest = Some(largest.map_or(limit, |largest| largest.smaller_sides(limit)));
+    }
+
+    Ok(largest)
 }
 
 fn profile_for(format: CodecFormat) -> Option<Profile> {

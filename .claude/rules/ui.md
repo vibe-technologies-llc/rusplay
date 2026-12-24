@@ -267,7 +267,7 @@ paths:
   window, from its low minus its span (at least 2 ms or 2 fps, never below 0) to its high, so a
   steady series still shows its jitter and a dip or spike stands out; slots without data are
   empty and the strip keeps its size. Below scroll the Stream settings block and the sections Connection (host,
-  address, round trip), Stream (codec with depth and chroma, resolution, colour, the configured
+  address, round trip), Stream (codec with depth and chroma, followed by `packed` for packed 4:4:4, the picture's resolution, colour, the configured
   format on fallback, decoder and frame transfer, preferred bitrate, host limit
   (`constant quality` for a host without a bitrate to steer) and adaptive target),
   Latency, Delivery, Audio, Encode quality and Shortcuts, each under a hairline. Latency starts
@@ -478,7 +478,8 @@ paths:
 - The band above the footer says what this machine will actually use. The probe first resolves an
   `auto` backend (`rusplay_host::resolve_encoder`, `rusplay_client::resolve_decoder`) and names the
   detected backend and device. For the host it probes `encoder_formats` and names the format
-  `FormatSet::best_for` would send, both for an 8-bit and a 10-bit or HDR source when the depth is
+  `FormatOffer::best_for` would send (saying so when it packs 4:4:4 into 4:2:0, which counts only while
+  `Pack 4:4:4 into 4:2:0` is on), both for an 8-bit and a 10-bit or HDR source when the depth is
   automatic, and the fallback when a pinned codec, chroma or depth does not exist (12-bit with no 12-bit encoder becomes the nearest format
   the encoder can send). For the client it probes `decoder_formats` and names a missing bit depth,
   chroma or codec, including the deepest depth and widest chroma that remain. A backend that is

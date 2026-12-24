@@ -30,11 +30,14 @@ paths:
   `NvdecDecoder::new`. Media Foundation keeps a format when both the D3D11 video device of its
   adapter has the DXVA profile with that output surface (`CheckVideoDecoderFormat`) and a
   D3D11-aware decoder transform exists for the codec (below). A backend that is not compiled is
-  `BackendNotCompiled`.
+  `BackendNotCompiled`. `Capabilities::packed_chroma` is the largest coded size per codec whose
+  4:2:0 output the client can take apart into 4:4:4 (`auto.md`): VAAPI answers for HEVC and AV1 from
+  the VLD entry point's limits. The other backends answer none.
 - `video.decoder.copy_output` (VAAPI only, default false) reads the completed decoder output
   through a libva image and uploads planar CPU frames, bypassing Vulkan DMA-BUF import. It is a
   compatibility path for drivers with corrupt shared-surface output and costs a GPU readback and
-  upload per frame. Copy mode advertises only 4:2:0, at every depth the driver decodes, and splits
+  upload per frame. Copy mode advertises only 4:2:0, at every depth the driver decodes, no packed
+  4:4:4 (the unpack shader reads it from semi-planar output), and splits
   NV12/P010/P012 into three planes with high-depth samples shifted to the low bits. The hardware
   pixel test compares copied HEVC 8-bit and 10-bit luma and chroma to native libva readback.
 - The decoder backend and its options are `video.decoder` in `rusplay-config`

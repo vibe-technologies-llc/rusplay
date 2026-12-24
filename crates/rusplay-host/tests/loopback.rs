@@ -19,18 +19,19 @@ use rusplay_client::{
 };
 use rusplay_clipboard::{ClipboardBackend, MemoryClipboard};
 use rusplay_config::{
-    ClipboardDirection, Config, SoftwareDecoderConfig, SvtAv1Config, VaapiConfig,
-    VideoDecoderConfig, VideoEncoderConfig, X265Config,
+    ChromaChoice, ClipboardDirection, Config, SoftwareDecoderConfig, SvtAv1Config, VaapiConfig,
+    VaapiDecoderConfig, VideoDecoderConfig, VideoEncoderConfig, X265Config,
 };
 use rusplay_core::{
-    BitDepth, ChromaSubsampling, Codec, CodecFormat, ColorSpace, PixelFormat, Resolution,
-    Timestamp, TransferFunction,
+    BitDepth, ChromaPacking, ChromaSubsampling, Codec, CodecFormat, ColorSpace, PixelFormat,
+    Resolution, Timestamp, TransferFunction,
 };
 use rusplay_host::{
     AudioSource, CaptureFeed, ClipboardOpener, DrmFourcc, Frame, FrameBuffer, FrameSource, Gpu,
     HostError, HostSession, HostStats, InputFeed, InputTarget, PeerStore, Pin,
 };
 use rusplay_input::{InputError, InputEvent, PadFeedback};
+use rusplay_protocol::StreamDescription;
 use tempfile::TempDir;
 
 const PIN: &str = "771205";
@@ -582,7 +583,7 @@ fn a_format_the_encoder_lacks_falls_back_and_the_client_sees_it() {
     let described = described.expect("the host never described the stream");
 
     assert!(described.is_fallback());
-    assert_eq!(described.coded(), fallback);
+    assert_eq!(described.carried(), fallback);
     assert_eq!(described.configured, configured);
 }
 
@@ -782,6 +783,171 @@ fn a_host_and_client_without_a_shared_format_both_refuse() {
                 && encodable.iter().all(|format| format.codec == Codec::Hevc)
     ));
     assert!(matches!(served, Err(HostError::NoCommonFormat { .. })));
+}
+
+const STRIPES: Resolution = Resolution::new(401, 225);
+const SMALLER: Resolution = Resolution::new(320, 180);
+const PURE: f32 = 0.6;
+const STREAMED_STRIPES: u64 = 30;
+
+struct RedAndBlueColumns {
+    index: u32,
+}
+
+impl FrameSource for RedAndBlueColumns {
+    fn next_frame(&mut self, timeout: Duration) -> Result<Option<Frame>, CaptureError> {
+        thread::sleep(SOURCE_INTERVAL.min(timeout));
+        self.index += 1;
+
+        let (red, blue) = ([0, 0, 255, 255], [255, 0, 0, 255]);
+
+        let row = (0..STRIPES.width).flat_map(|x| if x.is_multiple_of(2) { red } else { blue });
+
+        Ok(Some(Frame {
+            resolution: STRIPES,
+            format: DrmFourcc::from_code(*b"XR24"),
+            color: ColorSpace {
+                transfer: TransferFunction::Srgb,
+                ..ColorSpace::default()
+            },
+            timestamp: Timestamp::from_micros(u64::from(self.index) * 16_000),
+            buffer: FrameBuffer::Shm {
+                data: (0..STRIPES.height).flat_map(|_| row.clone()).collect(),
+                stride: STRIPES.width * 4,
+            },
+        }))
+    }
+}
+
+struct StripedSession {
+    description: StreamDescription,
+    shown: Resolution,
+    red_column: [f32; 4],
+    blue_column: [f32; 4],
+    resized: Option<StreamDescription>,
+    quality_reported: bool,
+}
+
+fn wait_for<T>(mut found: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + WAIT;
+
+    while Instant::now() < deadline {
+        if let Some(found) = found() {
+            return Some(found);
+        }
+
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    None
+}
+
+fn stream_stripes(
+    codec: Codec,
+    packed_chroma: bool,
+    smaller: Option<Resolution>,
+) -> Option<StripedSession> {
+    let mut config = host_config(VideoEncoderConfig::Vaapi(VaapiConfig::default()));
+
+    config.video.codec = rusplay_config::CodecChoice::pinned(codec);
+
+    if !supported(&config) {
+        return None;
+    }
+
+    config.video.pixel_format.chroma = ChromaChoice::Auto;
+    config.video.pixel_format.packed_chroma = packed_chroma;
+
+    let gpu = open_gpu()?;
+    let dir = TempDir::new().unwrap();
+    let host = bind_host(config, &dir, &RecordedInput::default());
+    let address = host.local_addr().unwrap();
+    let feed = CaptureFeed::new(RedAndBlueColumns { index: 0 });
+
+    let serving = serve_in_background(&host, gpu.clone(), feed);
+    let mut client = client_config();
+
+    client.video.decoder = VideoDecoderConfig::Vaapi(VaapiDecoderConfig::default());
+    client.video.quality_metrics = true;
+
+    let latest = LatestFrame::new();
+    let stream = ClientSession::new(client)
+        .connect_with_audio(
+            address,
+            &Credentials::Pin(Pin::parse(PIN).unwrap()),
+            client_gpu(&gpu),
+            latest.clone(),
+            None,
+        )
+        .unwrap();
+
+    let settled = wait_for(|| (latest.presented() >= STREAMED_STRIPES).then(|| latest.take())?);
+    let quality = wait_for(|| stream.stats().quality_report);
+    let description = stream.stream_format();
+    let frame = settled.expect("the stripes never arrived");
+    let texels = download(&gpu, &frame.texture);
+    let shown = frame.source;
+    let middle = (shown.height / 2 * shown.width + STRIPES.width / 2) as usize;
+
+    let resized = smaller.and_then(|smaller| {
+        stream.request_resolution(Some(smaller));
+        wait_for(|| {
+            latest.take().filter(|frame| frame.source == smaller)?;
+            stream.stream_format()
+        })
+    });
+
+    stream.stop().unwrap();
+    serving.join().unwrap().unwrap();
+
+    Some(StripedSession {
+        description: description.unwrap(),
+        shown,
+        red_column: texels[middle],
+        blue_column: texels[middle + 1],
+        resized,
+        quality_reported: quality.is_some(),
+    })
+}
+
+#[test]
+fn packed_chroma_is_negotiated_and_keeps_single_pixel_colours_apart() {
+    for codec in [Codec::Hevc, Codec::Av1] {
+        let Some(session) = stream_stripes(codec, true, Some(SMALLER)) else {
+            continue;
+        };
+        let description = session.description;
+        let ([red, _, red_blue, _], [blue_red, _, blue, _]) =
+            (session.red_column, session.blue_column);
+        let resized = session.resized.expect("the smaller picture never arrived");
+
+        println!("{codec}: red {red} {red_blue} blue {blue_red} {blue}");
+
+        assert_eq!(description.codec, codec);
+        assert_eq!(description.packing, ChromaPacking::Stacked);
+        assert_eq!(description.resolution, STRIPES);
+        assert_eq!(session.shown, STRIPES);
+        assert_eq!(description.format.chroma, ChromaSubsampling::Yuv444);
+        assert!(!description.is_fallback());
+        assert!(red > PURE && red_blue < 1.0 - PURE, "{red} {red_blue}");
+        assert!(blue > PURE && blue_red < 1.0 - PURE, "{blue} {blue_red}");
+        assert_eq!(resized.packing, ChromaPacking::Stacked);
+        assert_eq!(resized.resolution, SMALLER);
+        assert!(session.quality_reported);
+    }
+}
+
+#[test]
+fn chroma_is_subsampled_as_before_while_the_option_is_off() {
+    let Some(session) = stream_stripes(Codec::Hevc, false, None) else {
+        return;
+    };
+    let [red, _, blue, _] = session.red_column;
+
+    assert_eq!(session.description.packing, ChromaPacking::None);
+    assert_eq!(session.description.format.chroma, ChromaSubsampling::Yuv420);
+    assert!(!session.description.is_fallback());
+    assert!(red < PURE || blue > 1.0 - PURE, "{red} {blue}");
 }
 
 fn clipboard_config(config: &mut Config, max_bytes: u32) {

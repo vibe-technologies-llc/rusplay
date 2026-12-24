@@ -37,7 +37,11 @@ paths:
   answer from the same `supports` predicates their `open` checks. A backend whose feature is off
   is `BackendNotCompiled`. Tests hold `capabilities` and `open` to the same answer for every pair.
   `Capabilities::format_set` is the same answer as a `FormatSet`, which the host session
-  intersects with the client's decodable set (`host.md`).
+  intersects with the client's decodable set (`host.md`). `Capabilities::packed_chroma` is the
+  largest coded size per codec at which it can carry packed 4:4:4 (`auto.md`): VAAPI answers for HEVC
+  and AV1 with the driver's `VAConfigAttribMaxPicture*` and the config's surface limits, the same
+  `size_limits` the open encoder checks (8192x4352 on an RX 9070 XT, so 3840x2160, coded as
+  3840x4336, just fits). Every other backend answers none.
 - Defaults are low latency: no B-frames, no lookahead, one frame in flight, infinite GOP, and IDR
   only on explicit request (`request_keyframe`, driven by loss reports). Intra refresh is on by
   default where the backend has it, except in VAAPI HEVC and AV1, where it heals nothing (below).
@@ -631,6 +635,8 @@ paths:
   2160p). HEVC gains about 0.15 dB of luma, AV1 holds luma XPSNR and gains 0.9 to 1.75 dB of
   chroma XPSNR. The scene starts in 8-bit Y'CbCr, so this is only the codec's share; the larger
   gain of a 10-bit stream for an 8-bit RGB source is the conversion's (`auto.md`).
+- For a stacked stream the encoder is opened as an ordinary 4:2:0 one: the config it gets names the
+  coded resolution and format, and the siting is centred. It never knows about the picture.
 - 4:4:4 stacked in a 4:2:0 picture (`PlaneLayout::Stacked`, `scaling.md`) is measured by
   `crates/rusplay-host/src/pipeline/tests/stacked.rs`, through the real VAAPI encoder and decoder:
   `cargo nextest run -p rusplay-host --all-features --run-ignored only --no-capture

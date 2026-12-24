@@ -2,7 +2,7 @@ use std::{fmt, io, net::SocketAddr, time::Duration};
 
 use rusplay_audio::AudioError;
 use rusplay_capture::{CaptureError, DrmFourcc};
-use rusplay_core::{AudioCodec, FormatSet, QualityError};
+use rusplay_core::{AudioCodec, Codec, FormatSet, QualityError, Resolution};
 use rusplay_encode::{EncodeError, input::fourcc_text};
 use rusplay_input::InputError;
 use rusplay_net::NetError;
@@ -79,6 +79,10 @@ pub enum HostError {
     QualitySourceUnreadable(#[source] QualityError),
     #[error("the encoder input has {planes} planes, which no sampled picture has")]
     QualitySourceLayout { planes: usize },
+    #[error("a sampled frame could not be scored")]
+    QualityMeasure(#[source] QualityError),
+    #[error("a stacked frame was read back in {planes} planes")]
+    StackedReadbackLayout { planes: usize },
     #[error("failed to duplicate the exported frame's file descriptor")]
     HandoffFdDup(#[source] io::Error),
     #[error("an exported frame plane starts at byte {0}, past what a frame plane can address")]
@@ -120,6 +124,8 @@ pub enum HostError {
         encodable: FormatSet,
         decodable: FormatSet,
     },
+    #[error("the client taking over cannot unpack {codec} 4:4:4 chroma coded at up to {needed}")]
+    TakeoverCannotUnpack { codec: Codec, needed: Resolution },
     #[error("client sent no hello within {0:?}")]
     HandshakeTimeout(Duration),
     #[error("client never acknowledged the hello")]

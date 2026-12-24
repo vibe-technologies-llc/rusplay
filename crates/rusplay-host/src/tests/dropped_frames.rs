@@ -10,7 +10,9 @@ use std::{
 };
 
 use rusplay_capture::{DrmFourcc, Frame, FrameBuffer};
-use rusplay_core::{Codec, CodecFormat, ColorSpace, FormatSet, FrameRate, PixelFormat, Timestamp};
+use rusplay_core::{
+    Codec, CodecFormat, ColorSpace, FormatOffer, FormatSet, FrameRate, PixelFormat, Timestamp,
+};
 use rusplay_net::{ControlChannel, ControlConfig, Transport, TransportOptions};
 
 use super::{FRAME_SIZE, FakePipeline, LOCALHOST, POLL, WAIT, feed, network};
@@ -36,14 +38,17 @@ struct ImportingFactory {
 }
 
 impl PipelineFactory for ImportingFactory {
-    fn encodable(&mut self) -> Result<FormatSet, HostError> {
-        Ok(FormatSet::ALL)
+    fn encodable(&mut self) -> Result<FormatOffer, HostError> {
+        Ok(FormatSet::ALL.into())
     }
 
-    fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
+    fn build(
+        self: Box<Self>,
+        format: NegotiatedFormat,
+    ) -> Result<Box<dyn VideoPipeline>, HostError> {
         Ok(Box::new(FakePipeline {
             imports_to_fail: self.imports_to_fail,
-            ..FakePipeline::new(format, None, Arc::default())
+            ..FakePipeline::new(format.chosen, None, Arc::default())
         }))
     }
 }
@@ -85,6 +90,7 @@ impl StalledSender {
         shared.negotiation.agree(NegotiatedFormat {
             configured: format,
             chosen: format,
+            packed: None,
         });
         shared.mailbox.start();
 

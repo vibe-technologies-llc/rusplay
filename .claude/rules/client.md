@@ -14,7 +14,7 @@ paths:
   `Hello`, or fails with `HandshakeTimeout` after `network.handshake_timeout_ms`,
   `HelloUndeliverable`, `HandshakeAborted` or `NoCommonFormat`. `probe` only opens the configured
   decoders. Before binding, `connect` asks `rusplay_decode::capabilities` for `video.decoder`'s
-  formats; the `Hello` carries them, and a host `Hello` whose encodable set shares none of them
+  formats and packed 4:4:4 limits; the `Hello` carries them, and a host `Hello` whose encodable set shares none of them
   ends the stream with `NoCommonFormat { decodable, encodable }`.
 - The client announces its display in the handshake: right after the `Hello`, in the same flush,
   it sends `ControlMessage::Display` (`networking.md`) with its swapchain size, refresh and colour
@@ -418,6 +418,12 @@ paths:
   Windows) and the output follower keeps it current (`color.md`); the session resolves the
   overrides alone as the fallback. `tests/display.rs` has an `#[ignore]`d test against the
   running compositor.
+- A frame whose `VideoFrameHeader` names a stacked picture (`EncodedVideo::stacked`,
+  `DecodedVideo::stacked`) is unpacked as 4:4:4 at the picture's size with `PlaneLayout::Stacked`
+  (`DecodedPicture` in `present.rs`); everything after the unpack, `PresentedFrame::source` included,
+  sees only the picture. A stacked frame that was not decoded as semi-planar 4:2:0 at exactly the
+  stacked size is `StackedChromaDecodedAs`, `StackedSizeMismatch` or `StackedPlanesNotSemiPlanar`.
+  The frame's own header decides, never the `StreamDescription`, which may arrive later.
 - DMA-BUF frames from VAAPI (`NV12`/`P010`) are imported by a `DmaBufImporter` created on the
   first one, which needs a `Gpu` whose Vulkan device has the DMA-BUF import extensions
   (`rusplay_scale::supports_dmabuf_import`; otherwise the stage ends with

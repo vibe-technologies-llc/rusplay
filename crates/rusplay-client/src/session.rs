@@ -227,7 +227,7 @@ impl ClientSession {
             &rusplay_decode::PresentingGpu::default(),
         );
 
-        let decodable = rusplay_decode::capabilities(&config.video.decoder)?.formats();
+        let decodable = rusplay_decode::capabilities(&config.video.decoder)?.offer();
         let transport = Transport::bind(
             SocketAddr::new(bind_address(network.bind_address, host), 0),
             TransportOptions::from(network),

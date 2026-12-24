@@ -4,7 +4,7 @@ use rusplay_audio::AudioError;
 use rusplay_config::{
     ConfigError, MediaFoundationAdapter, OutputColorSpace, OutputFormat, PresentMode,
 };
-use rusplay_core::{AudioCodec, FormatSet};
+use rusplay_core::{AudioCodec, ChromaSubsampling, FormatSet, Resolution};
 use rusplay_decode::DecodeError;
 use rusplay_input::InputError;
 use rusplay_net::NetError;
@@ -147,6 +147,16 @@ pub enum ClientError {
     TargetBlackNotBelowPeak { black_nits: f64, peak_nits: f64 },
     #[error("decoded dma-buf plane {plane} names object {object}, which the frame does not have")]
     DmaBufObjectMissing { plane: usize, object: usize },
+    #[error("a frame with stacked chroma was decoded as {0}, not 4:2:0")]
+    StackedChromaDecodedAs(ChromaSubsampling),
+    #[error("a {picture} picture with stacked chroma was decoded at {decoded}, not {expected}")]
+    StackedSizeMismatch {
+        picture: Resolution,
+        decoded: Resolution,
+        expected: Resolution,
+    },
+    #[error("a frame with stacked chroma was decoded into planes that are not semi-planar")]
+    StackedPlanesNotSemiPlanar,
     #[error("decoded frame has {found} planes, presentation needs {expected}")]
     PlaneCountMismatch { found: usize, expected: usize },
     #[error(

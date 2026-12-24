@@ -59,10 +59,10 @@ fn format_line(format: NegotiatedFormat) -> String {
     if format.is_fallback() {
         format!(
             "streaming {} instead of the configured {}, which the encoder or client lacks",
-            format.chosen, format.configured
+            format, format.configured
         )
     } else {
-        format!("streaming {}", format.chosen)
+        format!("streaming {format}")
     }
 }
 
@@ -77,7 +77,7 @@ fn emit_json(phase: StatsPhase, stats: &HostStats) {
 pub struct StreamLog {
     schedule: StatsSchedule,
     json: bool,
-    format_reported: bool,
+    reported: Option<NegotiatedFormat>,
 }
 
 impl StreamLog {
@@ -85,15 +85,16 @@ impl StreamLog {
         Self {
             schedule: StatsSchedule::new(interval_ms, now),
             json,
-            format_reported: false,
+            reported: None,
         }
     }
 
     pub fn observe(&mut self, snapshot: &StreamSnapshot, now: Instant) {
-        if !self.format_reported
-            && let Some(format) = snapshot.format
+        if let Some(format) = snapshot
+            .format
+            .filter(|format| self.reported != Some(*format))
         {
-            self.format_reported = true;
+            self.reported = Some(format);
             eprintln!("rusplay-hostd: {}", format_line(format));
         }
 
@@ -119,7 +120,7 @@ impl StreamLog {
 mod tests {
     use std::time::Duration;
 
-    use rusplay_host::CodecFormat;
+    use rusplay_core::{ChromaPacking, CodecFormat, Resolution};
 
     use super::*;
 
@@ -133,10 +134,24 @@ mod tests {
         let kept = format_line(NegotiatedFormat {
             configured,
             chosen: configured,
+            packed: None,
         });
-        let fell_back = format_line(NegotiatedFormat { configured, chosen });
+        let fell_back = format_line(NegotiatedFormat {
+            configured,
+            chosen,
+            packed: None,
+        });
+        let packed = format_line(NegotiatedFormat {
+            configured: CodecFormat::new(
+                chosen.codec,
+                ChromaPacking::Stacked.carried_by(chosen.format),
+            ),
+            chosen,
+            packed: Some(Resolution::new(8192, 4352)),
+        });
 
         assert_eq!(kept, "streaming h264 4:2:0 8-bit");
+        assert_eq!(packed, "streaming h264 4:4:4 10-bit packed in 4:2:0");
         assert_eq!(
             fell_back,
             "streaming h264 4:2:0 10-bit instead of the configured h264 4:2:0 8-bit, which the encoder or client lacks"

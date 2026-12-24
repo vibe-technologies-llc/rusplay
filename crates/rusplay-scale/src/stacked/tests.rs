@@ -27,6 +27,7 @@ const DEBAND: DebandSettings = DebandSettings {
 };
 const CODE_TOLERANCE: u32 = 1;
 const ROUND_TRIP_TOLERANCE: f32 = 0.007;
+const UNSTACKED_TOLERANCE: u16 = 3;
 
 const fn full_chroma(depth: BitDepth) -> PixelFormat {
     PixelFormat {
@@ -211,6 +212,103 @@ fn every_chroma_sample_survives_the_round_trip() {
             "{settings:?}: max difference {difference}"
         );
     }
+}
+
+fn sample_picture(planes: &SamplePlanes, format: PixelFormat) -> SamplePicture {
+    let plane = |rows: &[Vec<u32>], first: usize, step: usize| {
+        let samples = rows
+            .iter()
+            .flat_map(|row| row.iter().skip(first).step_by(step))
+            .map(|code| u16::try_from(*code).unwrap())
+            .collect();
+
+        SamplePlane::new(rows[0].len() / step, rows.len(), samples).unwrap()
+    };
+
+    let samples = match planes.as_slice() {
+        [luma, chroma] => [plane(luma, 0, 1), plane(chroma, 0, 2), plane(chroma, 1, 2)],
+        [luma, cb, cr] => [plane(luma, 0, 1), plane(cb, 0, 1), plane(cr, 0, 1)],
+        _ => unreachable!("a picture has two or three planes"),
+    };
+
+    SamplePicture::new(format, samples).unwrap()
+}
+
+#[test]
+fn unstacking_on_the_processor_gives_the_full_chroma_picture() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+
+    for settings in cases() {
+        let image = Image::pattern(settings.resolution.width, settings.resolution.height, 7);
+        let planar = ConvertSettings {
+            layout: PlaneLayout::Planar,
+            ..settings
+        };
+
+        let (bytes, layout) = pack(gpu, &image, settings);
+
+        let coded = sample_picture(&reference::unpack(&bytes, &layout), settings.coded_format());
+        let expected = sample_picture(&reference::convert(&image, &planar), planar.format);
+
+        let picture = unstack(&coded, settings.resolution).unwrap();
+
+        assert_eq!(picture.format(), expected.format());
+        assert_eq!(picture.resolution(), settings.resolution);
+
+        for (plane, wanted) in picture.planes().iter().zip(expected.planes()) {
+            let furthest = plane
+                .samples()
+                .iter()
+                .zip(wanted.samples())
+                .map(|(code, wanted)| code.abs_diff(*wanted))
+                .max();
+
+            assert!(
+                furthest <= Some(UNSTACKED_TOLERANCE),
+                "{}: {furthest:?} codes apart",
+                settings.resolution
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_picture_of_the_stacked_size_is_taken_apart() {
+    let picture = Resolution::new(40, 20);
+    let blank = |width: usize, height: usize, chroma: ChromaSubsampling| {
+        let (chroma_width, chroma_height) = rusplay_core::chroma_size((width, height), chroma);
+        let plane = |width: usize, height: usize| {
+            SamplePlane::new(width, height, vec![512; width * height]).unwrap()
+        };
+
+        SamplePicture::new(
+            PixelFormat {
+                chroma,
+                depth: BitDepth::Ten,
+            },
+            [
+                plane(width, height),
+                plane(chroma_width, chroma_height),
+                plane(chroma_width, chroma_height),
+            ],
+        )
+        .unwrap()
+    };
+
+    assert!(unstack(&blank(128, 84, ChromaSubsampling::Yuv420), picture).is_ok());
+    assert_eq!(
+        unstack(&blank(40, 20, ChromaSubsampling::Yuv420), picture),
+        Err(ScaleError::StackedCodedSize {
+            coded: Resolution::new(40, 20),
+            expected: Resolution::new(128, 84),
+        })
+    );
+    assert_eq!(
+        unstack(&blank(128, 84, ChromaSubsampling::Yuv444), picture),
+        Err(ScaleError::StackedCodedChroma(ChromaSubsampling::Yuv444))
+    );
 }
 
 #[test]

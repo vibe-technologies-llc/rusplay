@@ -5,6 +5,7 @@ mod input;
 mod link_test;
 mod media;
 mod microphone;
+mod packed_chroma;
 #[cfg(target_os = "linux")]
 mod priority;
 mod send_order;
@@ -25,7 +26,8 @@ use rusplay_capture::{CaptureError, CursorUpdate, DrmFourcc, Frame, FrameBuffer,
 use rusplay_config::{Config, NetworkConfig, RateControl, VaapiConfig, VideoEncoderConfig};
 use rusplay_core::{
     BitDepth, ChromaSiting, ChromaSubsampling, Codec, CodecFormat, ColorSpace, EncodedFrame,
-    FormatSet, FrameRate, PixelFormat, Resolution, SamplePicture, SamplePlane, Timestamp,
+    FormatOffer, FormatSet, FrameRate, PackedChroma, PixelFormat, Resolution, SamplePicture,
+    SamplePlane, Timestamp,
 };
 use rusplay_encode::{Backend, EncodeError, OutputIndex};
 use rusplay_net::{
@@ -44,6 +46,7 @@ use tempfile::TempDir;
 use crate::{
     Admission, CaptureFeed, FrameSource, HostError, HostSession, HostStream, Stage,
     encode::PipelineFactory,
+    negotiate::{NegotiatedFormat, packing_for},
     picture::Composite,
     pipeline::{
         OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline,
@@ -235,6 +238,7 @@ struct FakePipeline {
     sample: Option<Sample>,
     imports_to_fail: Arc<AtomicU32>,
     notices: PipelineNotices,
+    packed: Option<Resolution>,
 }
 
 impl FakePipeline {
@@ -253,6 +257,7 @@ impl FakePipeline {
             sample: None,
             imports_to_fail: Arc::default(),
             notices: PipelineNotices::default(),
+            packed: None,
         }
     }
 
@@ -355,12 +360,18 @@ impl VideoPipeline for FakePipeline {
     }
 
     fn stream_format(&self) -> Option<StreamFormat> {
-        self.resolution.map(|resolution| StreamFormat {
-            codec: self.format.codec,
-            resolution: self.stream.unwrap_or(resolution),
-            format: self.format.format,
-            color: ColorSpace::default(),
-            siting: ChromaSiting::Center,
+        self.resolution.map(|captured| {
+            let resolution = self.stream.unwrap_or(captured);
+            let packing = packing_for(self.packed, resolution);
+
+            StreamFormat {
+                codec: self.format.codec,
+                resolution,
+                format: packing.carried_by(self.format.format),
+                color: ColorSpace::default(),
+                siting: ChromaSiting::Center,
+                packing,
+            }
         })
     }
 
@@ -424,6 +435,7 @@ fn fake_sample(kind: SampleKind, fill: u8) -> Sample {
         SampleKind::Picture => Sample::Picture(Box::new(PictureSample {
             source: sample_picture(value),
             reconstruction: Some(sample_picture(value)),
+            stacked: None,
         })),
     }
 }
@@ -431,30 +443,37 @@ fn fake_sample(kind: SampleKind, fill: u8) -> Sample {
 struct FakeFactory {
     bitrate: Arc<AtomicU32>,
     stream: Option<Resolution>,
-    encodable: FormatSet,
+    encodable: FormatOffer,
     recovers: bool,
     refuses: Option<Resolution>,
 }
 
 impl PipelineFactory for FakeFactory {
-    fn encodable(&mut self) -> Result<FormatSet, HostError> {
+    fn encodable(&mut self) -> Result<FormatOffer, HostError> {
         Ok(self.encodable)
     }
 
-    fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
+    fn build(
+        self: Box<Self>,
+        format: NegotiatedFormat,
+    ) -> Result<Box<dyn VideoPipeline>, HostError> {
         Ok(Box::new(FakePipeline {
             recovers: self.recovers,
             refuses: self.refuses,
-            ..FakePipeline::new(format, self.stream, self.bitrate)
+            packed: format.packed,
+            ..FakePipeline::new(format.chosen, self.stream, self.bitrate)
         }))
     }
 }
 
-fn encoding_factory(bitrate: &Arc<AtomicU32>, encodable: FormatSet) -> Box<dyn PipelineFactory> {
+fn encoding_factory(
+    bitrate: &Arc<AtomicU32>,
+    encodable: impl Into<FormatOffer>,
+) -> Box<dyn PipelineFactory> {
     Box::new(FakeFactory {
         bitrate: Arc::clone(bitrate),
         stream: None,
-        encodable,
+        encodable: encodable.into(),
         recovers: false,
         refuses: None,
     })
@@ -464,7 +483,7 @@ fn recovering_factory(bitrate: &Arc<AtomicU32>) -> Box<dyn PipelineFactory> {
     Box::new(FakeFactory {
         bitrate: Arc::clone(bitrate),
         stream: None,
-        encodable: FormatSet::ALL,
+        encodable: FormatSet::ALL.into(),
         recovers: true,
         refuses: None,
     })
@@ -478,7 +497,7 @@ fn scaling_factory(bitrate: &Arc<AtomicU32>, stream: Resolution) -> Box<dyn Pipe
     Box::new(FakeFactory {
         bitrate: Arc::clone(bitrate),
         stream: Some(stream),
-        encodable: FormatSet::ALL,
+        encodable: FormatSet::ALL.into(),
         recovers: false,
         refuses: None,
     })
@@ -529,15 +548,18 @@ impl VideoPipeline for LosesFirstKeyframe {
 struct LosesFirstKeyframeFactory;
 
 impl PipelineFactory for LosesFirstKeyframeFactory {
-    fn encodable(&mut self) -> Result<FormatSet, HostError> {
-        Ok(FormatSet::ALL)
+    fn encodable(&mut self) -> Result<FormatOffer, HostError> {
+        Ok(FormatSet::ALL.into())
     }
 
-    fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
+    fn build(
+        self: Box<Self>,
+        format: NegotiatedFormat,
+    ) -> Result<Box<dyn VideoPipeline>, HostError> {
         Ok(Box::new(LosesFirstKeyframe {
             inner: FakePipeline {
                 encoded: 1,
-                ..FakePipeline::new(format, None, Arc::default())
+                ..FakePipeline::new(format.chosen, None, Arc::default())
             },
             lost: false,
         }))
@@ -561,6 +583,7 @@ struct TestClient {
     frames: Vec<ReceivedFrame>,
     captures: Vec<u64>,
     recoveries: Vec<Option<u32>>,
+    stacked: Vec<Option<Resolution>>,
     audio_packets: Vec<ReassembledFrame>,
     cursor_messages: Vec<CursorMessage>,
     messages: Vec<ControlMessage>,
@@ -587,6 +610,7 @@ impl TestClient {
             frames: Vec::new(),
             captures: Vec::new(),
             recoveries: Vec::new(),
+            stacked: Vec::new(),
             audio_packets: Vec::new(),
             cursor_messages: Vec::new(),
             messages: Vec::new(),
@@ -646,10 +670,13 @@ impl TestClient {
         self.hello_decoding(FormatSet::ALL);
     }
 
-    fn hello_decoding(&mut self, formats: FormatSet) {
+    fn hello_decoding(&mut self, decodable: impl Into<FormatOffer>) {
+        let FormatOffer { formats, packed } = decodable.into();
+
         self.send(ControlMessage::Hello {
             version: ProtocolVersion::CURRENT,
             formats,
+            packed,
         });
     }
 
@@ -696,6 +723,7 @@ impl TestClient {
 
                     self.captures.push(header.captured_micros);
                     self.recoveries.push(header.recovers_from);
+                    self.stacked.push(header.stacked);
                     self.frames.push(ReceivedFrame {
                         number: frame.frame,
                         keyframe: frame.keyframe,
@@ -1009,8 +1037,9 @@ fn the_host_falls_back_to_what_the_client_decodes_and_says_so() {
     assert!(client.has(ControlMessage::Hello {
         version: ProtocolVersion::CURRENT,
         formats: encodable,
+        packed: PackedChroma::NONE,
     }));
-    assert_eq!(announced.coded(), chosen);
+    assert_eq!(announced.carried(), chosen);
     assert_eq!(announced.configured, configured);
     assert!(announced.is_fallback());
     assert_eq!(
@@ -1082,7 +1111,7 @@ fn the_configured_format_is_kept_when_the_client_decodes_it() {
     assert!(complete);
     assert!(!announced.is_fallback());
     assert_eq!(
-        announced.coded(),
+        announced.carried(),
         CodecFormat::new(Codec::Av1, PixelFormat::default())
     );
 }
@@ -1106,6 +1135,7 @@ fn no_common_format_ends_the_session_after_telling_the_client_what_the_host_enco
     assert!(client.has(ControlMessage::Hello {
         version: ProtocolVersion::CURRENT,
         formats: encodable,
+        packed: PackedChroma::NONE,
     }));
     assert_eq!(client.frames, []);
     assert!(stream.format().is_none());
@@ -1632,7 +1662,7 @@ fn a_size_the_encoder_refuses_is_rejected_and_the_stream_keeps_its_size() {
     let factory = Box::new(FakeFactory {
         bitrate: Arc::clone(&bitrate),
         stream: None,
-        encodable: FormatSet::ALL,
+        encodable: FormatSet::ALL.into(),
         recovers: false,
         refuses: Some(REQUESTED),
     });
@@ -1932,11 +1962,14 @@ fn unsealed_datagrams_from_the_client_address_do_not_hold_the_session_open() {
 struct PanickingFactory;
 
 impl PipelineFactory for PanickingFactory {
-    fn encodable(&mut self) -> Result<FormatSet, HostError> {
-        Ok(FormatSet::ALL)
+    fn encodable(&mut self) -> Result<FormatOffer, HostError> {
+        Ok(FormatSet::ALL.into())
     }
 
-    fn build(self: Box<Self>, _format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
+    fn build(
+        self: Box<Self>,
+        _format: NegotiatedFormat,
+    ) -> Result<Box<dyn VideoPipeline>, HostError> {
         panic!("the encoder fell over");
     }
 }

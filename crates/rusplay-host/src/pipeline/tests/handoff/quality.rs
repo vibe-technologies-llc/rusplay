@@ -44,6 +44,7 @@ fn sample(config: Config) -> Option<(Sampled, bool)> {
     let PictureSample {
         source,
         reconstruction: Some(reconstruction),
+        stacked: None,
     } = *picture
     else {
         panic!("the picture sample carries a reconstruction");

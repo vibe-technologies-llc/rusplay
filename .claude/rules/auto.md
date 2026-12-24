@@ -110,6 +110,20 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   `CaptureFeed`, updated by the capture stage on every frame, so it survives sessions; an `All`
   composite counts as its canvas colour and its deepest display, `host.md`). With an
   automatic depth the capture offers its 10-bit formats first.
+- `video.pixel_format.packed_chroma` (default false, host only) lets a host whose encoder has no
+  4:4:4 send it packed in 4:2:0 (`PlaneLayout::Stacked`, `scaling.md`). Off, the host's `Hello`
+  offers no packing and nothing else changes. `FormatOffer::best_for` (`rusplay-core`,
+  `packing.rs`) is the ranking, shared by the negotiation and the Settings outlook:
+  - A best native format that is 4:4:4 wins outright, so packing never replaces the real thing.
+  - Otherwise every shared 8 or 10-bit 4:2:0 format whose codec both ends can pack competes as the
+    4:4:4 it carries, in the usual order. Automatic chroma and a pinned 4:4:4 therefore pack, a
+    pinned 4:2:0 never does.
+  - What is agreed is a limit, the smaller of both ends' largest coded sizes per axis, not a yes for
+    every size: the host packs a picture only while its coded size fits (`host.md`).
+  - VAAPI hosts and VAAPI clients offer it. A decoder with planar output (software, NVDEC, VAAPI
+    with `copy_output`) does not, and neither does Media Foundation, whose largest size is not
+    probed (`video-packed-444-tuning` in `docs/FEATURES.md`).
+  - It is off by default because it is a trade: `video-encode.md` has the numbers.
 - An 8-bit source is deepened to `video.pixel_format.eight_bit_source` (`EightBitSourceDepth`:
   `auto` default, `eight`, `ten`); `auto` is 10-bit on a hardware encoder (VAAPI, NVENC, Media
   Foundation and an unresolved `auto` backend) and 8-bit on a software one. The reasons, measured on an RX 9070 XT:

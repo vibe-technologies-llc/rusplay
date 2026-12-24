@@ -12,10 +12,10 @@ use std::{sync::mpsc, time::Duration};
 #[cfg(target_os = "linux")]
 use rusplay_capture::Plane;
 use rusplay_capture::{Frame, FrameBuffer, OutputRequest, SCRGB_FOURCC, ShmFallback};
-use rusplay_config::{Config, StreamColorMode};
+use rusplay_config::{Config, StreamColorMode, VideoConfig};
 use rusplay_core::{
-    ChromaSiting, Codec, CodecFormat, ColorPrimaries, ColorSpace, EncodedFrame, FormatSet,
-    FrameRate, PixelFormat, Resolution, Timestamp, TransferFunction,
+    ChromaPacking, ChromaSiting, Codec, CodecFormat, ColorPrimaries, ColorSpace, EncodedFrame,
+    FormatOffer, FrameRate, PackedChroma, PixelFormat, Resolution, Timestamp, TransferFunction,
 };
 use rusplay_encode::{OutputIndex, Recovery, VideoEncoder, input::fourcc_for};
 use rusplay_protocol::StreamDescription;
@@ -31,12 +31,17 @@ use rusplay_scale::{
     DmaBuf, DmaBufImporter, DmaBufPlane, GpuFenceWait, GpuFenceWaiter, WriteFence, wait_for_writes,
 };
 
-use self::place::{Canvas, PlaceConversion, Placement, Placer};
+use self::{
+    place::{Canvas, PlaceConversion, Placement, Placer},
+    sample::SampledPicture,
+};
 use crate::{
     Gpu, HostError,
     canvas::DisplayConversion,
     encode::PipelineFactory,
+    formats::encoder_formats,
     handoff::{HANDOFF_ROW_ALIGNMENT, Handoff},
+    negotiate::{NegotiatedFormat, packing_for},
     picture::Composite,
     quality::{Sample, SampleKind},
     route::{Route, RouteKey, SourceRead, linearise_settings},
@@ -64,9 +69,14 @@ pub(crate) struct StreamFormat {
     pub format: PixelFormat,
     pub color: ColorSpace,
     pub siting: ChromaSiting,
+    pub packing: ChromaPacking,
 }
 
 impl StreamFormat {
+    pub(crate) fn stacked(self) -> Option<Resolution> {
+        self.packing.is_packed().then_some(self.resolution)
+    }
+
     pub(crate) const fn describe(
         self,
         generation: u32,
@@ -80,8 +90,57 @@ impl StreamFormat {
             color: self.color,
             configured,
             siting: self.siting,
+            packing: self.packing,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CodedPicture {
+    picture: Resolution,
+    packing: ChromaPacking,
+}
+
+impl CodedPicture {
+    fn new(picture: Resolution, largest_packed: Option<Resolution>) -> Self {
+        Self {
+            picture,
+            packing: packing_for(largest_packed, picture),
+        }
+    }
+
+    fn of(settings: ConvertSettings) -> Self {
+        Self {
+            picture: settings.resolution,
+            packing: match settings.layout {
+                PlaneLayout::Stacked => ChromaPacking::Stacked,
+                _ => ChromaPacking::None,
+            },
+        }
+    }
+
+    fn coded(self) -> Resolution {
+        match self.packing {
+            ChromaPacking::None => self.picture,
+            ChromaPacking::Stacked => PlaneLayout::Stacked.coded_resolution(self.picture),
+        }
+    }
+
+    fn stacked(self) -> Option<Resolution> {
+        self.packing.is_packed().then_some(self.picture)
+    }
+
+    const fn siting(self, configured: ChromaSiting) -> ChromaSiting {
+        match self.packing {
+            ChromaPacking::None => configured,
+            ChromaPacking::Stacked => ChromaSiting::Center,
+        }
+    }
+}
+
+struct EncoderInput {
+    frame: Frame,
+    picture: CodedPicture,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -246,7 +305,7 @@ impl HandoffState {
 }
 
 struct OpenEncoder {
-    resolution: Resolution,
+    picture: CodedPicture,
     color: ColorSpace,
     encoder: Box<dyn VideoEncoder>,
     epoch: u32,
@@ -263,6 +322,7 @@ pub(crate) struct GpuPipeline {
     gpu: Gpu,
     config: Config,
     configured_resolution: Option<Resolution>,
+    largest_packed: Option<Resolution>,
     pipelines: ScalePipelines,
     fallback: Option<ShmFallback>,
     #[cfg(target_os = "linux")]
@@ -293,7 +353,7 @@ pub(crate) struct GpuPipeline {
     encoder: Option<OpenEncoder>,
     encoder_epoch: u32,
     last_output: Option<OutputRef>,
-    input: Option<Frame>,
+    input: Option<EncoderInput>,
     readback_held: bool,
     bitrate_kbps: Option<u32>,
     import_failures: u32,
@@ -321,8 +381,18 @@ impl GpuPipelineFactory {
 }
 
 impl PipelineFactory for GpuPipelineFactory {
-    fn encodable(&mut self) -> Result<FormatSet, HostError> {
-        Ok(rusplay_encode::capabilities(&self.config.video.encoder)?.format_set())
+    fn encodable(&mut self) -> Result<FormatOffer, HostError> {
+        let video = &self.config.video;
+        let offer = encoder_formats(&video.encoder)?;
+
+        Ok(if video.pixel_format.packed_chroma {
+            offer
+        } else {
+            FormatOffer {
+                packed: PackedChroma::NONE,
+                ..offer
+            }
+        })
     }
 
     fn use_frame_rate(&mut self, rate: FrameRate) {
@@ -334,21 +404,25 @@ impl PipelineFactory for GpuPipelineFactory {
         self.config.video.resolution = None;
     }
 
-    fn build(self: Box<Self>, format: CodecFormat) -> Result<Box<dyn VideoPipeline>, HostError> {
+    fn build(
+        self: Box<Self>,
+        format: NegotiatedFormat,
+    ) -> Result<Box<dyn VideoPipeline>, HostError> {
         let Self {
             gpu,
             mut config,
             fallback,
         } = *self;
 
-        config.video.codec = rusplay_config::CodecChoice::pinned(format.codec);
-        config.video.pixel_format = rusplay_config::PixelFormatChoice::pinned(format.format);
+        config.video.codec = rusplay_config::CodecChoice::pinned(format.chosen.codec);
+        config.video.pixel_format = rusplay_config::PixelFormatChoice::pinned(format.chosen.format);
 
         let pipelines = ScalePipelines::new(&gpu.device);
 
-        Ok(Box::new(GpuPipeline::with_pipelines(
-            gpu, config, fallback, pipelines,
-        )))
+        Ok(Box::new(
+            GpuPipeline::with_pipelines(gpu, config, fallback, pipelines)
+                .packing_up_to(format.packed),
+        ))
     }
 }
 
@@ -379,6 +453,7 @@ impl GpuPipeline {
         Self {
             gpu,
             configured_resolution: config.video.resolution,
+            largest_packed: None,
             config,
             pipelines,
             fallback,
@@ -419,6 +494,13 @@ impl GpuPipeline {
             sampling: None,
             captured_source: None,
             sample: None,
+        }
+    }
+
+    fn packing_up_to(self, largest_packed: Option<Resolution>) -> Self {
+        Self {
+            largest_packed,
+            ..self
         }
     }
 
@@ -876,7 +958,8 @@ impl GpuPipeline {
             current = &target.view;
         }
 
-        let settings = convert_settings(&self.config, stream, route.input, self.handoff.active());
+        let picture = CodedPicture::new(stream, self.largest_packed);
+        let settings = convert_settings(&self.config, picture, route.input, self.handoff.active());
         let conversion = match ensure_conversion(
             &self.pipelines,
             device,
@@ -889,7 +972,7 @@ impl GpuPipeline {
                 self.notices.handoff_disabled += 1;
                 self.handoff = HandoffState::Off;
 
-                let settings = convert_settings(&self.config, stream, route.input, None);
+                let settings = convert_settings(&self.config, picture, route.input, None);
                 ensure_conversion(
                     &self.pipelines,
                     device,
@@ -956,8 +1039,14 @@ impl GpuPipeline {
             return Ok(());
         };
 
-        let resolution = converter.settings().resolution;
-        let frame = handoff.frame(exported, resolution, self.config.video.color, timestamp)?;
+        let settings = converter.settings();
+        let frame = handoff.frame(
+            exported,
+            settings.coded_resolution(),
+            self.config.video.color,
+            timestamp,
+        )?;
+        let picture = CodedPicture::of(settings);
 
         self.poll_gpu(submission)?;
 
@@ -965,12 +1054,12 @@ impl GpuPipeline {
             self.captured_source = Some(sample::read_exported(
                 &self.gpu,
                 exported,
-                converter.settings().format,
+                sampled(settings),
                 kind,
             ));
         }
 
-        self.input = Some(frame);
+        self.input = Some(EncoderInput { frame, picture });
         self.readback_held = false;
 
         Ok(())
@@ -1029,13 +1118,18 @@ impl GpuPipeline {
             return Ok(false);
         };
 
-        let resolution = converter.settings().resolution;
+        let picture = CodedPicture::of(converter.settings());
+
+        if picture.packing.is_packed() {
+            return Ok(false);
+        }
+
         let open = open_encoder(
             &mut self.encoder,
             &mut self.encoder_epoch,
             &self.config,
             self.bitrate_kbps,
-            resolution,
+            picture,
         )?;
 
         Ok(open.encoder.reads_planes())
@@ -1086,7 +1180,7 @@ impl GpuPipeline {
         let encoded = match readback.buffer.get_mapped_range(..) {
             Ok(mapped) => {
                 captured = self.sampling.map(|kind| {
-                    sample::read_source(converter.layout(), &mapped, settings.format, kind)
+                    sample::read_source(converter.layout(), &mapped, sampled(settings), kind)
                 });
                 armed = sample::arm(&mut *open.encoder, captured.as_ref());
 
@@ -1107,7 +1201,7 @@ impl GpuPipeline {
         readback.buffer.unmap();
 
         if encoded.is_ok() {
-            self.sample = sample::finish(&mut *open.encoder, captured, armed);
+            self.sample = sample::finish(&mut *open.encoder, captured, armed, None);
         }
 
         if let Ok(Some(_)) = &encoded {
@@ -1143,25 +1237,33 @@ impl GpuPipeline {
         if self
             .input
             .as_ref()
-            .is_some_and(|input| !matches!(input.buffer, FrameBuffer::Shm { .. }))
+            .is_some_and(|input| !matches!(input.frame.buffer, FrameBuffer::Shm { .. }))
         {
             self.input = None;
         }
 
-        let input = self.input.get_or_insert_with(|| Frame {
-            resolution: settings.resolution,
-            format: fourcc_for(settings.format),
-            color,
-            timestamp,
-            buffer: FrameBuffer::Shm {
-                data: Vec::new().into(),
-                stride,
+        let picture = CodedPicture::of(settings);
+        let resolution = settings.coded_resolution();
+        let format = fourcc_for(settings.coded_format());
+
+        let input = self.input.get_or_insert_with(|| EncoderInput {
+            frame: Frame {
+                resolution,
+                format,
+                color,
+                timestamp,
+                buffer: FrameBuffer::Shm {
+                    data: Vec::new().into(),
+                    stride,
+                },
             },
+            picture,
         });
 
-        input.resolution = settings.resolution;
-        input.format = fourcc_for(settings.format);
-        input.timestamp = timestamp;
+        input.picture = picture;
+        input.frame.resolution = resolution;
+        input.frame.format = format;
+        input.frame.timestamp = timestamp;
 
         let repacked = {
             let view = readback
@@ -1169,16 +1271,29 @@ impl GpuPipeline {
                 .get_mapped_range(..)
                 .map_err(HostError::GpuMappedRange)?;
 
-            if let FrameBuffer::Shm { data, stride: held } = &mut input.buffer {
-                readback.planes.repack(layout, &view, data);
-                *held = stride;
-            }
+            let repacked = match &mut input.frame.buffer {
+                FrameBuffer::Shm { data, stride: held } => {
+                    *held = stride;
+                    match picture.packing {
+                        ChromaPacking::None => {
+                            readback.planes.repack(layout, &view, data);
+                            Ok(())
+                        }
+
+                        ChromaPacking::Stacked => {
+                            readback.planes.repack_semi_planar(layout, &view, data)
+                        }
+                    }
+                }
+
+                _ => Ok(()),
+            };
 
             if let Some(kind) = self.sampling {
                 self.captured_source =
-                    Some(sample::read_source(layout, &view, settings.format, kind));
+                    Some(sample::read_source(layout, &view, sampled(settings), kind));
             }
-            Ok(())
+            repacked
         };
 
         readback.buffer.unmap();
@@ -1196,7 +1311,7 @@ impl GpuPipeline {
             &mut self.encoder_epoch,
             &self.config,
             self.bitrate_kbps,
-            input.resolution,
+            input.picture,
         )?;
 
         if keyframe {
@@ -1205,9 +1320,14 @@ impl GpuPipeline {
 
         let captured = self.captured_source.take();
         let armed = sample::arm(&mut *encoder.encoder, captured.as_ref());
-        let output = encoder.encoder.encode(input)?;
+        let output = encoder.encoder.encode(&input.frame)?;
 
-        self.sample = sample::finish(&mut *encoder.encoder, captured, armed);
+        self.sample = sample::finish(
+            &mut *encoder.encoder,
+            captured,
+            armed,
+            input.picture.stacked(),
+        );
 
         if output.is_some() {
             self.last_output = Some(OutputRef {
@@ -1444,7 +1564,7 @@ impl VideoPipeline for GpuPipeline {
         }
 
         if let Some(input) = &mut self.input {
-            input.timestamp = timestamp;
+            input.frame.timestamp = timestamp;
         }
         self.encode_input(keyframe)
     }
@@ -1515,10 +1635,11 @@ impl VideoPipeline for GpuPipeline {
 
         self.encoder.as_ref().map(|open| StreamFormat {
             codec: video.stream_codec(),
-            resolution: open.resolution,
-            format: video.stream_pixel_format(),
+            resolution: open.picture.picture,
+            format: open.picture.packing.carried_by(video.stream_pixel_format()),
             color: video.color,
-            siting: self.config.scaling.chroma_siting,
+            siting: open.picture.siting(self.config.scaling.chroma_siting),
+            packing: open.picture.packing,
         })
     }
 }
@@ -1528,14 +1649,24 @@ fn open_encoder<'a>(
     epoch: &mut u32,
     config: &Config,
     bitrate_kbps: Option<u32>,
-    resolution: Resolution,
+    picture: CodedPicture,
 ) -> Result<&'a mut OpenEncoder, HostError> {
     let encoder = match slot.take() {
-        Some(open) if open.resolution == resolution && open.color == config.video.color => open,
+        Some(open) if open.picture == picture && open.color == config.video.color => open,
 
         _ => {
-            let mut encoder =
-                rusplay_encode::open_sited(&config.video, config.scaling.chroma_siting)?;
+            let siting = picture.siting(config.scaling.chroma_siting);
+            let mut encoder = match picture.packing {
+                ChromaPacking::None => rusplay_encode::open_sited(&config.video, siting)?,
+
+                ChromaPacking::Stacked => rusplay_encode::open_sited(
+                    &VideoConfig {
+                        resolution: Some(picture.coded()),
+                        ..config.video.clone()
+                    },
+                    siting,
+                )?,
+            };
 
             if let Some(kbps) = bitrate_kbps {
                 encoder.set_bitrate(kbps)?;
@@ -1543,7 +1674,7 @@ fn open_encoder<'a>(
 
             *epoch = epoch.wrapping_add(1);
             OpenEncoder {
-                resolution,
+                picture,
                 color: config.video.color,
                 encoder,
                 epoch: *epoch,
@@ -1806,7 +1937,7 @@ fn conversion_target(
     handoff: Option<Handoff>,
 ) -> Result<Conversion, HostError> {
     let target = if let Some(handoff) = handoff {
-        handoff.accepts(config, settings.resolution, converter.layout())?;
+        handoff.accepts(config, settings.coded_resolution(), converter.layout())?;
         Target::Handoff(converter.create_exported_frame(device, handoff.handle())?)
     } else {
         let output = converter.create_frame(device);
@@ -1816,7 +1947,7 @@ fn conversion_target(
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let planes = EncoderPlanes::of(converter.layout(), settings.format.chroma);
+        let planes = EncoderPlanes::of(converter.layout(), settings.coded_format().chroma);
         Target::Readback(Readback {
             output,
             buffer,
@@ -1827,9 +1958,16 @@ fn conversion_target(
     Ok(Conversion { converter, target })
 }
 
+fn sampled(settings: ConvertSettings) -> SampledPicture {
+    SampledPicture {
+        format: settings.coded_format(),
+        resolution: settings.resolution,
+    }
+}
+
 fn convert_settings(
     config: &Config,
-    resolution: Resolution,
+    picture: CodedPicture,
     input: InputLight,
     handoff: Option<Handoff>,
 ) -> ConvertSettings {
@@ -1846,16 +1984,19 @@ fn convert_settings(
     );
 
     ConvertSettings {
-        resolution,
-        format: video.stream_pixel_format(),
-        layout,
+        resolution: picture.picture,
+        format: picture.packing.carried_by(video.stream_pixel_format()),
+        layout: match picture.packing {
+            ChromaPacking::None => layout,
+            ChromaPacking::Stacked => PlaneLayout::Stacked,
+        },
         matrix: video.color.matrix_coefficients(),
         range: video.color.range,
         transfer: video.color.transfer,
         hdr: video.color.hdr,
         input,
         chroma_filter: config.scaling.downscale.chroma_filter,
-        chroma_siting: config.scaling.chroma_siting,
+        chroma_siting: picture.siting(config.scaling.chroma_siting),
         row_alignment,
         extent_alignment,
     }

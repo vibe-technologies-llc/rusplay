@@ -190,6 +190,7 @@ fn send_frame(
     VideoFrameHeader {
         captured_micros: outgoing.captured_micros,
         recovers_from: outgoing.recovers_from,
+        stacked: outgoing.stacked,
     }
     .write(header);
 

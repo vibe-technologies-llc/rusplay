@@ -11,7 +11,7 @@ use std::{
 use parking_lot::Mutex;
 use rusplay_clipboard::{ClipboardError, ClipboardLink};
 use rusplay_config::{LossRecovery, NetworkConfig};
-use rusplay_core::{Codec, EncodedFrame, FormatSet, Timestamp};
+use rusplay_core::{Codec, EncodedFrame, FormatOffer, FormatSet, Resolution, Timestamp};
 use rusplay_input::{PadFeedback, RumbleCommand};
 use rusplay_net::{
     ControlChannel, ControlConfig, ControlEvent, NetError, ReassembledFrame, Reassembler,
@@ -45,6 +45,7 @@ pub(crate) struct EncodedVideo {
     pub stream: StreamDescription,
     #[cfg_attr(not(test), allow(dead_code))]
     pub recovers_from: Option<u32>,
+    pub stacked: Option<Resolution>,
     pub captured_micros: u64,
     pub received_at: Instant,
 }
@@ -255,7 +256,7 @@ pub(crate) struct Links {
 pub(crate) struct ReceiveStage {
     transport: Arc<Transport>,
     host: SocketAddr,
-    decodable: FormatSet,
+    decodable: FormatOffer,
     stream: Option<StreamDescription>,
     timing: Timing,
     control: ControlChannel,
@@ -279,7 +280,7 @@ impl ReceiveStage {
     pub(crate) fn new(
         transport: Arc<Transport>,
         host: SocketAddr,
-        decodable: FormatSet,
+        decodable: FormatOffer,
         network: &NetworkConfig,
         bitrate: BitrateSettings,
         mut links: Links,
@@ -341,7 +342,8 @@ impl ReceiveStage {
         self.control.send(
             ControlMessage::Hello {
                 version: ProtocolVersion::CURRENT,
-                formats: self.decodable,
+                formats: self.decodable.formats,
+                packed: self.decodable.packed,
             },
             Instant::now(),
         )?;
@@ -651,6 +653,7 @@ impl ReceiveStage {
             number,
             stream,
             recovers_from: header.recovers_from,
+            stacked: header.stacked,
             captured_micros,
             received_at: now,
         };
@@ -678,25 +681,10 @@ impl ReceiveStage {
 
         for event in events.drain(..) {
             match event {
-                ControlEvent::Received(ControlMessage::Hello { version, formats }) => {
-                    if version != ProtocolVersion::CURRENT {
-                        return Err(ClientError::VersionMismatch {
-                            ours: ProtocolVersion::CURRENT.0,
-                            theirs: version.0,
-                        });
-                    }
-
-                    if self.decodable.intersection(formats).is_empty() {
-                        return Err(ClientError::NoCommonFormat {
-                            decodable: self.decodable,
-                            encodable: formats,
-                        });
-                    }
-
-                    if !self.handshake_done {
-                        self.handshake_done = true;
-                        self.links.handshake.send(()).ok();
-                    }
+                ControlEvent::Received(ControlMessage::Hello {
+                    version, formats, ..
+                }) => {
+                    self.accept_hello(version, formats)?;
                 }
 
                 ControlEvent::Received(ControlMessage::StreamFormat(description)) => {
@@ -853,6 +841,33 @@ impl ReceiveStage {
         if let Some(offset) = self.clock_sync.record(sent, host, clock.local_micros(now)) {
             clock.set_offset(offset);
         }
+    }
+
+    fn accept_hello(
+        &mut self,
+        version: ProtocolVersion,
+        encodable: FormatSet,
+    ) -> Result<(), ClientError> {
+        if version != ProtocolVersion::CURRENT {
+            return Err(ClientError::VersionMismatch {
+                ours: ProtocolVersion::CURRENT.0,
+                theirs: version.0,
+            });
+        }
+
+        if self.decodable.formats.intersection(encodable).is_empty() {
+            return Err(ClientError::NoCommonFormat {
+                decodable: self.decodable.formats,
+                encodable,
+            });
+        }
+
+        if !self.handshake_done {
+            self.handshake_done = true;
+            self.links.handshake.send(()).ok();
+        }
+
+        Ok(())
     }
 
     fn describe(&mut self, description: StreamDescription) {
@@ -1180,7 +1195,10 @@ mod tests {
         thread::{self, JoinHandle},
     };
 
-    use rusplay_core::{ChromaSiting, Codec, CodecFormat, ColorSpace, PixelFormat, Resolution};
+    use rusplay_core::{
+        ChromaPacking, ChromaSiting, Codec, CodecFormat, ColorSpace, PackedChroma, PixelFormat,
+        Resolution,
+    };
     use rusplay_net::{FecScheme, Packetizer, TransportOptions};
     use rusplay_protocol::{ControlPacket, CursorImage};
 
@@ -1283,7 +1301,7 @@ mod tests {
             let stage = ReceiveStage::new(
                 Arc::new(transport),
                 host_address,
-                FormatSet::ALL,
+                FormatSet::ALL.into(),
                 &network,
                 bitrate,
                 links,
@@ -1502,6 +1520,7 @@ mod tests {
         VideoFrameHeader {
             captured_micros,
             recovers_from,
+            stacked: None,
         }
         .write(&mut frame);
         frame.extend(payload(len, seed));
@@ -1559,6 +1578,7 @@ mod tests {
             color: ColorSpace::default(),
             configured: CodecFormat::new(Codec::Hevc, PixelFormat::default()),
             siting: ChromaSiting::Left,
+            packing: ChromaPacking::None,
         }
     }
 
@@ -2543,6 +2563,7 @@ mod tests {
         let hello = ControlMessage::Hello {
             version: ProtocolVersion::CURRENT,
             formats: FormatSet::ALL,
+            packed: PackedChroma::NONE,
         };
 
         rig.counters.quality.want(true);
@@ -2594,6 +2615,7 @@ mod tests {
         let hello = ControlMessage::Hello {
             version: ProtocolVersion::CURRENT,
             formats: FormatSet::ALL,
+            packed: PackedChroma::NONE,
         };
 
         rig.displays
@@ -2640,6 +2662,7 @@ mod tests {
         let hello = ControlMessage::Hello {
             version: ProtocolVersion::CURRENT,
             formats: FormatSet::ALL,
+            packed: PackedChroma::NONE,
         };
 
         rig.send(&[ControlPacket::Message {

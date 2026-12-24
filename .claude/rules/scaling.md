@@ -153,8 +153,8 @@ paths:
   repeating the last column and row, for an encoder that reads whole coded blocks.
   `ColorConverter::encode` refuses a frame created for another layout (`FrameLayoutMismatch`).
 - `PlaneLayout::Stacked` (`stacked.rs`, `convert_stacked.wgsl`) carries 4:4:4 in a semi-planar 4:2:0
-  picture twice as tall, for an encoder with no wider chroma. No session uses it yet
-  (`video-packed-444` in `docs/FEATURES.md`). `format` stays the 4:4:4 the picture carries, and
+  picture twice as tall, for an encoder with no wider chroma. A session uses it only when both ends
+  agreed to (`video.pixel_format.packed_chroma`, `auto.md`). `format` stays the 4:4:4 the picture carries, and
   `coded_resolution()` and `coded_format()` on `ConvertSettings`, `RgbConvertSettings` and
   `PlaneLayout` are what the codec sees. Per 2x2 quad of the
   picture:
@@ -177,6 +177,8 @@ paths:
   - Packing is one dispatch, each invocation owning one quad row's words in all four parts.
     Unpacking is a branch of `chroma_at` in `unpack_codes.wgsl`, so all three input modules, the
     debanding, the LUT and the chain take a stacked frame as they take 4:4:4.
+  - `unstack(coded, picture)` is the same unpacking on the CPU over `SamplePicture`s, for the
+    host's quality scores (`host.md`). A test holds it within 3 codes of the plain 4:4:4 conversion.
 - Y'CbCr to RGB on the client is `RgbConverter` (`unpack.rs`, `unpack_*.wgsl`), reading a
   `YuvFrame` upload buffer laid out by `FrameLayout::packed` (planar or semi-planar, any depth).
   `unpack_chroma` applies the horizontal chroma taps straight from the buffer into an `rg32float`

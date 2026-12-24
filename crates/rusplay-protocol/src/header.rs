@@ -4,7 +4,7 @@ use crate::ProtocolError;
 pub struct ProtocolVersion(pub u16);
 
 impl ProtocolVersion {
-    pub const CURRENT: Self = Self(29);
+    pub const CURRENT: Self = Self(30);
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]

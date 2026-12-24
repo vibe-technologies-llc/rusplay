@@ -1,3 +1,4 @@
+use rusplay_core::ChromaSubsampling;
 use thiserror::Error;
 
 use crate::{ProtocolVersion, StreamKind};
@@ -90,6 +91,12 @@ pub enum ProtocolError {
     UnknownColorRange(u8),
     #[error("unknown chroma siting tag {0}")]
     UnknownChromaSiting(u8),
+    #[error("unknown chroma packing tag {0}")]
+    UnknownChromaPacking(u8),
+    #[error("packed chroma carries 4:4:4, not {0}")]
+    PackedChromaNotFull(ChromaSubsampling),
+    #[error("packed chroma limit {width}x{height} sets only one side")]
+    HalfPackedChromaLimit { width: u16, height: u16 },
     #[error("hdr flags {0:#04x} carry unknown bits")]
     UnknownHdrFlags(u8),
     #[error("format set {0:#010x} carries unknown bits")]
@@ -121,6 +128,8 @@ pub enum ProtocolError {
     UnknownVideoFrameFlags(u8),
     #[error("video frame names reference frame {0} without the recovery flag")]
     ReferenceWithoutRecovery(u32),
+    #[error("video frame names a packed picture of {width}x{height} without the packed flag")]
+    PictureWithoutPacking { width: u16, height: u16 },
     #[error("clipboard transfer declares {0} chunks, which is outside 1..=65535")]
     ClipboardChunkCount(u16),
     #[error("clipboard chunk {index} is outside the chunk count {count}")]

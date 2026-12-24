@@ -107,6 +107,7 @@ pub struct PixelFormatChoice {
     pub chroma: ChromaChoice,
     pub depth: DepthChoice,
     pub eight_bit_source: EightBitSourceDepth,
+    pub packed_chroma: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, Deserialize, Serialize)]
@@ -134,6 +135,7 @@ impl PixelFormatChoice {
             chroma: ChromaChoice::pinned(format.chroma),
             depth: DepthChoice::pinned(format.depth),
             eight_bit_source: EightBitSourceDepth::Auto,
+            packed_chroma: false,
         }
     }
 
@@ -354,6 +356,20 @@ mod tests {
             PixelFormatChoice::default().eight_bit_source,
             EightBitSourceDepth::Auto
         );
+    }
+
+    #[test]
+    fn packed_chroma_is_off_until_a_document_asks_for_it() {
+        let holder = |format: &str| -> Holder {
+            toml::from_str(&format!(
+                "rate = \"auto\"\ncodec = \"auto\"\n[format]\n{format}"
+            ))
+            .unwrap()
+        };
+
+        assert!(!holder("chroma = \"4:4:4\"\n").format.packed_chroma);
+        assert!(holder("packed_chroma = true\n").format.packed_chroma);
+        assert!(!PixelFormatChoice::pinned(UNNEGOTIATED_PIXEL_FORMAT).packed_chroma);
     }
 
     #[test]

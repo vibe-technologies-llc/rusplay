@@ -1,10 +1,13 @@
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 use parking_lot::{Condvar, Mutex};
 use rusplay_config::{
     CodecChoice, PixelFormatChoice, StreamColorMode, VideoConfig, format_preference,
 };
-use rusplay_core::{BitDepth, CodecFormat, FormatPreference, FormatSet};
+use rusplay_core::{
+    BitDepth, ChromaPacking, CodecFormat, FormatOffer, FormatPreference, OfferedFormat, Resolution,
+};
+use rusplay_scale::PlaneLayout;
 
 use crate::HostError;
 
@@ -12,11 +15,46 @@ use crate::HostError;
 pub struct NegotiatedFormat {
     pub configured: CodecFormat,
     pub chosen: CodecFormat,
+    pub packed: Option<Resolution>,
 }
 
 impl NegotiatedFormat {
+    pub const fn carried(&self) -> CodecFormat {
+        OfferedFormat {
+            coded: self.chosen,
+            packed: self.packed,
+        }
+        .carried()
+    }
+
     pub fn is_fallback(&self) -> bool {
-        self.chosen != self.configured
+        self.carried() != self.configured
+    }
+}
+
+impl fmt::Display for NegotiatedFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.carried())?;
+
+        if self.packed.is_some() {
+            write!(f, " packed in {}", self.chosen.format.chroma)?;
+        }
+
+        Ok(())
+    }
+}
+
+pub(crate) fn packing_for(largest: Option<Resolution>, picture: Resolution) -> ChromaPacking {
+    match largest {
+        Some(largest)
+            if PlaneLayout::Stacked
+                .coded_resolution(picture)
+                .fits_in(largest) =>
+        {
+            ChromaPacking::Stacked
+        }
+
+        _ => ChromaPacking::None,
     }
 }
 
@@ -55,26 +93,28 @@ impl StreamChoice {
 
 pub(crate) fn negotiate(
     preference: FormatPreference,
-    encodable: FormatSet,
-    decodable: FormatSet,
+    encodable: FormatOffer,
+    decodable: FormatOffer,
 ) -> Result<NegotiatedFormat, HostError> {
     encodable
-        .intersection(decodable)
+        .common(decodable)
         .best_for(preference)
-        .map(|chosen| NegotiatedFormat {
-            configured: preference.configured(chosen),
-            chosen,
+        .map(|offered| NegotiatedFormat {
+            configured: preference.configured(offered.carried()),
+            chosen: offered.coded,
+            packed: offered.packed,
         })
         .ok_or(HostError::NoCommonFormat {
-            encodable,
-            decodable,
+            encodable: encodable.formats,
+            decodable: decodable.formats,
         })
 }
 
 #[derive(Debug, Default)]
 struct NegotiationState {
-    encodable: Option<FormatSet>,
+    encodable: Option<FormatOffer>,
     agreed: Option<NegotiatedFormat>,
+    outgrown: bool,
 }
 
 #[derive(Debug, Default)]
@@ -84,11 +124,11 @@ pub(crate) struct Negotiation {
 }
 
 impl Negotiation {
-    pub(crate) fn offer(&self, encodable: FormatSet) {
+    pub(crate) fn offer(&self, encodable: FormatOffer) {
         self.state.lock().encodable = Some(encodable);
     }
 
-    pub(crate) fn encodable(&self) -> Option<FormatSet> {
+    pub(crate) fn encodable(&self) -> Option<FormatOffer> {
         self.state.lock().encodable
     }
 
@@ -99,6 +139,19 @@ impl Negotiation {
 
     pub(crate) fn agreed(&self) -> Option<NegotiatedFormat> {
         self.state.lock().agreed
+    }
+
+    pub(crate) fn carry(&self, packing: ChromaPacking) {
+        self.state.lock().outgrown = !packing.is_packed();
+    }
+
+    pub(crate) fn streamed(&self) -> Option<NegotiatedFormat> {
+        let state = self.state.lock();
+
+        state.agreed.map(|agreed| NegotiatedFormat {
+            packed: agreed.packed.filter(|_| !state.outgrown),
+            ..agreed
+        })
     }
 
     pub(crate) fn wait_agreed(&self, timeout: Duration) -> Option<NegotiatedFormat> {
@@ -117,7 +170,7 @@ mod tests {
     use std::{sync::Arc, thread};
 
     use rusplay_config::{VideoEncoderConfig, X265Config};
-    use rusplay_core::{BitDepth, ChromaSubsampling, Codec, PixelFormat};
+    use rusplay_core::{BitDepth, ChromaSubsampling, Codec, FormatSet, PackedChroma, PixelFormat};
 
     use super::*;
 
@@ -134,12 +187,35 @@ mod tests {
         formats.iter().copied().collect()
     }
 
+    const HEVC_420_10: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv420, BitDepth::Ten);
+    const HEVC_444_10: CodecFormat = format(Codec::Hevc, ChromaSubsampling::Yuv444, BitDepth::Ten);
+    const AV1_444_10: CodecFormat = format(Codec::Av1, ChromaSubsampling::Yuv444, BitDepth::Ten);
+    const LARGEST: Resolution = Resolution::new(8192, 4352);
+
+    fn packing(formats: &[CodecFormat]) -> FormatOffer {
+        FormatOffer {
+            formats: set(formats),
+            packed: PackedChroma {
+                hevc: Some(LARGEST),
+                av1: Some(LARGEST),
+            },
+        }
+    }
+
+    fn automatic() -> FormatPreference {
+        StreamChoice::of(&VideoConfig::default()).preference(None)
+    }
+
     fn negotiate(
         configured: CodecFormat,
         encodable: FormatSet,
         decodable: FormatSet,
     ) -> Result<NegotiatedFormat, HostError> {
-        super::negotiate(FormatPreference::pinned(configured), encodable, decodable)
+        super::negotiate(
+            FormatPreference::pinned(configured),
+            encodable.into(),
+            decodable.into(),
+        )
     }
 
     #[test]
@@ -226,8 +302,8 @@ mod tests {
             encoder: VideoEncoderConfig::X265(X265Config::default()),
             ..VideoConfig::default()
         });
-        let encodable = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]);
-        let decodable = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]);
+        let encodable = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]).into();
+        let decodable = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]).into();
 
         let ten =
             super::negotiate(choice.preference(Some(BitDepth::Ten)), encodable, decodable).unwrap();
@@ -242,7 +318,7 @@ mod tests {
     #[test]
     fn a_hardware_encoder_sends_an_eight_bit_source_at_ten_bits() {
         let choice = StreamChoice::of(&VideoConfig::default());
-        let formats = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]);
+        let formats = set(&[HEVC_420_8, AV1_420_8, AV1_420_10]).into();
 
         let eight =
             super::negotiate(choice.preference(Some(BitDepth::Eight)), formats, formats).unwrap();
@@ -250,7 +326,7 @@ mod tests {
         let shallow_client = super::negotiate(
             choice.preference(Some(BitDepth::Eight)),
             formats,
-            set(&[AV1_420_8]),
+            set(&[AV1_420_8]).into(),
         )
         .unwrap();
 
@@ -261,11 +337,137 @@ mod tests {
     }
 
     #[test]
+    fn full_chroma_is_packed_when_no_native_format_carries_it() {
+        let formats = [HEVC_420_10, AV1_420_10];
+
+        let any = super::negotiate(automatic(), packing(&formats), packing(&formats)).unwrap();
+        let pinned = super::negotiate(
+            FormatPreference::pinned(HEVC_444_10),
+            packing(&formats),
+            packing(&formats),
+        )
+        .unwrap();
+
+        assert_eq!(any.chosen, AV1_420_10);
+        assert_eq!(any.packed, Some(LARGEST));
+        assert_eq!(any.carried(), AV1_444_10);
+        assert_eq!(any.to_string(), "av1 4:4:4 10-bit packed in 4:2:0");
+        assert!(!any.is_fallback());
+        assert_eq!(pinned.chosen, HEVC_420_10);
+        assert_eq!(pinned.packed, Some(LARGEST));
+        assert_eq!(pinned.configured, HEVC_444_10);
+        assert!(!pinned.is_fallback());
+    }
+
+    #[test]
+    fn nothing_is_packed_unless_both_ends_offer_it() {
+        let formats = [HEVC_420_10, AV1_420_10];
+        let native: FormatOffer = set(&formats).into();
+
+        for (encodable, decodable) in [
+            (native, native),
+            (packing(&formats), native),
+            (native, packing(&formats)),
+        ] {
+            let negotiated = super::negotiate(automatic(), encodable, decodable).unwrap();
+
+            assert_eq!(negotiated.chosen, AV1_420_10);
+            assert_eq!(negotiated.packed, None);
+            assert!(!negotiated.is_fallback());
+        }
+    }
+
+    #[test]
+    fn native_full_chroma_is_preferred_to_packed() {
+        let formats = [HEVC_420_10, HEVC_444_10, AV1_420_10];
+
+        for preference in [automatic(), FormatPreference::pinned(HEVC_444_10)] {
+            let negotiated =
+                super::negotiate(preference, packing(&formats), packing(&formats)).unwrap();
+
+            assert_eq!(negotiated.chosen, HEVC_444_10);
+            assert_eq!(negotiated.packed, None);
+        }
+    }
+
+    #[test]
+    fn a_pinned_subsampled_format_is_never_packed() {
+        let formats = [HEVC_420_8, HEVC_420_10, AV1_420_10];
+
+        let negotiated = super::negotiate(
+            FormatPreference::pinned(HEVC_420_10),
+            packing(&formats),
+            packing(&formats),
+        )
+        .unwrap();
+
+        assert_eq!(negotiated.chosen, HEVC_420_10);
+        assert_eq!(negotiated.packed, None);
+    }
+
+    #[test]
+    fn the_smaller_limit_and_the_codec_it_covers_are_agreed() {
+        let formats = [HEVC_420_10, AV1_420_10];
+        let decodable = FormatOffer {
+            formats: set(&formats),
+            packed: PackedChroma {
+                hevc: Some(Resolution::new(4096, 8192)),
+                av1: None,
+            },
+        };
+
+        let negotiated = super::negotiate(automatic(), packing(&formats), decodable).unwrap();
+
+        assert_eq!(negotiated.chosen, HEVC_420_10);
+        assert_eq!(negotiated.packed, Some(Resolution::new(4096, 4352)));
+    }
+
+    #[test]
+    fn a_picture_is_packed_only_while_its_coded_size_fits_the_limit() {
+        let ultra_hd = Resolution::new(3840, 2160);
+        let wide = Resolution::new(5120, 2160);
+        let eight_k = Resolution::new(7680, 4320);
+
+        assert_eq!(packing_for(Some(LARGEST), ultra_hd), ChromaPacking::Stacked);
+        assert_eq!(packing_for(Some(LARGEST), wide), ChromaPacking::Stacked);
+        assert_eq!(packing_for(Some(LARGEST), eight_k), ChromaPacking::None);
+        assert_eq!(
+            packing_for(Some(Resolution::new(3840, 4335)), ultra_hd),
+            ChromaPacking::None
+        );
+        assert_eq!(packing_for(None, ultra_hd), ChromaPacking::None);
+    }
+
+    #[test]
+    fn an_outgrown_stream_reports_the_format_it_fell_back_to() {
+        let formats = [AV1_420_10];
+        let negotiation = Negotiation::default();
+        let agreed = super::negotiate(automatic(), packing(&formats), packing(&formats)).unwrap();
+
+        negotiation.agree(agreed);
+
+        let before = negotiation.streamed();
+
+        negotiation.carry(ChromaPacking::None);
+
+        let outgrown = negotiation.streamed().unwrap();
+
+        negotiation.carry(ChromaPacking::Stacked);
+
+        assert_eq!(before, Some(agreed));
+        assert_eq!(outgrown.carried(), AV1_420_10);
+        assert!(outgrown.is_fallback());
+        assert_eq!(negotiation.streamed(), Some(agreed));
+        assert_eq!(negotiation.agreed(), Some(agreed));
+    }
+
+    #[test]
     fn a_waiting_encoder_wakes_on_agreement() {
         let negotiation = Arc::new(Negotiation::default());
         let agreed = NegotiatedFormat {
             configured: HEVC_422_8,
             chosen: HEVC_420_8,
+            packed: None,
         };
 
         assert_eq!(negotiation.wait_agreed(Duration::from_millis(1)), None);
@@ -275,11 +477,11 @@ mod tests {
             thread::spawn(move || negotiation.wait_agreed(Duration::from_secs(5)))
         };
 
-        negotiation.offer(FormatSet::ALL);
+        negotiation.offer(FormatSet::ALL.into());
         negotiation.agree(agreed);
 
         assert_eq!(waiter.join().unwrap(), Some(agreed));
-        assert_eq!(negotiation.encodable(), Some(FormatSet::ALL));
+        assert_eq!(negotiation.encodable(), Some(FormatSet::ALL.into()));
         assert_eq!(negotiation.agreed(), Some(agreed));
     }
 }

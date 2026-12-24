@@ -520,6 +520,15 @@ pub static FIELDS: &[Field] = &[
     field(
         Audience::Host,
         Section::Video,
+        "Pixel format",
+        "video.pixel_format.packed_chroma",
+        "Pack 4:4:4 into 4:2:0",
+        Kind::Flag,
+    )
+    .note("For desktops, not games: when the encoder has no 4:4:4, coloured text and fine lines get sharper, a whole screen scrolling at once loses some brightness detail, and each frame takes about 2 ms longer at 1440p."),
+    field(
+        Audience::Host,
+        Section::Video,
         "Colour",
         "video.color_mode",
         "Stream colour",

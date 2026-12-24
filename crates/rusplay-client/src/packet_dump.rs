@@ -113,7 +113,8 @@ mod tests {
     use std::time::Instant;
 
     use rusplay_core::{
-        ChromaSiting, CodecFormat, ColorSpace, EncodedFrame, PixelFormat, Resolution, Timestamp,
+        ChromaPacking, ChromaSiting, CodecFormat, ColorSpace, EncodedFrame, PixelFormat,
+        Resolution, Timestamp,
     };
     use rusplay_protocol::StreamDescription;
 
@@ -136,8 +137,10 @@ mod tests {
                 color: ColorSpace::default(),
                 configured: CodecFormat::new(Codec::Hevc, PixelFormat::default()),
                 siting: ChromaSiting::Left,
+                packing: ChromaPacking::None,
             },
             recovers_from: None,
+            stacked: None,
             captured_micros: 0,
             received_at: Instant::now(),
         }

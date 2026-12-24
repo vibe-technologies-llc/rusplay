@@ -10,7 +10,7 @@ use gpui::{
 use rusplay_config::{
     Config, ConfigEnvironment, ConfigRole, VideoDecoderConfig, VideoEncoderConfig,
 };
-use rusplay_core::FormatSet;
+use rusplay_core::{FormatOffer, PackedChroma};
 
 use crate::{
     notice::{Notice, NoticeRaised, error_chain},
@@ -69,7 +69,20 @@ enum DeviceKey {
 struct Detected {
     backend: String,
     hardware: bool,
-    formats: FormatSet,
+    offer: FormatOffer,
+}
+
+impl Detected {
+    fn offer_with(&self, packed_chroma: bool) -> FormatOffer {
+        FormatOffer {
+            packed: if packed_chroma {
+                self.offer.packed
+            } else {
+                PackedChroma::NONE
+            },
+            ..self.offer
+        }
+    }
 }
 
 struct HardwareProbe {
@@ -1301,13 +1314,13 @@ impl SettingsView {
                     let automatic = matches!(decoder, VideoDecoderConfig::Auto(_));
                     let resolved = rusplay_client::resolve_decoder(&decoder);
                     rusplay_client::decoder_formats(&resolved)
-                        .map(|formats| Detected {
+                        .map(|offer| Detected {
                             backend: outlook::detected(
                                 outlook::decoder_backend(&resolved),
                                 automatic,
                             ),
                             hardware: false,
-                            formats,
+                            offer,
                         })
                         .map_err(|error| error.to_string())
                 }
@@ -1373,13 +1386,13 @@ impl SettingsView {
                         None,
                         detected.hardware,
                     ),
-                    detected.formats,
+                    detected.offer_with(config.video.pixel_format.packed_chroma),
                 )),
 
                 ConfigRole::Client => {
                     lines.extend(outlook::decoder_outlook(
                         &detected.backend,
-                        detected.formats,
+                        detected.offer.formats,
                     ));
                 }
             },
@@ -1627,10 +1640,10 @@ fn probe_encoder(encoder: &VideoEncoderConfig) -> Result<Detected, String> {
     let resolved = rusplay_host::resolve_encoder(encoder);
 
     rusplay_host::encoder_formats(&resolved)
-        .map(|formats| Detected {
+        .map(|offer| Detected {
             backend: outlook::detected(outlook::encoder_backend(&resolved), automatic),
             hardware: resolved.is_hardware(),
-            formats,
+            offer,
         })
         .map_err(|error| error.to_string())
 }

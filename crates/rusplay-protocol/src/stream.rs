@@ -1,10 +1,13 @@
 use rusplay_core::{
-    BitDepth, ChromaSiting, ChromaSubsampling, Chromaticities, Chromaticity, Codec, CodecFormat,
-    ColorPrimaries, ColorRange, ColorSpace, ContentLightLevel, HdrLevels, Luminance,
+    BitDepth, ChromaPacking, ChromaSiting, ChromaSubsampling, Chromaticities, Chromaticity, Codec,
+    CodecFormat, ColorPrimaries, ColorRange, ColorSpace, ContentLightLevel, HdrLevels, Luminance,
     MasteringDisplay, MatrixCoefficients, PixelFormat, Resolution, TransferFunction,
 };
 
-use crate::ProtocolError;
+use crate::{
+    ProtocolError,
+    packing::{packing_tag, read_packing},
+};
 
 const CUSTOM_PRIMARIES: u8 = 0;
 const UNSPECIFIED_MATRIX: u8 = 2;
@@ -14,7 +17,9 @@ const KNOWN_HDR_FLAGS: u8 = HAS_MASTERING | HAS_CONTENT_LIGHT;
 pub(crate) const CHROMATICITIES_LEN: usize = 16;
 const CONFIGURED_LEN: usize = 3;
 const SITING_LEN: usize = 1;
-const FIXED_LEN: usize = 4 + 1 + 8 + 2 + 1 + 1 + 1 + 1 + 8 + 1 + CONFIGURED_LEN + SITING_LEN;
+const PACKING_LEN: usize = 1;
+const FIXED_LEN: usize =
+    4 + 1 + 8 + 2 + 1 + 1 + 1 + 1 + 8 + 1 + CONFIGURED_LEN + SITING_LEN + PACKING_LEN;
 const MASTERING_FIXED_LEN: usize = 1 + 8;
 const CONTENT_LIGHT_LEN: usize = 4;
 
@@ -27,6 +32,7 @@ pub struct StreamDescription {
     pub color: ColorSpace,
     pub configured: CodecFormat,
     pub siting: ChromaSiting,
+    pub packing: ChromaPacking,
 }
 
 impl StreamDescription {
@@ -37,12 +43,12 @@ impl StreamDescription {
         + CHROMATICITIES_LEN
         + CONTENT_LIGHT_LEN;
 
-    pub const fn coded(&self) -> CodecFormat {
+    pub const fn carried(&self) -> CodecFormat {
         CodecFormat::new(self.codec, self.format)
     }
 
     pub fn is_fallback(&self) -> bool {
-        self.coded() != self.configured
+        self.carried() != self.configured
     }
 
     pub const fn is_newer_than(&self, other: &Self) -> bool {
@@ -115,6 +121,7 @@ impl StreamDescription {
         out.push(chroma_tag(self.configured.format.chroma));
         out.push(self.configured.format.depth.bits());
         out.push(siting_tag(self.siting));
+        out.push(packing_tag(self.packing));
     }
 
     pub(crate) fn read(reader: &mut Reader<'_>) -> Result<Self, ProtocolError> {
@@ -169,6 +176,7 @@ impl StreamDescription {
         );
 
         let siting = read_siting(reader.u8()?)?;
+        let packing = read_packing(reader.u8()?, format.chroma)?;
 
         Ok(Self {
             generation,
@@ -177,6 +185,7 @@ impl StreamDescription {
             format,
             configured,
             siting,
+            packing,
             color: ColorSpace {
                 primaries,
                 transfer,
@@ -315,7 +324,7 @@ fn read_matrix(code: u8) -> Result<Option<MatrixCoefficients>, ProtocolError> {
         .ok_or(ProtocolError::UnknownMatrixCoefficients(code))
 }
 
-fn read_resolution(width: u32, height: u32) -> Result<Resolution, ProtocolError> {
+pub(crate) fn read_resolution(width: u32, height: u32) -> Result<Resolution, ProtocolError> {
     let axis = 1..=StreamDescription::MAX_DIMENSION;
 
     if axis.contains(&width) && axis.contains(&height) {
@@ -468,6 +477,7 @@ pub(crate) mod tests {
                 },
             ),
             siting: ChromaSiting::Center,
+            packing: ChromaPacking::Stacked,
         }
     }
 
@@ -480,6 +490,7 @@ pub(crate) mod tests {
             color: ColorSpace::default(),
             configured: CodecFormat::new(Codec::Hevc, PixelFormat::default()),
             siting: ChromaSiting::Left,
+            packing: ChromaPacking::None,
         }
     }
 
@@ -660,12 +671,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_configured_format_precedes_the_siting_and_is_validated() {
+    fn the_configured_format_precedes_the_siting_and_packing_and_is_validated() {
         let mut out = Vec::new();
 
         sdr_description().write(&mut out);
 
-        let configured_at = out.len() - CONFIGURED_LEN - SITING_LEN;
+        let configured_at = out.len() - CONFIGURED_LEN - SITING_LEN - PACKING_LEN;
         let corrupt = |offset: usize, value: u8| {
             let mut bytes = out.clone();
 
@@ -673,14 +684,14 @@ pub(crate) mod tests {
             StreamDescription::read(&mut Reader::new(&bytes, 0))
         };
 
-        assert_eq!(out[configured_at..], [1, 1, 8, 0]);
+        assert_eq!(out[configured_at..], [1, 1, 8, 0, 0]);
         assert_eq!(corrupt(0, 5), Err(ProtocolError::UnknownCodec(5)));
         assert_eq!(corrupt(1, 5), Err(ProtocolError::UnknownChroma(5)));
         assert_eq!(corrupt(2, 9), Err(ProtocolError::UnknownBitDepth(9)));
     }
 
     #[test]
-    fn the_siting_travels_last_and_round_trips() {
+    fn the_siting_travels_before_the_packing_and_round_trips() {
         for siting in [ChromaSiting::Left, ChromaSiting::Center] {
             let description = StreamDescription {
                 siting,
@@ -691,7 +702,7 @@ pub(crate) mod tests {
             description.write(&mut out);
 
             assert_eq!(round_trip(&description).siting, siting);
-            assert_eq!(out[out.len() - 1], siting_tag(siting));
+            assert_eq!(out[out.len() - 2], siting_tag(siting));
         }
     }
 
@@ -701,13 +712,59 @@ pub(crate) mod tests {
 
         sdr_description().write(&mut out);
 
-        let last = out.len() - 1;
+        let siting = out.len() - 2;
 
-        out[last] = 2;
+        out[siting] = 2;
 
         assert_eq!(
             StreamDescription::read(&mut Reader::new(&out, 0)),
             Err(ProtocolError::UnknownChromaSiting(2))
+        );
+    }
+
+    #[test]
+    fn the_packing_travels_last_and_only_with_full_chroma() {
+        let mut full = Vec::new();
+        let mut subsampled = Vec::new();
+
+        hdr_description().write(&mut full);
+        sdr_description().write(&mut subsampled);
+
+        let with = |out: &[u8], tag: u8| {
+            let mut bytes = out.to_vec();
+
+            let last = bytes.len() - 1;
+
+            bytes[last] = tag;
+            StreamDescription::read(&mut Reader::new(&bytes, 0)).map(|read| read.packing)
+        };
+
+        assert_eq!(full.last(), Some(&1));
+        assert_eq!(with(&full, 1), Ok(ChromaPacking::Stacked));
+        assert_eq!(with(&full, 0), Ok(ChromaPacking::None));
+        assert_eq!(with(&full, 2), Err(ProtocolError::UnknownChromaPacking(2)));
+        assert_eq!(
+            with(&subsampled, 1),
+            Err(ProtocolError::PackedChromaNotFull(
+                sdr_description().format.chroma
+            ))
+        );
+    }
+
+    #[test]
+    fn a_description_without_the_packing_byte_is_rejected() {
+        let mut out = Vec::new();
+
+        sdr_description().write(&mut out);
+
+        let protocol_29 = &out[..out.len() - PACKING_LEN];
+
+        assert_eq!(
+            StreamDescription::read(&mut Reader::new(protocol_29, 0)),
+            Err(ProtocolError::BufferTooShort {
+                needed: out.len(),
+                available: protocol_29.len(),
+            })
         );
     }
 

@@ -1792,6 +1792,45 @@ fn unsupported_formats_are_reported_not_downgraded() {
 }
 
 #[test]
+fn packed_chroma_is_offered_up_to_what_the_subsampled_encoder_takes() {
+    if !device_present() {
+        return;
+    }
+
+    let found = capabilities(&VideoEncoderConfig::Vaapi(VaapiConfig::default())).unwrap();
+    let packed = found.packed_chroma();
+
+    assert_eq!(packed.largest(Codec::H264), None);
+
+    for codec in [Codec::Hevc, Codec::Av1] {
+        let subsampled = found
+            .formats(codec)
+            .any(|format| format.chroma == ChromaSubsampling::Yuv420);
+        let largest = packed.largest(codec);
+
+        assert_eq!(largest.is_some(), subsampled, "{codec}");
+
+        if let Some(largest) = largest {
+            assert!(RESOLUTION.fits_in(largest), "{codec}: {largest}");
+
+            let past = Resolution::new(largest.width + 2, largest.height);
+            let mut video = video(codec, yuv420(BitDepth::Eight), past);
+
+            video.resolution = Some(past);
+
+            let refused = open(&video).and_then(|mut encoder| {
+                encoder.encode(&pattern_frame(yuv420(BitDepth::Eight), past, 0))
+            });
+
+            assert!(
+                matches!(refused, Err(EncodeError::ResolutionUnsupported { .. })),
+                "{codec}: {refused:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn capabilities_match_what_opens() {
     if !device_present() {
         return;

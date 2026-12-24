@@ -3,6 +3,7 @@ mod color;
 mod format;
 mod frame;
 mod media;
+mod packing;
 mod private_file;
 mod quality;
 mod scale;
@@ -20,6 +21,7 @@ pub use color::{
 pub use format::{AutoDepth, CodecFormat, DepthPreference, FormatPreference, FormatSet};
 pub use frame::{BufferLease, DrmFourcc, Frame, FrameBuffer, Plane, ShmBytes};
 pub use media::{EncodedFrame, FrameBytes};
+pub use packing::{ChromaPacking, FormatOffer, OfferedFormat, PackedChroma};
 pub use private_file::{read_regular, write_owner_only};
 pub use quality::{
     Decibels, PlaneBytes, PlaneScores, QualityError, QualityScore, SamplePicture, SamplePlane,

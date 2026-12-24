@@ -8,7 +8,7 @@ use std::{
 };
 
 use rusplay_config::VideoDecoderConfig;
-use rusplay_core::{ChromaSiting, Codec, ColorSpace};
+use rusplay_core::{ChromaSiting, Codec, ColorSpace, Resolution};
 use rusplay_decode::{DecodeError, DecodedFrame, VideoDecoder};
 
 use crate::{
@@ -27,6 +27,7 @@ pub(crate) struct DecodedVideo {
     pub keyframe: bool,
     pub color: ColorSpace,
     pub siting: Option<ChromaSiting>,
+    pub stacked: Option<Resolution>,
     pub captured_micros: u64,
     pub received_at: Instant,
     pub decoded_at: Instant,
@@ -166,6 +167,7 @@ fn decode_with_active(
                     keyframe: video.frame.keyframe,
                     color,
                     siting,
+                    stacked: video.stacked,
                     captured_micros: video.captured_micros,
                     received_at: video.received_at,
                     decoded_at,
@@ -305,7 +307,7 @@ mod tests {
 
     #[test]
     fn decode_failure_skips_inter_frames_until_a_keyframe() {
-        use rusplay_core::{CodecFormat, PixelFormat, Resolution, Timestamp};
+        use rusplay_core::{ChromaPacking, CodecFormat, PixelFormat, Timestamp};
         use rusplay_protocol::StreamDescription;
 
         use crate::receive::EncodedVideo;
@@ -340,8 +342,10 @@ mod tests {
                         color: ColorSpace::default(),
                         configured: CodecFormat::new(codec, PixelFormat::default()),
                         siting: ChromaSiting::Left,
+                        packing: ChromaPacking::None,
                     },
                     recovers_from: None,
+                    stacked: None,
                     captured_micros: 0,
                     received_at: Instant::now(),
                 }))

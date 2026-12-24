@@ -1,10 +1,10 @@
 use rusplay_config::VideoDecoderConfig;
-use rusplay_core::FormatSet;
+use rusplay_core::FormatOffer;
 
 use crate::ClientError;
 
-pub fn decoder_formats(config: &VideoDecoderConfig) -> Result<FormatSet, ClientError> {
-    Ok(rusplay_decode::capabilities(config)?.formats())
+pub fn decoder_formats(config: &VideoDecoderConfig) -> Result<FormatOffer, ClientError> {
+    Ok(rusplay_decode::capabilities(config)?.offer())
 }
 
 pub fn resolve_decoder(config: &VideoDecoderConfig) -> VideoDecoderConfig {

@@ -3,8 +3,8 @@ use std::time::Duration;
 use rusplay_client::{ClientStats, StreamDescription};
 use rusplay_config::{InputConfig, VideoDecoderConfig};
 use rusplay_core::{
-    BitDepth, ChromaSiting, ChromaSubsampling, Codec, CodecFormat, ColorRange, ColorSpace,
-    PixelFormat, Resolution,
+    BitDepth, ChromaPacking, ChromaSiting, ChromaSubsampling, Codec, CodecFormat, ColorRange,
+    ColorSpace, PixelFormat, Resolution,
 };
 
 use super::{Reading, SectionKind, Sources, Stage, StageKind};
@@ -29,6 +29,7 @@ fn description(configured: PixelFormat) -> StreamDescription {
         },
         configured: CodecFormat::new(Codec::Hevc, configured),
         siting: ChromaSiting::Left,
+        packing: ChromaPacking::None,
     }
 }
 
@@ -36,7 +37,7 @@ fn native() -> StreamDescription {
     let described = description(PixelFormat::default());
 
     StreamDescription {
-        configured: described.coded(),
+        configured: described.carried(),
         ..described
     }
 }
@@ -178,6 +179,26 @@ fn the_stream_rows_name_the_format_and_a_fallback_adds_the_configured_one() {
             .any(|row| row.label == "Configured")
     );
     assert!(configured.attention);
+}
+
+#[test]
+fn packed_chroma_is_named_beside_the_picture_size() {
+    let fixture = Fixture::new();
+    let packed = StreamDescription {
+        packing: ChromaPacking::Stacked,
+        ..native()
+    };
+
+    let readout = fixture.sources(Some(packed), None).readout();
+
+    assert_eq!(
+        *value(&readout, SectionKind::Stream, "Codec"),
+        Reading::Value("HEVC · 10-bit 4:4:4 packed".to_owned())
+    );
+    assert_eq!(
+        *value(&readout, SectionKind::Stream, "Resolution"),
+        Reading::Value(Resolution::new(2560, 1440).to_string())
+    );
 }
 
 #[test]
