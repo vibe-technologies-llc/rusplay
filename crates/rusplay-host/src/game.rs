@@ -1,28 +1,21 @@
+mod router;
+
 use std::{
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use rusplay_capture::{
-    CaptureError, CursorUpdate, Frame, GameCapture, OutputOffer, ShmFallback, Signal,
-    SourceRefresh, Subscriber,
+    CaptureError, CursorUpdate, Frame, OutputOffer, ShmFallback, Signal, SourceRefresh, Subscriber,
 };
 use rusplay_core::Resolution;
 
+pub(crate) use crate::game::router::{DisplayPlace, GameRouter};
 use crate::{Cover, DesktopCover, FrameSource};
 
 const POLL_SLICE: Duration = Duration::from_millis(2);
-
-impl FrameSource for GameCapture {
-    fn next_frame(&mut self, timeout: Duration) -> Result<Option<Frame>, CaptureError> {
-        self.next_frame_timeout(timeout)
-    }
-
-    fn signal_frames(&self, signal: &Signal) -> bool {
-        GameCapture::signal_frames(self, signal.clone());
-        true
-    }
-}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GameRules {
@@ -32,7 +25,8 @@ pub(crate) struct GameRules {
 
 pub(crate) struct GameSwitch {
     desktop: Box<dyn FrameSource>,
-    game: Box<dyn FrameSource>,
+    games: Arc<Mutex<GameRouter>>,
+    display: usize,
     rules: GameRules,
     signal: Option<Signal>,
     last_game: Option<Instant>,
@@ -44,15 +38,17 @@ pub(crate) struct GameSwitch {
 impl GameSwitch {
     pub(crate) fn new(
         desktop: Box<dyn FrameSource>,
-        game: Box<dyn FrameSource>,
-        rules: GameRules,
+        games: Arc<Mutex<GameRouter>>,
+        display: usize,
     ) -> Self {
         let signal = Signal::default();
-        let signalled = desktop.signal_frames(&signal) && game.signal_frames(&signal);
+        let signalled = desktop.signal_frames(&signal) && games.lock().signal(&signal);
+        let rules = games.lock().rules();
 
         Self {
             desktop,
-            game,
+            games,
+            display,
             rules,
             signal: signalled.then_some(signal),
             last_game: None,
@@ -88,6 +84,16 @@ impl GameSwitch {
         frame
     }
 
+    fn next_game_frame(&self) -> Result<Option<Frame>, CaptureError> {
+        let mut games = self.games.lock();
+
+        if let Some(size) = self.desktop_size {
+            games.observe_desktop(self.display, size);
+        }
+
+        games.take(self.display)
+    }
+
     fn take_ready(&mut self) -> Result<Option<Frame>, CaptureError> {
         let desktop = self.desktop.next_frame(Duration::ZERO)?;
 
@@ -95,7 +101,7 @@ impl GameSwitch {
             self.desktop_size = Some(frame.resolution);
         }
 
-        if let Some(frame) = self.game.next_frame(Duration::ZERO)?
+        if let Some(frame) = self.next_game_frame()?
             && self.fills_display(&frame)
         {
             if let Some(desktop) = desktop {
@@ -184,20 +190,23 @@ impl FrameSource for GameSwitch {
     }
 
     fn signal_frames(&self, signal: &Signal) -> bool {
-        self.desktop.signal_frames(signal) && self.game.signal_frames(signal)
+        self.desktop.signal_frames(signal) && self.games.lock().signal(signal)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rusplay_capture::{DrmFourcc, FrameBuffer, Publisher, Received, latest};
+    use rusplay_capture::{DrmFourcc, FrameBuffer, GameFrame, Publisher, Received, latest};
     use rusplay_core::{ColorSpace, Resolution, Timestamp};
 
     use super::*;
+    use crate::game::router::GameFrames;
 
     const IDLE: Duration = Duration::from_millis(80);
     const DESKTOP: Resolution = Resolution::new(32, 16);
     const GAME: Resolution = Resolution::new(16, 8);
+    const LEFT: (i32, i32) = (0, 0);
+    const RIGHT: (i32, i32) = (32, 0);
 
     struct Handoff {
         frames: Subscriber<Frame>,
@@ -218,6 +227,37 @@ mod tests {
         }
     }
 
+    struct Games {
+        frames: Subscriber<GameFrame>,
+    }
+
+    impl GameFrames for Games {
+        fn next_game_frame(&mut self) -> Result<Option<GameFrame>, CaptureError> {
+            match self.frames.recv_timeout(Duration::ZERO) {
+                Received::Value(frame) => Ok(Some(frame)),
+                Received::Empty => Ok(None),
+                Received::Closed => Err(CaptureError::StreamEnded),
+            }
+        }
+
+        fn signal_games(&self, signal: &Signal) -> bool {
+            self.frames.notify(signal.clone());
+            true
+        }
+    }
+
+    struct GamePublisher(Publisher<GameFrame>);
+
+    impl GamePublisher {
+        fn replace(&self, frame: Frame) {
+            self.replace_on(None, frame);
+        }
+
+        fn replace_on(&self, output: Option<(i32, i32)>, frame: Frame) {
+            self.0.replace(GameFrame { frame, output });
+        }
+    }
+
     fn frame(resolution: Resolution, stamp: u64) -> Frame {
         Frame {
             resolution,
@@ -231,28 +271,48 @@ mod tests {
         }
     }
 
-    fn switch() -> (Publisher<Frame>, Publisher<Frame>, GameSwitch) {
+    fn switch() -> (Publisher<Frame>, GamePublisher, GameSwitch) {
         switch_with(false)
     }
 
-    fn switch_with(fullscreen_only: bool) -> (Publisher<Frame>, Publisher<Frame>, GameSwitch) {
-        let (desktop, desktop_frames) = latest();
-        let (game, game_frames) = latest();
+    fn switch_with(fullscreen_only: bool) -> (Publisher<Frame>, GamePublisher, GameSwitch) {
+        let (mut desktops, game, mut switches) =
+            switches_at(&[DisplayPlace::default()], fullscreen_only);
 
-        let switch = GameSwitch::new(
-            Box::new(Handoff {
-                frames: desktop_frames,
-            }),
-            Box::new(Handoff {
-                frames: game_frames,
-            }),
+        (desktops.remove(0), game, switches.remove(0))
+    }
+
+    fn switches_at(
+        places: &[DisplayPlace],
+        fullscreen_only: bool,
+    ) -> (Vec<Publisher<Frame>>, GamePublisher, Vec<GameSwitch>) {
+        let (game, frames) = latest();
+        let router = GameRouter::new(
+            Box::new(Games { frames }),
+            places.to_vec(),
             GameRules {
                 idle: IDLE,
                 fullscreen_only,
             },
         );
 
-        (desktop, game, switch)
+        let (desktops, switches) = (0..places.len())
+            .map(|display| {
+                let (desktop, frames) = latest();
+                let source = Box::new(Handoff { frames });
+
+                (
+                    desktop,
+                    GameSwitch::new(source, Arc::clone(&router), display),
+                )
+            })
+            .unzip();
+
+        (desktops, GamePublisher(game), switches)
+    }
+
+    fn twin_displays() -> [DisplayPlace; 2] {
+        [LEFT, RIGHT].map(|position| DisplayPlace::at(Some(position)))
     }
 
     fn stamp(source: &mut GameSwitch, timeout: Duration) -> Option<(Resolution, u64)> {
@@ -379,6 +439,64 @@ mod tests {
             })
         );
         assert_eq!(cover.get(), None);
+    }
+
+    #[test]
+    fn a_game_replaces_only_the_display_it_is_on() {
+        let (desktops, game, mut switches) = switches_at(&twin_displays(), true);
+
+        desktops[0].replace(frame(DESKTOP, 1));
+        desktops[1].replace(frame(DESKTOP, 2));
+        game.replace_on(Some(RIGHT), frame(DESKTOP, 3));
+
+        let left = stamp(&mut switches[0], Duration::ZERO);
+        let right = stamp(&mut switches[1], Duration::ZERO);
+
+        assert_eq!(left, Some((DESKTOP, 1)));
+        assert_eq!(right, Some((DESKTOP, 3)));
+    }
+
+    #[test]
+    fn a_game_that_moves_leaves_the_old_display_to_its_desktop() {
+        let (desktops, game, mut switches) = switches_at(&twin_displays(), true);
+
+        desktops[0].replace(frame(DESKTOP, 1));
+        game.replace_on(Some(LEFT), frame(DESKTOP, 2));
+
+        let first = stamp(&mut switches[0], Duration::ZERO);
+
+        desktops[0].replace(frame(DESKTOP, 3));
+        game.replace_on(Some(RIGHT), frame(DESKTOP, 4));
+
+        let moved = stamp(&mut switches[1], Duration::ZERO);
+        let uncovered = stamp(&mut switches[0], IDLE * 4);
+
+        assert_eq!(first, Some((DESKTOP, 2)));
+        assert_eq!(moved, Some((DESKTOP, 4)));
+        assert_eq!(uncovered, Some((DESKTOP, 3)));
+    }
+
+    #[test]
+    fn a_game_on_an_uncaptured_output_never_covers_the_desktop() {
+        let (desktops, game, mut switches) = switches_at(&twin_displays()[..1], true);
+
+        desktops[0].replace(frame(DESKTOP, 1));
+        game.replace_on(Some(RIGHT), frame(DESKTOP, 2));
+
+        assert_eq!(stamp(&mut switches[0], Duration::ZERO), Some((DESKTOP, 1)));
+    }
+
+    #[test]
+    fn a_frame_kept_for_a_display_nobody_views_is_dropped_once_the_game_is_idle() {
+        let (desktops, game, mut switches) = switches_at(&twin_displays(), true);
+
+        desktops[0].replace(frame(DESKTOP, 1));
+        game.replace_on(Some(RIGHT), frame(DESKTOP, 2));
+        stamp(&mut switches[0], Duration::ZERO);
+        thread::sleep(IDLE * 2);
+        desktops[1].replace(frame(DESKTOP, 3));
+
+        assert_eq!(stamp(&mut switches[1], Duration::ZERO), Some((DESKTOP, 3)));
     }
 
     #[test]

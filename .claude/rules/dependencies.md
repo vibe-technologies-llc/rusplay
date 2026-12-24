@@ -30,6 +30,7 @@ paths:
   | SVT-AV1 | system `libSvtAv1Enc` 4.3.0 or newer through own bindgen bindings | `rusplay-encode/svt-av1` |
   | Clipboard data-control on its own connection | `wayland-client` (`system` and `dlopen`), `wayland-protocols` (`ext-data-control-v1`, staging) and `wayland-protocols-wlr` (`wlr-data-control`), the same run-time libwayland loading | `rusplay-clipboard/wayland`, enabled by `rusplay-host/input` and `rusplay-client/window` |
   | Wayland input capture on gpui's connection | `wayland-client` and `wayland-backend` (`system` and `dlopen`: libwayland-client is loaded at run time, as gpui does) | `rusplay-input/wayland` |
+  | The game's output, on the game's connection | `wayland-client` and `wayland-backend` (`system` and `dlopen`), `wayland-protocols` (`xdg-output`, unstable) and `wayland-sys` (to ask whether libwayland-client loaded, which the others assume) | `rusplay-vklayer`, no feature: the crate is loaded into games, never linked by another |
   | Stream subsurface on gpui's connection | the same `wayland-client` `system` and `dlopen` features | `rusplay-client/window` |
   | Audio on Windows and macOS | `cpal` (WASAPI and CoreAudio through the OS APIs; no ASIO, JACK or other C backend feature) | `rusplay-audio/cpal`, forwarded by `rusplay-client/cpal` and `rusplay-app/cpal` |
   | rav1d SIMD | rav1d's hand-written x86/ARM assembly (`nasm` at build time on x86_64, the C compiler's assembler on aarch64) | `rusplay-decode/software-asm`, `rusplay-client/software-asm` |

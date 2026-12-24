@@ -45,14 +45,21 @@ swapchain keeps all of its bits.
   (`LINUX_ONLY_PACKAGES`). It never panics on a game's thread in practice (release builds abort),
   and any failure leaves the game running uncaptured.
 - **`rusplay-capture::game`** (`GameCapture`, Linux) is the host's listener; **`rusplay-host::game`**
-  (`GameSwitch`) puts it in front of the desktop.
+  (`GameRouter` and one `GameSwitch` per display) puts it in front of the desktop.
 
 ## Protocol
 
 - Layer to host: `Hello { version, pid, name }`, `Swapchain { generation, width, height, fourcc,
   modifier, color, slots }`, `Buffer { generation, slot, planes }` with the dma-buf fd,
   `Frame { generation, slot, sequence }` with an optional sync-file fd (absent means already
-  signalled), `HdrMetadata { generation, metadata }`, `Retire { generation }`.
+  signalled), `HdrMetadata { generation, metadata }`, `Output { generation, position }` (version 2:
+  the logical top-left corner of the output the game is on, or none when that is not known; it
+  holds for the generation's later frames), `Retire { generation }`.
+- Versions: `PROTOCOL_VERSION` is 2 and `OLDEST_PROTOCOL_VERSION` 1. The host accepts every version
+  in between and closes on any other. The layer offers the newest first; a host that closes before
+  `Ready` is offered the next older one at once (`next_hello`), and after the oldest one is refused
+  the layer waits a second and starts over. An installed layer and a host of different ages
+  therefore still work together, without `Output` when either is on version 1.
 - Host to layer: `Formats { fourcc, modifiers }` once per format it can import (the GPU's
   `DmaBufImporter::modifiers`, never the implicit modifier), then `Ready`, then
   `Release { generation, slot }` whenever a frame's `BufferLease` drops.
@@ -74,7 +81,8 @@ swapchain keeps all of its bits.
 - Loader interface 2 (`vkNegotiateLoaderLayerInterfaceVersion`), dispatch by the dispatchable
   handle's key, `vkSetDeviceLoaderData` on the command buffers it allocates. It intercepts
   instance and device creation and destruction, `vkGetDeviceQueue(2)`, swapchain creation and
-  destruction, `vkQueuePresentKHR` and `vkSetHdrMetadataEXT`. Hooks that need an extension are
+  destruction, `vkQueuePresentKHR`, `vkSetHdrMetadataEXT`, `vkCreateWaylandSurfaceKHR` and
+  `vkDestroySurfaceKHR`. Hooks that need an extension are
   returned only when the next layer has the function.
 - Device creation adds `VK_EXT_image_drm_format_modifier`, `VK_EXT_external_memory_dma_buf`,
   `VK_KHR_external_memory_fd`, `VK_KHR_external_semaphore_fd` and, when present,
@@ -92,6 +100,31 @@ swapchain keeps all of its bits.
   game's, and one exported as a sync file that travels with `Frame`. Nothing in the layer waits on
   the GPU; a slot whose previous copy has not finished is skipped, and no frame is sent while the
   host is away or no slot is free.
+- Which output the game is on (`placement.rs`). The game's own `wl_surface` already has its one
+  listener, so the layer adds a child: a `wl_subsurface` of the game's surface with no buffer and
+  no commit, on the game's `wl_display` but on a queue of its own. KWin (6.8.4) hands a surface's
+  outputs down to its subsurfaces, mapped or not, so the child gets `enter` and `leave` for the
+  outputs the window touches, also through Wine's own client subsurface, and an unmapped child is
+  not in KWin's scene, so nothing is drawn and direct scanout is not disturbed.
+  - The layer binds no `wl_output`. KWin sends `enter` for every `wl_output` its client has bound,
+    so one of the layer's would reach the game's listener, and a toolkit that does not check whose
+    proxy it got would read foreign user data. The child's `enter` names the game's own `wl_output`,
+    and `zxdg_output_manager_v1.get_xdg_output` on it gives the logical position.
+  - An `xdg_output` is destroyed only once it has sent its position. KWin ignores
+    `get_xdg_output` for an output that was just removed, and a `destroy` for an object it never
+    made is a protocol error, which would end the game's connection.
+  - The answer is a position only when every output the child is on has the same one, so a window
+    across two outputs is unknown. While a new output's position is on its way the last one stands.
+  - The search starts once a version 2 host is connected. Until it ends no frame is sent, so the
+    first game frame already goes to the right display; it gives up after 500 ms (`LOCATE_WAIT`).
+    Only during the search does the layer read the Wayland socket itself, and only when a poll
+    with no timeout finds data, since Mesa with explicit sync may never read it. Afterwards it
+    dispatches what the game's event loop has read. A `VkSurfaceKHR` made elsewhere (X11, headless)
+    has no watch and is unknown at once.
+  - `libwayland-client` is the game's, found with `dlopen`; without it the output is unknown.
+  - Other sources were ruled out: KWin sends no `wp_presentation_feedback.sync_output`; a
+    `wl_pointer` of the layer's own would double the game's input events; X11 geometry is out
+    because Rusplay has no X11 code.
 - The connection is a background thread (`rusplay-gamecap`) that reconnects every second, so the
   host may start before or after the game.
 - Enabled per game with `RUSPLAY_GAME_CAPTURE=1` (Steam launch options:
@@ -117,7 +150,7 @@ swapchain keeps all of its bits.
 
 - `GameCapture::listen(GameOptions)` binds the socket and runs `rusplay-game-capture`: it polls the
   listener and the current connection, the newest connection replacing the old one (a restarted
-  game). After `Hello` with the right version it sends `Formats` and `Ready`; a message before
+  game). After `Hello` with a version it speaks it sends `Formats` and `Ready`; a message before
   `Hello`, an undecodable one, more than eight buffer sets or a bad slot closes the connection.
   For a `Frame` with a sync file it attaches the fence to the dma-buf as a write fence
   (`attach_write_fence`, `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`), so the host pipeline's
@@ -153,8 +186,20 @@ swapchain keeps all of its bits.
   in HDR. The host prints each connection and each swapchain's format, colour space and outcome
   to stderr. Any other pairing (Adobe RGB, pass-through under `refuse` or in `XB48`,
   whose coding nothing names, scRGB in a UNORM format, FP16 in sRGB) is refused: the frame is released at once and counted in `refused`.
-- `GameSwitch` (with the `pipewire` feature) wraps the lead display's PipeWire source in
-  `feed_from_session` when `capture.game.enabled` (default on). With `capture.game.fullscreen_only`
+- A `GameSwitch` (with the `pipewire` feature) wraps each display's PipeWire source in
+  `feed_from_session` when `capture.game.enabled` (default on). They share one `GameRouter`
+  (`game/router.rs`) over the one `GameCapture`, which gives each game frame to at most one display
+  (`display_of`, pure):
+  - The layer named an output and the portal gave every captured display a position: the display at
+    that position, the one of the frame's size if mirrored displays share it. No display there
+    means the game is on an output that is not captured, and every desktop stays.
+  - Otherwise the size decides. The lead display takes the frame if it has that size or has not
+    shown a frame yet; else the only display of that size takes it, provided every display has
+    shown a frame. Anything ambiguous leaves the desktops, or goes to the lead display with
+    `fullscreen_only` off, which is what happened before outputs were known.
+  - A frame for a display nobody is reading waits in one slot and is dropped after
+    `capture.game.idle_ms`.
+- With `capture.game.fullscreen_only`
   (default on) a game frame counts only when its size equals the latest desktop frame's (the
   output's native size), so a windowed game leaves the desktop streaming; a game frame before
   any desktop frame counts. A fullscreen game rendering below the output's resolution (Wine
@@ -191,7 +236,14 @@ swapchain keeps all of its bits.
 
 ## Limits
 
-- Only the lead display is switched (`game-capture-display`).
+- The output is known only for Wayland games on a compositor that sends `enter` to unmapped
+  subsurfaces, which has been checked on KWin alone. An Xwayland game, or one on another
+  compositor, goes by size, so with several displays of one size it is taken to be on the lead one.
+- The displays' positions are the portal's from the start of the capture. After the monitors are
+  rearranged a game may be taken as being on an uncaptured output, which leaves the desktop, until
+  hosting restarts.
+- Absolute pointer positions from the client are still mapped onto the whole display, so over a
+  game shown between bars (`fullscreen_only` off) they are off by the bars.
 - A DMA-BUF import rejection asks the desktop's PipeWire stream for shared memory, which does not
   help game frames; the layer only uses modifiers the host announced, so it should not happen.
 
@@ -201,8 +253,10 @@ swapchain keeps all of its bits.
   handling and descriptor passing.
 - `rusplay-capture/src/game/tests.rs`: a fake layer over a real socket (formats then `Ready`,
   leased frames releasing on drop, supersede, refusal, an unsignalled fence, the newest
-  connection winning, a frame before `Hello`) and the colour table.
-- `rusplay-host/src/game.rs`: the switch with synthetic handoffs. `cover.rs`: the cursor's space
+  connection winning, a frame before `Hello`, the output a frame carries, a version 1 layer and a
+  too new one) and the colour table.
+- `rusplay-host/src/game/router.rs`: `display_of`. `rusplay-host/src/game.rs`: the switch with
+  synthetic handoffs, on one display and several. `cover.rs`: the cursor's space
   over a game of the same, a smaller, a larger, a narrower and a wider size, alone and on a canvas.
 - `rusplay-vklayer/tests/present.rs` builds the layer with `$CARGO build -p rusplay-vklayer --lib`
   and takes the library path from cargo's JSON artifact message (nextest does not refresh the
@@ -212,6 +266,11 @@ swapchain keeps all of its bits.
   `DmaBufImporter` and reads the cleared colour back. The 10-bit, 16-bit, HDR10, scRGB and linear cases skip
   visibly where the surface does not offer them, which Mesa's headless WSI does not (it has 8-bit
   sRGB only); a GPU-less machine skips them all.
+- `rusplay-vklayer/tests/placement.rs` runs the layer in a Vulkan window that is fullscreen on each
+  output of a private headless `kwin_wayland --virtual` with two outputs (its own D-Bus and XDG
+  directories, `tests/kwin/`), moves it to the other output and expects every frame to carry the
+  right one, and the game's surface to never enter an output the game did not bind. It skips
+  without KWin. The Vulkan side is shared with `present.rs` (`tests/vulkan/`).
 - `cargo nextest run -p rusplay-gamecap -p rusplay-vklayer --target i686-unknown-linux-gnu` runs
   the same tests as 32-bit processes, `present.rs` building and loading the 32-bit layer; it needs
   the i686 standard library, a 32-bit linker and a 32-bit Vulkan driver.

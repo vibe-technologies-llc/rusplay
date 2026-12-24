@@ -542,9 +542,9 @@ paths:
     `DmaBufImporter::modifiers` says the device imports (`capture_options`, unit tested), never
     the implicit one. With no importer or no importable modifier at all, `prefer_dmabuf` is turned
     off and the capture asks for shared memory.
-  - With `capture.game.enabled` the lead display's source is a `GameSwitch` over the PipeWire
-    source and a `GameCapture`, so a game presenting through the Vulkan layer replaces the desktop
-    while it presents (`game-capture.md`).
+  - With `capture.game.enabled` every display's source is a `GameSwitch` over its PipeWire
+    source and one shared `GameRouter`, so a game presenting through the Vulkan layer replaces the
+    desktop of the display it is on while it presents (`game-capture.md`).
   - A DMA-BUF frame that fails to import (importer unavailable, unsupported format or modifier)
     makes the pipeline call the feed's `ShmFallback::request` (`FrameSource::shm_fallback`, which
     `PipeWireCapture` forwards) and skip the frame, so PipeWire renegotiates to shared memory and

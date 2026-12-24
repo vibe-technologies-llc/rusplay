@@ -32,5 +32,5 @@
 - [M] `package-macos`: build a signed and notarised `Rusplay.app` bundle (Info.plist with the microphone usage string cpal's input needs, the font licences) and document the release steps as a skill
 
 # Game capture
-- [M] `game-capture-display`: with several displays, switch the display the game is on rather than the lead one, from the surface's output
-- [S] `game-capture-live-check`: run a 32-bit Proton game with the 32-bit layer inside Steam's container, and a native Vulkan game on a KWin surface in `BT709_LINEAR` and `R16G16B16A16_UNORM`; the 32-bit layer and those formats have only been checked with a test application on a headless surface
+- [S] `game-capture-live-check`: run a 32-bit Proton game with the 32-bit layer inside Steam's container, and a native Vulkan game on a KWin surface in `BT709_LINEAR` and `R16G16B16A16_UNORM`; the 32-bit layer and those formats have only been checked with a test application on a headless surface; with two displays, also check that a Proton game on the Wayland driver replaces the one it is on, since the output has only been checked with a test window in a nested KWin and the portal's positions only in KWin's source
+- [S] `game-capture-output-elsewhere`: find the output of a game on Mutter and wlroots, where the layer's unmapped subsurface is not expected to get `wl_surface.enter`: check whether their `wp_presentation_feedback.sync_output` names it; until then the game's size picks the display

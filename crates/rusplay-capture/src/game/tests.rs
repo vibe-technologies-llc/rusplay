@@ -29,12 +29,16 @@ struct FakeLayer {
 
 impl FakeLayer {
     fn connect(socket: &SocketAddress) -> Self {
+        Self::connect_speaking(socket, PROTOCOL_VERSION)
+    }
+
+    fn connect_speaking(socket: &SocketAddress, version: u16) -> Self {
         let channel = Channel::connect(socket).unwrap();
 
         channel
             .send_layer(
                 &LayerMessage::Hello(Hello {
-                    version: PROTOCOL_VERSION,
+                    version,
                     pid: std::process::id(),
                     name: "witcher3.exe".to_owned(),
                 }),
@@ -157,7 +161,7 @@ fn a_layer_is_told_the_formats_and_its_frames_come_out_leased() {
         .unwrap();
     layer.present(3, 1, 0, None);
 
-    let frame = capture.next_frame_timeout(WAIT).unwrap().unwrap();
+    let frame = capture.next_frame_timeout(WAIT).unwrap().unwrap().frame;
     let held = layer
         .channel
         .wait_readable(Duration::from_millis(50))
@@ -216,6 +220,79 @@ fn a_layer_is_told_the_formats_and_its_frames_come_out_leased() {
 }
 
 #[test]
+fn frames_carry_the_output_the_layer_last_named() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = socket(&directory);
+    let mut capture = GameCapture::listen(options(&path)).unwrap();
+
+    let layer = FakeLayer::connect(&path);
+    let place = |position| {
+        layer
+            .channel
+            .send_layer(
+                &LayerMessage::Output {
+                    generation: 1,
+                    position,
+                },
+                None,
+            )
+            .unwrap();
+        layer.present(1, 0, 0, None);
+    };
+    let mut output = || capture.next_frame_timeout(WAIT).unwrap().unwrap().output;
+
+    layer.handshake();
+    layer.announce(1, XR24, SurfaceColor::SrgbNonlinear);
+    layer.present(1, 0, 0, None);
+
+    let unnamed = output();
+
+    place(Some(OutputPosition { x: 2560, y: -180 }));
+
+    let named = output();
+
+    place(None);
+
+    let lost = output();
+
+    assert_eq!(unnamed, None);
+    assert_eq!(named, Some((2560, -180)));
+    assert_eq!(lost, None);
+}
+
+#[test]
+fn a_version_one_layer_is_still_captured() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = socket(&directory);
+    let mut capture = GameCapture::listen(options(&path)).unwrap();
+
+    let layer = FakeLayer::connect_speaking(&path, 1);
+    let formats = layer.handshake();
+
+    layer.announce(1, XR24, SurfaceColor::SrgbNonlinear);
+    layer.present(1, 0, 0, None);
+
+    let game = capture.next_frame_timeout(WAIT).unwrap().unwrap();
+
+    assert_eq!(formats.len(), 2);
+    assert_eq!(game.output, None);
+    assert_eq!(game.frame.format, XR24);
+}
+
+#[test]
+fn a_layer_newer_than_the_host_is_refused_so_it_can_step_down() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = socket(&directory);
+    let capture = GameCapture::listen(options(&path)).unwrap();
+
+    let newer = FakeLayer::connect_speaking(&path, PROTOCOL_VERSION + 1);
+    let answer = newer.receive();
+
+    assert_eq!(answer, None);
+    assert_eq!(capture.stats().connections(), 0);
+}
+
+#[test]
 fn a_newer_frame_supersedes_and_releases_the_unconsumed_one() {
     let directory = tempfile::tempdir().unwrap();
     let path = socket(&directory);
@@ -229,7 +306,7 @@ fn a_newer_frame_supersedes_and_releases_the_unconsumed_one() {
     layer.present(1, 1, 1, None);
 
     let released = layer.receive();
-    let frame = capture.next_frame_timeout(WAIT).unwrap().unwrap();
+    let frame = capture.next_frame_timeout(WAIT).unwrap().unwrap().frame;
 
     assert_eq!(
         released,
@@ -306,7 +383,7 @@ fn the_newest_connection_wins() {
     second.announce(9, XR24, SurfaceColor::SrgbNonlinear);
     second.present(9, 1, 0, None);
 
-    let frame = capture.next_frame_timeout(WAIT).unwrap().unwrap();
+    let frame = capture.next_frame_timeout(WAIT).unwrap().unwrap().frame;
     let first_closed = first.receive();
 
     assert_eq!(frame.resolution, Resolution::new(64, 32));

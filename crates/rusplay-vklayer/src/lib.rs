@@ -5,6 +5,8 @@ mod format;
 mod instance;
 mod link;
 mod loader;
+mod placement;
+mod surface;
 mod swapchain;
 
 use std::ffi::{CStr, c_char};
@@ -18,6 +20,7 @@ use crate::{
         LOADER_INTERFACE_VERSION, NEGOTIATE_INTERFACE_STRUCT, NegotiateLayerInterface,
         dispatch_key, erase,
     },
+    surface::{create_wayland_surface, destroy_surface},
     swapchain::{create_swapchain, destroy_swapchain, queue_present, set_hdr_metadata},
 };
 
@@ -59,6 +62,19 @@ fn device_hook(name: &CStr) -> Option<Hook> {
     };
 
     Some(hook)
+}
+
+fn surface_hook(name: &CStr) -> Option<Hook> {
+    let hook = match name.to_bytes() {
+        b"vkCreateWaylandSurfaceKHR" => {
+            erase::<vk::PFN_vkCreateWaylandSurfaceKHR>(create_wayland_surface)
+        }
+
+        b"vkDestroySurfaceKHR" => erase::<vk::PFN_vkDestroySurfaceKHR>(destroy_surface),
+        _ => return None,
+    };
+
+    Some(Hook::WhenNextHas(hook))
 }
 
 fn instance_hook(name: &CStr) -> Option<vk::PFN_vkVoidFunction> {
@@ -110,7 +126,7 @@ unsafe extern "system" fn get_instance_proc_addr(
     let found = instance_for(unsafe { dispatch_key(instance) })?;
     let next = || unsafe { (found.next_get_instance_proc_addr)(instance, name.as_ptr()) };
 
-    match device_hook(name) {
+    match surface_hook(name).or_else(|| device_hook(name)) {
         Some(Hook::Always(hook)) => hook,
         Some(Hook::WhenNextHas(hook)) => next().and(hook),
         None => next(),

@@ -13,6 +13,10 @@ ash = { workspace = true, features = ["debug"] }
 parking_lot.workspace = true
 rusplay-gamecap.workspace = true
 thiserror.workspace = true
+wayland-backend = { workspace = true, features = ["client_system", "dlopen"] }
+wayland-client = { workspace = true, features = ["dlopen", "system"] }
+wayland-protocols = { workspace = true, features = ["client", "unstable"] }
+wayland-sys = { workspace = true, features = ["client", "dlopen"] }
 
 [dev-dependencies]
 ash = { workspace = true, features = ["debug", "loaded"] }
@@ -20,6 +24,7 @@ rusplay-capture.workspace = true
 pollster.workspace = true
 rusplay-core.workspace = true
 rusplay-scale.workspace = true
+rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true
 wgpu.workspace = true
 

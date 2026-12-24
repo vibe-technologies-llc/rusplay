@@ -42,6 +42,12 @@ pub struct FrameReady {
     pub sequence: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputPosition {
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerMessage {
     Hello(Hello),
@@ -54,6 +60,10 @@ pub enum LayerMessage {
     },
     Retire {
         generation: u32,
+    },
+    Output {
+        generation: u32,
+        position: Option<OutputPosition>,
     },
 }
 
@@ -70,6 +80,7 @@ const BUFFER: u8 = 3;
 const FRAME: u8 = 4;
 const HDR_METADATA: u8 = 5;
 const RETIRE: u8 = 6;
+const OUTPUT: u8 = 7;
 const FORMATS: u8 = 64;
 const READY: u8 = 65;
 const RELEASE: u8 = 66;
@@ -89,6 +100,27 @@ fn slot(reader: &mut Reader<'_>) -> Result<u8, DecodeError> {
         return Err(DecodeError::SlotOutOfRange(slot));
     }
     Ok(slot)
+}
+
+fn hdr_metadata(reader: &mut Reader<'_>) -> Result<HdrMetadata, DecodeError> {
+    let mut points = [[0; 2]; 4];
+
+    for point in &mut points {
+        *point = [reader.u16()?, reader.u16()?];
+    }
+
+    let [red, green, blue, white] = points;
+
+    Ok(HdrMetadata {
+        red,
+        green,
+        blue,
+        white,
+        max_luminance: reader.u32()?,
+        min_luminance: reader.u32()?,
+        max_cll: reader.u16()?,
+        max_fall: reader.u16()?,
+    })
 }
 
 fn bounded_name(name: &str) -> &str {
@@ -180,6 +212,20 @@ impl LayerMessage {
                 writer.u32(*generation);
                 writer
             }
+
+            Self::Output {
+                generation,
+                position,
+            } => {
+                let mut writer = Writer::tagged(OUTPUT);
+                let OutputPosition { x, y } = position.unwrap_or(OutputPosition { x: 0, y: 0 });
+
+                writer.u32(*generation);
+                writer.u8(u8::from(position.is_some()));
+                writer.i32(x);
+                writer.i32(y);
+                writer
+            }
         };
 
         checked(writer.finish())
@@ -260,34 +306,29 @@ impl LayerMessage {
                 sequence: reader.u64()?,
             }),
 
-            HDR_METADATA => {
-                let generation = reader.u32()?;
-                let mut points = [[0; 2]; 4];
-
-                for point in &mut points {
-                    *point = [reader.u16()?, reader.u16()?];
-                }
-
-                let [red, green, blue, white] = points;
-
-                Self::HdrMetadata {
-                    generation,
-                    metadata: HdrMetadata {
-                        red,
-                        green,
-                        blue,
-                        white,
-                        max_luminance: reader.u32()?,
-                        min_luminance: reader.u32()?,
-                        max_cll: reader.u16()?,
-                        max_fall: reader.u16()?,
-                    },
-                }
-            }
+            HDR_METADATA => Self::HdrMetadata {
+                generation: reader.u32()?,
+                metadata: hdr_metadata(&mut reader)?,
+            },
 
             RETIRE => Self::Retire {
                 generation: reader.u32()?,
             },
+
+            OUTPUT => {
+                let generation = reader.u32()?;
+                let known = reader.u8()? != 0;
+                let position = OutputPosition {
+                    x: reader.i32()?,
+                    y: reader.i32()?,
+                };
+
+                Self::Output {
+                    generation,
+                    position: known.then_some(position),
+                }
+            }
+
             other => return Err(DecodeError::UnknownTag(other)),
         };
 
@@ -409,6 +450,14 @@ mod tests {
                 },
             },
             LayerMessage::Retire { generation: 7 },
+            LayerMessage::Output {
+                generation: 7,
+                position: Some(OutputPosition { x: 2560, y: -180 }),
+            },
+            LayerMessage::Output {
+                generation: 7,
+                position: None,
+            },
         ]
     }
 
@@ -473,13 +522,20 @@ mod tests {
         ]
         .concat();
         let retire = vec![6, 7, 0, 0, 0];
+        let output = vec![7, 7, 0, 0, 0, 1, 0, 0x0A, 0, 0, 0x4C, 0xFF, 0xFF, 0xFF];
+        let no_output = vec![7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
         let encoded: Vec<Vec<u8>> = layer_messages()
             .iter()
             .map(|message| message.encode().unwrap())
             .collect();
 
-        assert_eq!(encoded, [hello, swapchain, buffer, frame, metadata, retire]);
+        assert_eq!(
+            encoded,
+            [
+                hello, swapchain, buffer, frame, metadata, retire, output, no_output
+            ]
+        );
     }
 
     #[test]

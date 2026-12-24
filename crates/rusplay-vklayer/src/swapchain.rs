@@ -2,17 +2,21 @@ use std::sync::Arc;
 
 use ash::vk;
 use parking_lot::Mutex;
-use rusplay_gamecap::{HdrMetadata, LayerMessage, SurfaceColor};
+use rusplay_gamecap::{
+    HdrMetadata, LayerMessage, OUTPUT_PROTOCOL_VERSION, OutputPosition, SurfaceColor,
+};
 
 use crate::{
     device::{Device, device_for},
     export::{ExportRequest, Exports},
     format::{CaptureFormat, capture_format},
-    link::link,
+    link::{HostFormats, link},
     loader::dispatch_key,
+    placement::{Location, locate},
 };
 
 pub(crate) struct Swapchain {
+    surface: vk::SurfaceKHR,
     format: Option<CaptureFormat>,
     color: SurfaceColor,
     extent: vk::Extent2D,
@@ -21,6 +25,7 @@ pub(crate) struct Swapchain {
     refused: u64,
     hdr: Option<HdrMetadata>,
     hdr_announced: bool,
+    output_announced: Option<OutputPosition>,
     reported: bool,
 }
 
@@ -84,6 +89,14 @@ impl Swapchain {
         }
     }
 
+    fn output_for(&self, host: &HostFormats) -> Location {
+        if host.version >= OUTPUT_PROTOCOL_VERSION {
+            locate(self.surface)
+        } else {
+            Location::Unknown
+        }
+    }
+
     unsafe fn capture(
         &mut self,
         device: &Device,
@@ -100,6 +113,12 @@ impl Swapchain {
         if self.refused == formats.connection {
             return None;
         }
+
+        let output = match self.output_for(&formats) {
+            Location::Locating => return None,
+            Location::Unknown => None,
+            Location::On(position) => Some(position),
+        };
 
         let stale = self.exports.as_ref().is_some_and(|exports| {
             exports.broken
@@ -156,6 +175,7 @@ impl Swapchain {
             exports.announce(link, self.color).ok()?;
             exports.announced = formats.connection;
             self.hdr_announced = false;
+            self.output_announced = None;
         }
 
         if let Some(metadata) = self.hdr.filter(|_| !self.hdr_announced) {
@@ -168,6 +188,20 @@ impl Swapchain {
             );
 
             self.hdr_announced = sent.is_ok();
+        }
+
+        if self.output_announced != output {
+            let sent = link.send(
+                &LayerMessage::Output {
+                    generation: exports.generation,
+                    position: output,
+                },
+                None,
+            );
+
+            if sent.is_ok() {
+                self.output_announced = output;
+            }
         }
 
         unsafe { exports.copy(link, device.handle, capture, queue, image, waits) }
@@ -270,6 +304,7 @@ pub(crate) unsafe extern "system" fn create_swapchain(
 
     let handle = unsafe { *out };
     let state = Swapchain {
+        surface: original.surface,
         format: format.filter(|_| capturable),
         color: SurfaceColor::from_vulkan(original.image_color_space.as_raw()),
         extent: original.image_extent,
@@ -278,6 +313,7 @@ pub(crate) unsafe extern "system" fn create_swapchain(
         refused: 0,
         hdr: None,
         hdr_announced: false,
+        output_announced: None,
         reported: false,
     };
 

@@ -17,8 +17,8 @@ use rusplay_core::{
 };
 use rusplay_gamecap::{
     BufferInfo, Channel, FrameReady, HdrMetadata, HostMessage, LayerMessage, Listener,
-    MAX_MESSAGE_LEN, MAX_SLOTS, PROTOCOL_VERSION, SocketAddress, SurfaceColor, SwapchainInfo,
-    attach_write_fence, wait_any,
+    MAX_MESSAGE_LEN, MAX_SLOTS, OLDEST_PROTOCOL_VERSION, OutputPosition, PROTOCOL_VERSION,
+    SocketAddress, SurfaceColor, SwapchainInfo, attach_write_fence, wait_any,
 };
 
 use crate::{
@@ -85,8 +85,14 @@ impl GameStats {
 }
 
 #[derive(Debug)]
+pub struct GameFrame {
+    pub frame: Frame,
+    pub output: Option<(i32, i32)>,
+}
+
+#[derive(Debug)]
 pub struct GameCapture {
-    frames: Subscriber<Frame>,
+    frames: Subscriber<GameFrame>,
     stats: Arc<GameStats>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -123,7 +129,10 @@ impl GameCapture {
         })
     }
 
-    pub fn next_frame_timeout(&mut self, timeout: Duration) -> Result<Option<Frame>, CaptureError> {
+    pub fn next_frame_timeout(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<Option<GameFrame>, CaptureError> {
         match self.frames.recv_timeout(timeout) {
             Received::Value(frame) => Ok(Some(frame)),
             Received::Empty => Ok(None),
@@ -159,6 +168,7 @@ struct BufferSet {
     info: SwapchainInfo,
     slots: Vec<Option<SlotBuffer>>,
     metadata: Option<HdrMetadata>,
+    output: Option<OutputPosition>,
 }
 
 struct Session {
@@ -182,7 +192,7 @@ enum Step {
 
 struct Worker {
     listener: Listener,
-    publisher: Publisher<Frame>,
+    publisher: Publisher<GameFrame>,
     options: GameOptions,
     stats: Arc<GameStats>,
     stop: Arc<AtomicBool>,
@@ -306,7 +316,9 @@ impl Worker {
 
         match message {
             LayerMessage::Hello(hello) => {
-                if hello.version != PROTOCOL_VERSION || session.greeted {
+                if !(OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&hello.version)
+                    || session.greeted
+                {
                     return Step::Close;
                 }
 
@@ -337,6 +349,7 @@ impl Worker {
                         info,
                         slots: (0..info.slots).map(|_| None).collect(),
                         metadata: None,
+                        output: None,
                     },
                 );
             }
@@ -349,6 +362,16 @@ impl Worker {
             } => {
                 if let Some(set) = session.sets.get_mut(&generation) {
                     set.metadata = Some(metadata);
+                }
+            }
+
+            LayerMessage::Output {
+                generation,
+                position,
+            } => {
+                if let Some(set) = session.sets.get_mut(&generation) {
+                    report_output(position);
+                    set.output = position;
                 }
             }
 
@@ -384,7 +407,14 @@ impl Worker {
         }
 
         GameStats::count(&self.stats.frames);
-        self.publisher.replace(frame);
+        self.publisher.replace(GameFrame {
+            frame,
+            output: session
+                .sets
+                .get(&ready.generation)
+                .and_then(|set| set.output)
+                .map(|OutputPosition { x, y }| (x, y)),
+        });
     }
 
     fn build(&self, session: &Session, ready: FrameReady) -> Option<Frame> {
@@ -439,6 +469,16 @@ fn report_swapchain(info: &SwapchainInfo, options: &GameOptions) {
             "game capture: swapchain {}x{} {format:?} {:?} is refused, the desktop stays",
             info.width, info.height, info.color
         ),
+    }
+}
+
+fn report_output(position: Option<OutputPosition>) {
+    match position {
+        Some(OutputPosition { x, y }) => {
+            eprintln!("game capture: the game is on the output at {x},{y}");
+        }
+
+        None => eprintln!("game capture: the game's output is unknown"),
     }
 }
 

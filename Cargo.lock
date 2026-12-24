@@ -5366,8 +5366,13 @@ dependencies = [
  "rusplay-core",
  "rusplay-gamecap",
  "rusplay-scale",
+ "rustix",
  "tempfile",
  "thiserror 2.0.21",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-sys",
  "wgpu",
 ]
 

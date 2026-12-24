@@ -13,7 +13,8 @@ pub use crate::{
     color::{HdrMetadata, SurfaceColor},
     error::{DecodeError, GamecapError},
     message::{
-        BufferInfo, FrameReady, Hello, HostMessage, LayerMessage, PlaneLayout, SwapchainInfo,
+        BufferInfo, FrameReady, Hello, HostMessage, LayerMessage, OutputPosition, PlaneLayout,
+        SwapchainInfo,
     },
 };
 #[cfg(target_os = "linux")]
@@ -22,7 +23,9 @@ pub use crate::{
     fence::attach_write_fence,
 };
 
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
+pub const OLDEST_PROTOCOL_VERSION: u16 = 1;
+pub const OUTPUT_PROTOCOL_VERSION: u16 = 2;
 pub const MAX_MESSAGE_LEN: usize = 1024;
 pub const MAX_PLANES: usize = 4;
 pub const MAX_SLOTS: u8 = 8;

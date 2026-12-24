@@ -293,20 +293,21 @@ impl fmt::Debug for CaptureFeed {
 mod portal {
     use std::{sync::Arc, time::Duration};
 
+    use parking_lot::Mutex;
     use rusplay_capture::{
         CaptureError, CaptureSource, CursorUpdate, DrmFourcc, FormatModifiers, Frame, GAME_FORMATS,
         GameCapture, GameOptions, GameSocketAddress, OutputOffer, PipeWireCapture, PortalSession,
         PortalStream, RestoreTokenStore, ShmFallback, Signal, SourceRefresh, StreamOptions,
         Subscriber,
     };
-    use rusplay_config::Config;
+    use rusplay_config::{Config, GameCaptureConfig};
     use rusplay_priority::{ThreadRole, ThreadTuning};
     use rusplay_scale::{DmaBufFormat, DmaBufImporter};
 
     use crate::{
         CaptureFeed, FrameSource, Gpu, HostError,
         displays::DisplayEntry,
-        game::{GameRules, GameSwitch},
+        game::{DisplayPlace, GameRouter, GameRules, GameSwitch},
         tuning::TuningRefusals,
         upload::upload_format_for,
     };
@@ -373,22 +374,25 @@ mod portal {
         let captures = PipeWireCapture::from_portal_streams(session, &options, move || {
             tally.tune(tuning, CAPTURE_LOOP_ROLE);
         })?;
-        let mut game = open_game_capture(config, |fourcc| {
+        let games = open_game_capture(config, |fourcc| {
             importable_modifiers(importer.as_ref(), fourcc)
-        })?;
+        })?
+        .map(|game| {
+            let places = captures
+                .iter()
+                .map(|(stream, _)| DisplayPlace::at(stream.position))
+                .collect();
+
+            route_games(game, places, &config.capture.game)
+        });
+
         let displays = captures
             .into_iter()
-            .map(|(stream, capture)| {
+            .enumerate()
+            .map(|(display, (stream, capture))| {
                 let desktop = Box::new(capture) as Box<dyn FrameSource>;
-                let source = match game.take() {
-                    Some(game) => Box::new(GameSwitch::new(
-                        desktop,
-                        Box::new(game),
-                        GameRules {
-                            idle: Duration::from_millis(u64::from(config.capture.game.idle_ms)),
-                            fullscreen_only: config.capture.game.fullscreen_only,
-                        },
-                    )),
+                let source = match &games {
+                    Some(games) => Box::new(GameSwitch::new(desktop, Arc::clone(games), display)),
                     None => desktop,
                 };
 
@@ -401,6 +405,21 @@ mod portal {
             config.capture.initial_display,
             refusals,
         ))
+    }
+
+    fn route_games(
+        game: GameCapture,
+        places: Vec<DisplayPlace>,
+        config: &GameCaptureConfig,
+    ) -> Arc<Mutex<GameRouter>> {
+        GameRouter::new(
+            Box::new(game),
+            places,
+            GameRules {
+                idle: Duration::from_millis(u64::from(config.idle_ms)),
+                fullscreen_only: config.fullscreen_only,
+            },
+        )
     }
 
     fn open_game_capture(
