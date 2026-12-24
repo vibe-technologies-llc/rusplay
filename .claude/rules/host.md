@@ -320,7 +320,7 @@ paths:
     new size, so the stream reopens with a keyframe and a newer `StreamFormat`. For a virtual
     source the request changes only the scaled stream size; the virtual output still follows the
     client's `Display`. On a static screen the stage re-encodes the retained frame
-    (`CaptureFeed::take_retained`) so the change does not wait for damage. The size the stream had
+    (`EncodeStage::hold_retained`) so the change does not wait for damage. The size the stream had
     is kept until a frame encodes at the new one; if that frame fails the stage resizes back,
     counts `resolution_rejections`, sends `ResolutionRejected` for a requested size and encodes the
     frame again as a keyframe at the kept size. A pending rejection rides `send_announcement`, so a
@@ -427,6 +427,18 @@ paths:
   the mailbox, waits for the new client's `Hello` after a takeover. A repeat dropped in turn is
   owed again, so the retry rate never exceeds half the frame rate. `src/tests/dropped_frames.rs`
   runs the encode stage against a send queue the test drains by hand.
+- A frame whose import failed for a passing reason (`dmabuf_import_failures` in the notices of an
+  encode without output) is owed too, the first one of a stream included, but it never became the
+  encoder input, so repeating cannot send it. The stage keeps a `RetainedRetry`: two frame intervals
+  after the failure it asks the mailbox for `encode_retained`, which delivers after a new client's
+  `Hello` and gives way to a capture that arrived meanwhile, and encodes the feed's retained
+  picture again. Each retry of the same picture that fails doubles the wait, up to 250 ms (or the
+  two intervals when those are longer), so a static screen takes about 14 s at 60 Hz to reach the
+  60 failures in a row that end the session; a new capture starts over. While the picture is owed
+  nothing older is repeated: a dropped frame's resend is cancelled, and a keyframe or recovery
+  request stays pending until a retry or the next capture answers it. The fallback to shared memory
+  is not retried, because the same buffer would be rejected again; it relies on the frame the
+  renegotiated capture delivers.
 - Recovery against a reference (`encode.rs`): the encode stage keeps the last 256 sent frames as
   `(number, OutputRef)` (`References`), where `OutputRef` is the encoder epoch (bumped by
   `GpuPipeline` whenever it opens an encoder) and the `OutputIndex` the pipeline reports through
@@ -498,9 +510,10 @@ paths:
     modifier, plane layout or extent) asks for it, once per stream (`dmabuf_fallbacks`), since
     the capture keeps `prefer_dmabuf` off for good. Any other import error (importer creation,
     memory import, fence syscalls) is taken as transient: the frame is dropped
-    (`dmabuf_import_failures`) and the next one retries DMA-BUF, until 60 failures in a row end the
-    session with the error. The encode stage reads these counts from `VideoPipeline::take_notices`
-    after every encode and `rusplay-hostd` prints them with the other stats.
+    (`dmabuf_import_failures`) and the next one, or the encode stage's retry of the same picture on
+    a static screen, tries DMA-BUF again, until 60 failures in a row end the session with the error.
+    The encode stage reads these counts from `VideoPipeline::take_notices` after every encode and
+    `rusplay-hostd` prints them with the other stats.
   - Before the GPU reads a DMA-BUF the pipeline waits for its write fences (`gate_on_writes`).
     A buffer whose fences have already signalled (a zero-timeout `wait_for_writes`) is read
     straight away. Otherwise, with `capture.dmabuf_gpu_fence_wait` on (default) and a

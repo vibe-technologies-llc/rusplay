@@ -27,6 +27,7 @@ pub(crate) struct Delivery<T> {
     pub frame: Option<T>,
     pub keyframe_for: Option<u32>,
     pub keyframe_forced: bool,
+    pub encode_retained: bool,
     pub recovery_for: Option<RecoveryRequest>,
     pub acknowledged: Option<u32>,
     pub bitrate_kbps: Option<u32>,
@@ -40,6 +41,7 @@ impl<T> Delivery<T> {
             frame: None,
             keyframe_for: None,
             keyframe_forced: false,
+            encode_retained: false,
             recovery_for: None,
             acknowledged: None,
             bitrate_kbps: None,
@@ -56,29 +58,47 @@ pub(crate) enum Waited<T> {
     Closed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gate {
+    Suspended,
+    Started,
+    Closed,
+}
+
 #[derive(Debug)]
 struct State<T> {
     frame: Option<T>,
     keyframe_for: Option<u32>,
     keyframe_forced: bool,
+    encode_retained: bool,
     recovery_for: Option<RecoveryRequest>,
     acknowledged: Option<u32>,
     bitrate_kbps: Option<u32>,
     resize: Option<StreamSize>,
     suspensions: u32,
-    started: bool,
-    closed: bool,
+    gate: Gate,
 }
 
 impl<T> State<T> {
     fn ready(&self) -> bool {
-        self.started
+        self.gate == Gate::Started
             && (self.frame.is_some()
                 || self.keyframe_for.is_some()
                 || self.keyframe_forced
+                || self.encode_retained
                 || self.recovery_for.is_some()
                 || self.bitrate_kbps.is_some()
                 || self.resize.is_some())
+    }
+
+    fn closed(&self) -> bool {
+        self.gate == Gate::Closed
+    }
+
+    fn turn(&mut self, gate: Gate) {
+        if !self.closed() {
+            self.gate = gate;
+        }
     }
 
     fn take(&mut self) -> Delivery<T> {
@@ -86,6 +106,7 @@ impl<T> State<T> {
             frame: self.frame.take(),
             keyframe_for: self.keyframe_for.take(),
             keyframe_forced: std::mem::take(&mut self.keyframe_forced),
+            encode_retained: std::mem::take(&mut self.encode_retained),
             recovery_for: self.recovery_for.take(),
             acknowledged: self.acknowledged.take(),
             bitrate_kbps: self.bitrate_kbps.take(),
@@ -108,13 +129,13 @@ impl<T> Mailbox<T> {
                 frame: None,
                 keyframe_for: None,
                 keyframe_forced: false,
+                encode_retained: false,
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
                 resize: None,
                 suspensions: 0,
-                started: false,
-                closed: false,
+                gate: Gate::Suspended,
             }),
             changed: Condvar::new(),
         }
@@ -123,7 +144,7 @@ impl<T> Mailbox<T> {
     pub(crate) fn put(&self, frame: T) -> Result<Option<T>, Closed> {
         let mut state = self.state.lock();
 
-        if state.closed {
+        if state.closed() {
             return Err(Closed);
         }
 
@@ -138,7 +159,7 @@ impl<T> Mailbox<T> {
     pub(crate) fn put_forcing_keyframe(&self, frame: T) -> Result<Option<T>, Closed> {
         let mut state = self.state.lock();
 
-        if state.closed {
+        if state.closed() {
             return Err(Closed);
         }
 
@@ -153,6 +174,11 @@ impl<T> Mailbox<T> {
 
     pub(crate) fn force_keyframe(&self) {
         self.state.lock().keyframe_forced = true;
+        self.changed.notify_one();
+    }
+
+    pub(crate) fn encode_retained(&self) {
+        self.state.lock().encode_retained = true;
         self.changed.notify_one();
     }
 
@@ -203,7 +229,7 @@ impl<T> Mailbox<T> {
     pub(crate) fn suspend(&self) {
         let mut state = self.state.lock();
 
-        state.started = false;
+        state.turn(Gate::Suspended);
         state.suspensions = state.suspensions.wrapping_add(1);
         state.keyframe_for = None;
         state.recovery_for = None;
@@ -216,14 +242,14 @@ impl<T> Mailbox<T> {
     }
 
     pub(crate) fn start(&self) {
-        self.state.lock().started = true;
+        self.state.lock().turn(Gate::Started);
         self.changed.notify_one();
     }
 
     pub(crate) fn close(&self) -> Option<T> {
         let mut state = self.state.lock();
 
-        state.closed = true;
+        state.turn(Gate::Closed);
 
         let pending = state.frame.take();
 
@@ -236,15 +262,15 @@ impl<T> Mailbox<T> {
     pub(crate) fn wait(&self, timeout: Duration) -> Waited<T> {
         let mut state = self.state.lock();
 
-        if !state.ready() && !state.closed {
+        if !state.ready() && !state.closed() {
             self.changed.wait_while_for(
                 &mut state,
-                |state| !state.ready() && !state.closed,
+                |state| !state.ready() && !state.closed(),
                 timeout,
             );
         }
 
-        if state.closed {
+        if state.closed() {
             Waited::Closed
         } else if state.ready() {
             Waited::Delivered(state.take())
@@ -297,6 +323,7 @@ mod tests {
                 frame: Some(1),
                 keyframe_for: None,
                 keyframe_forced: false,
+                encode_retained: false,
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
@@ -339,6 +366,7 @@ mod tests {
                 frame: None,
                 keyframe_for: Some(5),
                 keyframe_forced: false,
+                encode_retained: false,
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,
@@ -369,6 +397,7 @@ mod tests {
                 frame: Some(4),
                 keyframe_for: None,
                 keyframe_forced: true,
+                encode_retained: false,
                 recovery_for: None,
                 acknowledged: None,
                 bitrate_kbps: None,

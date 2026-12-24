@@ -44,7 +44,9 @@ use crate::{
     Admission, CaptureFeed, FrameSource, HostError, HostSession, HostStream, Stage,
     encode::PipelineFactory,
     picture::Composite,
-    pipeline::{OutputRef, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline},
+    pipeline::{
+        OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline,
+    },
     quality::{PictureSample, Sample, SampleKind},
 };
 
@@ -230,6 +232,8 @@ struct FakePipeline {
     bitrate: Arc<AtomicU32>,
     sampling: Option<SampleKind>,
     sample: Option<Sample>,
+    imports_to_fail: Arc<AtomicU32>,
+    notices: PipelineNotices,
 }
 
 impl FakePipeline {
@@ -246,7 +250,21 @@ impl FakePipeline {
             bitrate,
             sampling: None,
             sample: None,
+            imports_to_fail: Arc::default(),
+            notices: PipelineNotices::default(),
         }
+    }
+
+    fn import_fails(&mut self) -> bool {
+        let fails = self
+            .imports_to_fail
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+
+        self.notices.dmabuf_import_failures += u64::from(fails);
+        fails
     }
 
     fn emit(&mut self, fill: u8, keyframe: bool, timestamp: Timestamp) -> EncodedFrame {
@@ -268,6 +286,10 @@ impl VideoPipeline for FakePipeline {
         let FrameBuffer::Shm { data, .. } = &frame.buffer else {
             return Ok(None);
         };
+
+        if self.import_fails() {
+            return Ok(None);
+        }
 
         if let Some(resolution) = self.stream.filter(|stream| Some(*stream) == self.refuses) {
             return Err(HostError::Encode(EncodeError::ResolutionUnsupported {
@@ -354,6 +376,10 @@ impl VideoPipeline for FakePipeline {
         } else {
             PipelineRecovery::Keyframe
         }
+    }
+
+    fn take_notices(&mut self) -> PipelineNotices {
+        std::mem::take(&mut self.notices)
     }
 
     fn sample_next(&mut self, kind: SampleKind) {

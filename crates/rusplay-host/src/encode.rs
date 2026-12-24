@@ -28,6 +28,8 @@ use crate::{
 const IDLE_WAKE: Duration = Duration::from_millis(20);
 const REFERENCE_HISTORY: usize = 256;
 const QUIET_INTERVALS_BEFORE_RESEND: u32 = 2;
+const RETAINED_RETRY_BACKOFF: u32 = 2;
+const LONGEST_RETAINED_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 pub(crate) trait PipelineFactory: Send {
     fn encodable(&mut self) -> Result<FormatSet, HostError>;
@@ -245,6 +247,25 @@ impl FirstFrameHold {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RetainedRetry {
+    due: Option<Instant>,
+    delay: Duration,
+}
+
+impl RetainedRetry {
+    fn after(failed: Option<Self>, quiet: Duration, now: Instant) -> Self {
+        let delay = failed.map_or(quiet, |failed| {
+            (failed.delay * RETAINED_RETRY_BACKOFF).min(quiet.max(LONGEST_RETAINED_RETRY_DELAY))
+        });
+
+        Self {
+            due: Some(now + delay),
+            delay,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct EncodeStage {
     hold: FirstFrameHold,
@@ -257,6 +278,7 @@ struct EncodeStage {
     references: References,
     last_input: Option<(Timestamp, Instant)>,
     resend_dropped_at: Option<Instant>,
+    retained_retry: Option<RetainedRetry>,
     announced: Option<StreamFormat>,
     generation: u32,
     size: StreamSize,
@@ -277,6 +299,7 @@ impl EncodeStage {
         hold_deadline
             .into_iter()
             .chain(self.resend_dropped_at)
+            .chain(self.retained_retry.and_then(|retry| retry.due))
             .map(|deadline| deadline.saturating_duration_since(now))
             .fold(IDLE_WAKE, Duration::min)
     }
@@ -285,6 +308,18 @@ impl EncodeStage {
         if self.resend_dropped_at.take_if(|due| *due <= now).is_some() {
             mailbox.force_keyframe();
         }
+    }
+
+    fn retry_retained_when_due(&mut self, mailbox: &Mailbox<Captured>, now: Instant) {
+        if let Some(retry) = &mut self.retained_retry
+            && retry.due.take_if(|due| *due <= now).is_some()
+        {
+            mailbox.encode_retained();
+        }
+    }
+
+    fn repeat_wanted(&self) -> bool {
+        self.retained_retry.is_none() && (self.force_keyframe || self.recovering.is_some())
     }
 
     fn serve(
@@ -307,6 +342,7 @@ impl EncodeStage {
 
                 Waited::Idle => {
                     self.resend_dropped_when_due(&links.shared.mailbox, Instant::now());
+                    self.retry_retained_when_due(&links.shared.mailbox, Instant::now());
                     continue;
                 }
 
@@ -316,6 +352,7 @@ impl EncodeStage {
                 frame,
                 keyframe_for,
                 keyframe_forced,
+                encode_retained,
                 recovery_for,
                 acknowledged,
                 bitrate_kbps,
@@ -346,10 +383,15 @@ impl EncodeStage {
 
             if frame.is_some() {
                 self.held = frame;
+                self.retained_retry = None;
             }
 
             if let Some(size) = resize {
                 self.resize(pipeline, size, links);
+            }
+
+            if encode_retained {
+                self.hold_retained(links);
             }
 
             let frame = match self.held.take() {
@@ -371,21 +413,9 @@ impl EncodeStage {
             };
 
             let (encoded, captured_micros) = match frame {
-                Some(Captured {
-                    picture,
-                    captured_micros,
-                }) => {
-                    drop(links.feed.take_retained());
-                    plan_sample(pipeline, sampler, links);
+                Some(captured) => self.encode_captured(pipeline, captured, sampler, links)?,
 
-                    let encoded = self.encode_trying_size(pipeline, &picture, links)?;
-
-                    self.last_input = Some((picture.timestamp(), Instant::now()));
-                    links.feed.retain(picture);
-                    (encoded, captured_micros)
-                }
-
-                None if self.force_keyframe || self.recovering.is_some() => {
+                None if self.repeat_wanted() => {
                     counters.frames_repeated.increment();
                     sampler.interrupt();
 
@@ -444,7 +474,10 @@ impl EncodeStage {
         }
 
         self.force_keyframe = true;
+        self.hold_retained(links);
+    }
 
+    fn hold_retained(&mut self, links: &EncodeLinks) {
         if self.held.is_none() {
             self.held = links.feed.take_retained().map(|picture| Captured {
                 picture,
@@ -453,18 +486,66 @@ impl EncodeStage {
         }
     }
 
+    fn encode_captured(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        captured: Captured,
+        sampler: &mut QualitySampler,
+        links: &EncodeLinks,
+    ) -> Result<(Option<EncodedFrame>, u64), HostError> {
+        let Captured {
+            picture,
+            captured_micros,
+        } = captured;
+
+        drop(links.feed.take_retained());
+        plan_sample(pipeline, sampler, links);
+
+        let encoded = self.encode_trying_size(pipeline, &picture, links)?;
+
+        self.last_input = Some((picture.timestamp(), Instant::now()));
+        links.feed.retain(picture);
+
+        Ok((encoded, captured_micros))
+    }
+
+    fn encode_noting_import(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        picture: &Picture,
+        keyframe: bool,
+        links: &EncodeLinks,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        let encoded = encode_picture(pipeline, picture, keyframe);
+        let notices = pipeline.take_notices();
+
+        let import_failed = matches!(encoded, Ok(None)) && notices.dmabuf_import_failures > 0;
+
+        record_notices(notices, &links.shared.counters);
+
+        self.retained_retry = import_failed.then(|| {
+            RetainedRetry::after(
+                self.retained_retry,
+                links.quiet_before_resend(),
+                Instant::now(),
+            )
+        });
+
+        if import_failed {
+            self.resend_dropped_at = None;
+        }
+
+        encoded
+    }
+
     fn encode_trying_size(
         &mut self,
         pipeline: &mut dyn VideoPipeline,
         picture: &Picture,
         links: &EncodeLinks,
     ) -> Result<Option<EncodedFrame>, HostError> {
-        let counters = &links.shared.counters;
-        let encoded = encode_picture(pipeline, picture, self.force_keyframe);
-
-        record_notices(pipeline.take_notices(), counters);
-
-        let proven = match encoded {
+        let proven = match self.encode_noting_import(pipeline, picture, self.force_keyframe, links)
+        {
             Ok(Some(encoded)) => {
                 self.proven_size = None;
                 return Ok(Some(encoded));
@@ -476,7 +557,7 @@ impl EncodeStage {
         let refused = std::mem::replace(&mut self.size, proven);
 
         pipeline.resize(proven);
-        counters.resolution_rejections.increment();
+        links.shared.counters.resolution_rejections.increment();
 
         if let StreamSize::Requested(requested) = refused {
             links.outbox.reject_resolution(requested)?;
@@ -484,10 +565,7 @@ impl EncodeStage {
 
         self.force_keyframe = true;
 
-        let encoded = encode_picture(pipeline, picture, true);
-
-        record_notices(pipeline.take_notices(), counters);
-        encoded
+        self.encode_noting_import(pipeline, picture, true, links)
     }
 
     fn announce(
@@ -790,6 +868,64 @@ mod tests {
         assert!(!early);
         assert!(due);
         assert!(!again);
+    }
+
+    #[test]
+    fn a_failing_import_is_retried_ever_more_slowly_up_to_a_limit() {
+        let now = Instant::now();
+        let mut retry = None;
+
+        let delays: Vec<Duration> = (0..6)
+            .map(|_| {
+                let next = RetainedRetry::after(retry, 33 * MS, now);
+
+                retry = Some(next);
+                next.due.unwrap() - now
+            })
+            .collect();
+        let slow = RetainedRetry::after(None, 2_000 * MS, now);
+        let slow_again = RetainedRetry::after(Some(slow), 2_000 * MS, now);
+
+        assert_eq!(delays, [33, 66, 132, 250, 250, 250].map(|ms| ms * MS));
+        assert_eq!(slow.delay, 2_000 * MS);
+        assert_eq!(slow_again.delay, 2_000 * MS);
+    }
+
+    #[test]
+    fn a_failed_import_asks_for_the_retained_picture_once_when_its_retry_is_due() {
+        let now = Instant::now();
+        let mailbox = Mailbox::new();
+        let mut stage = EncodeStage {
+            force_keyframe: true,
+            retained_retry: Some(RetainedRetry::after(None, 5 * MS, now)),
+            ..EncodeStage::default()
+        };
+
+        let waits = [Duration::ZERO, 6 * MS].map(|at| stage.wait_timeout(now + at));
+        let mut asked_at = |at: Duration| {
+            stage.retry_retained_when_due(&mailbox, now + at);
+            matches!(
+                mailbox.wait(Duration::ZERO),
+                Waited::Delivered(Delivery {
+                    frame: None,
+                    encode_retained: true,
+                    ..
+                })
+            )
+        };
+
+        mailbox.start();
+
+        let early = asked_at(4 * MS);
+        let due = asked_at(5 * MS);
+        let again = asked_at(6 * MS);
+
+        assert_eq!(waits, [5 * MS, Duration::ZERO]);
+        assert!(!early);
+        assert!(due);
+        assert!(!again);
+        assert_eq!(stage.wait_timeout(now + 6 * MS), IDLE_WAKE);
+        assert!(!stage.repeat_wanted());
     }
 
     #[test]
