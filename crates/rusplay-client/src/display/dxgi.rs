@@ -1,5 +1,10 @@
 use std::mem;
 
+#[cfg(feature = "window")]
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow},
+};
 use windows::{
     Win32::{
         Devices::Display::{
@@ -10,13 +15,10 @@ use windows::{
             DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
             QueryDisplayConfig,
         },
-        Foundation::{ERROR_SUCCESS, HWND, LUID, POINT},
+        Foundation::{ERROR_SUCCESS, LUID, POINT},
         Graphics::{
             Dxgi::{CreateDXGIFactory1, DXGI_OUTPUT_DESC1, IDXGIFactory1, IDXGIOutput6},
-            Gdi::{
-                HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint,
-                MonitorFromWindow,
-            },
+            Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint},
         },
     },
     core::Interface,
@@ -33,6 +35,7 @@ pub(crate) fn primary_display() -> Option<DisplayImage> {
     monitor_display(monitor)
 }
 
+#[cfg(feature = "window")]
 pub(crate) fn window_display(window: isize) -> Option<DisplayImage> {
     let monitor = unsafe { MonitorFromWindow(HWND(window as *mut _), MONITOR_DEFAULTTONEAREST) };
 
