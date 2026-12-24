@@ -302,9 +302,8 @@ paths:
   it scans a short-term set the slice carries itself, which can trip the 64-picture limit above.
   The scans copy the parser's layout, not the spec's, wherever the two differ (a sub-layer's profile
   and level are both read only when its level flag is set), since a scan that desyncs from the parser
-  misses what it looks
-  for. A unit the scan cannot finish (truncated, or a value the parser rejects) passes the scan with
-  nothing kept, and the parser reports it. Release builds are `panic = "abort"`, so `catch_unwind`
+  misses what it looks for. A unit the scan cannot finish (truncated, or a value the parser
+  rejects) passes the scan with nothing kept, and the parser reports it. Release builds are `panic = "abort"`, so `catch_unwind`
   around `cros-codecs` is not available and every parse panic has to be pre-validated or recorded in
   `docs/BUGS.md`.
 - Hostile headers are rejected before `cros-codecs` computes on them. An H.264 SPS above level

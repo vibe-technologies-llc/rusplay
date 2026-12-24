@@ -10,6 +10,7 @@ pub(crate) fn open(config: &Config, gpu: &Gpu) -> Result<DesktopHost, HostError>
     shared::open(config, gpu)
 }
 
+#[cfg(any(test, all(feature = "pipewire", feature = "input")))]
 fn restore_hid_the_prompt(used_token: bool, wanted_input: bool, input_missing: bool) -> bool {
     used_token && wanted_input && input_missing
 }
