@@ -55,7 +55,7 @@ futures-util = { version = "0.3.34", default-features = false }
 half = { version = "2.7.1", default-features = false }
 hkdf = { version = "0.13.0", default-features = false }
 lexopt = "0.3.2"
-libc = { version = "0.2.191", default-features = false }
+libc = { version = "0.2.192", default-features = false }
 libloading = "0.9.1"
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
@@ -74,7 +74,7 @@ reis = { version = "0.7.1", default-features = false }
 rtrb = "0.4.1"
 rubato = { version = "5.1.1", default-features = false }
 if-addrs = { version = "0.15.0", default-features = false }
-rustix = { version = "1.1.6", default-features = false, features = ["std"] }
+rustix = { version = "1.1.7", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
 socket2 = { version = "0.6.7", default-features = false }
@@ -82,8 +82,8 @@ spake2 = { version = "0.4.0", default-features = false }
 subtle = { version = "2.6.1", default-features = false }
 swash = "0.2.11"
 tempfile = { version = "3.27.0", default-features = false }
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", default-features = false }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", default-features = false }
 toml = { version = "1.2.3", default-features = false }
 unicode-segmentation = "1.14.0"
 wayland-backend = { version = "0.3.17", default-features = false }
@@ -95,9 +95,9 @@ wayland-sys = { version = "0.31.11", default-features = false }
 windows = { version = "0.62.2", default-features = false, features = ["std"] }
 windows-sys = { version = "0.101.0", default-features = false }
 wgpu = { version = "31.0.1", default-features = false }
-zbus = { version = "6.7.0", default-features = false }
+zbus = { version = "6.8.0", default-features = false }
 zeroize = { version = "1.9.2", default-features = false }
-zip = { version = "9.10.0", default-features = false }
+zip = { version = "9.10.1", default-features = false }
 
 [patch.crates-io]
 cros-codecs.path = "vendor/cros-codecs"
