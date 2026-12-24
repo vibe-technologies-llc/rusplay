@@ -347,8 +347,10 @@ paths:
 - Formats (`DmaBufFormat`): `XR24`/`AR24` as `Bgra8Unorm`, `XB24`/`AB24` as `Rgba8Unorm`, both with
   an sRGB view (`DmaBufTexture::linear_view`, created with `MUTABLE_FORMAT` and a format list,
   dropped when the modifier refuses it), so the scaler gets linear light from them as from any
-  other source; `XB30`/`AB30` as `Rgb10a2Unorm` (no sRGB view exists); `AB4H` (FP16, the game capture layer's
-  scRGB swapchains) as `Rgba16Float`. The formats wgpu has no
+  other source; `XB30`/`AB30` as `Rgb10a2Unorm` (no sRGB view exists); `XB48` as `Rgba16Unorm`, only on a
+  device with `TEXTURE_FORMAT_16BIT_NORM` (without it `modifiers` is empty and an import is
+  `DmaBufModifierUnsupported`); `AB4H` (FP16, the game capture layer's
+  scRGB and linear swapchains) as `Rgba16Float`. The formats wgpu has no
   texture format for are imported as one it has, with `DmaBufFormat::channels` (and
   `DmaBufTexture::channels`) saying how to read them through `Lineariser`: `XR30`/`AR30` as
   `Rgb10a2Unorm` with `ChannelOrder::Bgra` (blue in the low bits), `BX24` and `RX24` as

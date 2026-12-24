@@ -35,6 +35,7 @@ pub enum DmaBufFormat {
     Rgbx8888,
     Rgbx1010102,
     Bgrx1010102,
+    Xbgr16161616,
     Abgr16161616f,
     Nv12,
     P010,
@@ -66,6 +67,13 @@ const RGBA8: PlaneSpec = PlaneSpec {
 const RGB10A2: PlaneSpec = PlaneSpec {
     vulkan: vk::Format::A2B10G10R10_UNORM_PACK32,
     texture: wgpu::TextureFormat::Rgb10a2Unorm,
+    linear: None,
+    view_formats: &[],
+    subsampled: false,
+};
+const RGBA16: PlaneSpec = PlaneSpec {
+    vulkan: vk::Format::R16G16B16A16_UNORM,
+    texture: wgpu::TextureFormat::Rgba16Unorm,
     linear: None,
     view_formats: &[],
     subsampled: false,
@@ -121,7 +129,7 @@ const CHROMA16: PlaneSpec = PlaneSpec {
 };
 
 impl DmaBufFormat {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Xrgb8888,
         Self::Argb8888,
         Self::Xbgr8888,
@@ -134,6 +142,7 @@ impl DmaBufFormat {
         Self::Rgbx8888,
         Self::Rgbx1010102,
         Self::Bgrx1010102,
+        Self::Xbgr16161616,
         Self::Abgr16161616f,
         Self::Nv12,
         Self::P010,
@@ -153,6 +162,7 @@ impl DmaBufFormat {
             Self::Rgbx8888 => *b"RX24",
             Self::Rgbx1010102 => *b"RX30",
             Self::Bgrx1010102 => *b"BX30",
+            Self::Xbgr16161616 => *b"XB48",
             Self::Abgr16161616f => *b"AB4H",
             Self::Nv12 => *b"NV12",
             Self::P010 => *b"P010",
@@ -181,6 +191,7 @@ impl DmaBufFormat {
             | Self::Rgbx8888
             | Self::Rgbx1010102
             | Self::Bgrx1010102
+            | Self::Xbgr16161616
             | Self::Abgr16161616f => return None,
         };
 
@@ -192,7 +203,9 @@ impl DmaBufFormat {
 
     pub const fn channels(self) -> Option<SourceChannels> {
         Some(match self {
-            Self::Xrgb8888 | Self::Xbgr8888 | Self::Xbgr2101010 => SourceChannels::RGBX,
+            Self::Xrgb8888 | Self::Xbgr8888 | Self::Xbgr2101010 | Self::Xbgr16161616 => {
+                SourceChannels::RGBX
+            }
 
             Self::Argb8888 | Self::Abgr8888 | Self::Abgr2101010 | Self::Abgr16161616f => {
                 SourceChannels::RGBA
@@ -219,6 +232,7 @@ impl DmaBufFormat {
 
             Self::Bgrx8888 | Self::Rgbx8888 => &[RGBA8_PLAIN],
             Self::Rgbx1010102 | Self::Bgrx1010102 => &[PACKED32],
+            Self::Xbgr16161616 => &[RGBA16],
             Self::Abgr16161616f => &[RGBA16F],
             Self::Nv12 => &[LUMA8, CHROMA8],
             Self::P010 => &[LUMA16, CHROMA16],
@@ -408,6 +422,14 @@ impl DmaBufImporter {
         spec: &PlaneSpec,
         properties: &ModifierProperties,
     ) -> Option<(ImageRequest<'static>, (u32, u32))> {
+        if !self
+            .device
+            .features()
+            .contains(spec.texture.required_features())
+        {
+            return None;
+        }
+
         let plain = ImageRequest {
             format: spec.vulkan,
             view_formats: &[],

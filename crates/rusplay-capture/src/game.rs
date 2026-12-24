@@ -22,14 +22,16 @@ use rusplay_gamecap::{
 };
 
 use crate::{
-    CaptureError, FormatModifiers, Publisher, Received, SCRGB_FOURCC, Signal, Subscriber, latest,
+    CaptureError, FormatModifiers, Publisher, Received, SCRGB_FOURCC, Signal, Subscriber,
+    UNORM16_FOURCC, latest,
 };
 
-pub const GAME_FORMATS: [DrmFourcc; 5] = [
+pub const GAME_FORMATS: [DrmFourcc; 6] = [
     DrmFourcc::from_code(*b"XR30"),
     DrmFourcc::from_code(*b"XB30"),
     DrmFourcc::from_code(*b"XR24"),
     DrmFourcc::from_code(*b"XB24"),
+    UNORM16_FOURCC,
     SCRGB_FOURCC,
 ];
 
@@ -426,7 +428,9 @@ fn report_swapchain(info: &SwapchainInfo, options: &GameOptions) {
     let format = DrmFourcc(info.fourcc);
     let color = interpret_pass_through(format, info.color, options.pass_through);
 
-    match describe(format, color, None, options.hdr) {
+    let streamed = describe(format, color, None, options.hdr).map(ColorSpace::perceptually_coded);
+
+    match streamed {
         Some(color) => eprintln!(
             "game capture: swapchain {}x{} {format:?} {:?} streams as {:?} {:?}",
             info.width, info.height, info.color, color.primaries, color.transfer
@@ -519,6 +523,11 @@ pub fn describe(
         }
 
         (SurfaceColor::Hdr10Hlg, false) => (ColorPrimaries::Bt2020, TransferFunction::Hlg),
+        (SurfaceColor::Bt709Linear, _) => (ColorPrimaries::Bt709, TransferFunction::Linear),
+        (SurfaceColor::Bt2020Linear, _) => (ColorPrimaries::Bt2020, TransferFunction::Linear),
+
+        (SurfaceColor::DisplayP3Linear, _) => (ColorPrimaries::DisplayP3, TransferFunction::Linear),
+
         _ => return None,
     };
 

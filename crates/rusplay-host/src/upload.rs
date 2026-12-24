@@ -1,4 +1,4 @@
-use rusplay_capture::{DrmFourcc, SCRGB_FOURCC, bytes_per_pixel};
+use rusplay_capture::{DrmFourcc, SCRGB_FOURCC, UNORM16_FOURCC, bytes_per_pixel};
 use rusplay_core::{BitDepth, ChromaSubsampling, PixelFormat, Resolution};
 use rusplay_encode::input::{YuvFrame, YuvPlane};
 use rusplay_scale::{ChannelOrder, FrameLayout, SourceChannels};
@@ -36,7 +36,7 @@ const fn ten_bit(order: ChannelOrder, opaque: bool) -> UploadFormat {
     }
 }
 
-pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 9] = [
+pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 10] = [
     (
         DrmFourcc::from_code(*b"XR24"),
         eight_bit(BGRA8, wgpu::TextureFormat::Bgra8UnormSrgb, true),
@@ -70,6 +70,14 @@ pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 9] = [
         ten_bit(ChannelOrder::Rgba, false),
     ),
     (
+        UNORM16_FOURCC,
+        UploadFormat {
+            texture: wgpu::TextureFormat::Rgba16Unorm,
+            srgb_view: None,
+            channels: SourceChannels::RGBX,
+        },
+    ),
+    (
         SCRGB_FOURCC,
         UploadFormat {
             texture: wgpu::TextureFormat::Rgba16Float,
@@ -81,7 +89,7 @@ pub(crate) const UPLOAD_FORMATS: [(DrmFourcc, UploadFormat); 9] = [
 
 pub(crate) fn source_depth(fourcc: DrmFourcc) -> BitDepth {
     match upload_format_for(fourcc) {
-        Ok(format) if format.texture == RGB10A2 => BitDepth::Ten,
+        Ok(format) if !matches!(format.texture, BGRA8 | RGBA8) => BitDepth::Ten,
         Ok(_) | Err(_) => BitDepth::Eight,
     }
 }
@@ -362,6 +370,19 @@ mod tests {
             })
         ));
         assert!(check_shm_frame(&[0; 32], 16, XR24, Resolution::new(4, 2)).is_ok());
+    }
+
+    #[test]
+    fn only_eight_bit_textures_are_an_eight_bit_source() {
+        for (fourcc, format) in UPLOAD_FORMATS {
+            let expected = if format.srgb_view.is_some() {
+                BitDepth::Eight
+            } else {
+                BitDepth::Ten
+            };
+
+            assert_eq!(source_depth(fourcc), expected, "{fourcc:?}");
+        }
     }
 
     #[test]

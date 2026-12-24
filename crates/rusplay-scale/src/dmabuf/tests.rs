@@ -119,7 +119,10 @@ fn drm_rgb(format: DmaBufFormat, word: u32) -> Option<[f32; 3]> {
         DmaBufFormat::Xbgr2101010 | DmaBufFormat::Abgr2101010 => [ten(0), ten(10), ten(20)],
         DmaBufFormat::Rgbx1010102 => [ten(22), ten(12), ten(2)],
         DmaBufFormat::Bgrx1010102 => [ten(2), ten(12), ten(22)],
-        DmaBufFormat::Abgr16161616f | DmaBufFormat::Nv12 | DmaBufFormat::P010 => return None,
+        DmaBufFormat::Xbgr16161616
+        | DmaBufFormat::Abgr16161616f
+        | DmaBufFormat::Nv12
+        | DmaBufFormat::P010 => return None,
     })
 }
 
@@ -136,7 +139,10 @@ fn every_rgb_format_reads_back_in_drm_channel_order() {
             continue;
         };
 
-        if format == DmaBufFormat::Abgr16161616f {
+        if matches!(
+            format,
+            DmaBufFormat::Xbgr16161616 | DmaBufFormat::Abgr16161616f
+        ) {
             continue;
         }
 
@@ -190,26 +196,21 @@ fn every_rgb_format_reads_back_in_drm_channel_order() {
     }
 }
 
-#[test]
-fn half_float_buffers_import_as_rgba16_float() {
+fn assert_sixteen_bit_import(
+    format: DmaBufFormat,
+    channels: SourceChannels,
+    texel: impl Fn(u32, u32) -> [[u8; 2]; 4],
+) {
     let Some(mut fixture) = fixture() else {
         return;
     };
     let size = (19, 7);
     let tight_row = usize::try_from(size.0).unwrap() * 8;
 
-    let texel = |x: u32, y: u32| {
-        [
-            f32::from(u16::try_from(x).unwrap()) * 0.37 - 1.5,
-            f32::from(u16::try_from(y).unwrap()) * 1.75,
-            12.5 - f32::from(u16::try_from(x + y).unwrap()) * 0.5,
-            1.0,
-        ]
-    };
     let tight: Vec<u8> = (0..size.1)
         .flat_map(|y| (0..size.0).map(move |x| (x, y)))
         .flat_map(|(x, y)| texel(x, y))
-        .flat_map(|value| half::f16::from_f32(value).to_le_bytes())
+        .flatten()
         .collect();
     let padded: Vec<u8> = tight
         .chunks_exact(tight_row)
@@ -222,7 +223,6 @@ fn half_float_buffers_import_as_rgba16_float() {
         .collect();
     let fd = udmabuf(&padded).unwrap();
 
-    let format = DmaBufFormat::Abgr16161616f;
     let texture = fixture
         .importer
         .import(&single_plane(&fd, format.fourcc(), size, RGB_STRIDE))
@@ -230,9 +230,32 @@ fn half_float_buffers_import_as_rgba16_float() {
     let read = testing::download_raw(fixture.gpu, texture.texture(0).unwrap(), 8);
 
     assert_eq!(texture.format(), format);
-    assert_eq!(texture.channels(), Some(SourceChannels::RGBA));
+    assert_eq!(texture.channels(), Some(channels));
     assert!(texture.linear_view().is_none());
     assert_eq!(read, tight);
+}
+
+#[test]
+fn sixteen_bit_unorm_buffers_keep_every_code() {
+    assert_sixteen_bit_import(DmaBufFormat::Xbgr16161616, SourceChannels::RGBX, |x, y| {
+        let column = u16::try_from(x).unwrap();
+        let row = u16::try_from(y).unwrap();
+
+        [column * 3449, row * 9362, 65535 - column * row, 1].map(u16::to_le_bytes)
+    });
+}
+
+#[test]
+fn half_float_buffers_import_as_rgba16_float() {
+    assert_sixteen_bit_import(DmaBufFormat::Abgr16161616f, SourceChannels::RGBA, |x, y| {
+        [
+            f32::from(u16::try_from(x).unwrap()) * 0.37 - 1.5,
+            f32::from(u16::try_from(y).unwrap()) * 1.75,
+            12.5 - f32::from(u16::try_from(x + y).unwrap()) * 0.5,
+            1.0,
+        ]
+        .map(|value| half::f16::from_f32(value).to_le_bytes())
+    });
 }
 
 fn yuv_settings(size: (u32, u32), depth: BitDepth) -> RgbConvertSettings {

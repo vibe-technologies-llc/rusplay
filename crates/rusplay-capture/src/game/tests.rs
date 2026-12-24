@@ -7,6 +7,7 @@ use super::*;
 const XR24: DrmFourcc = DrmFourcc::from_code(*b"XR24");
 const XR30: DrmFourcc = DrmFourcc::from_code(*b"XR30");
 const LINEAR: u64 = 0;
+const ADOBE_RGB_LINEAR: i32 = 1_000_104_011;
 const WAIT: Duration = Duration::from_secs(5);
 
 fn options(socket: &SocketAddress) -> GameOptions {
@@ -250,7 +251,7 @@ fn a_colour_space_with_no_model_is_refused_and_released_at_once() {
     let layer = FakeLayer::connect(&path);
 
     layer.handshake();
-    layer.announce(2, XR24, SurfaceColor::Other(1_000_104_007));
+    layer.announce(2, XR24, SurfaceColor::Other(ADOBE_RGB_LINEAR));
     layer.present(2, 0, 0, None);
 
     let released = layer.receive();
@@ -380,10 +381,22 @@ fn game_colour_spaces_map_onto_their_models() {
             SurfaceColor::ExtendedSrgbLinear,
             Some((ColorPrimaries::Bt2020, TransferFunction::Pq)),
         ),
+        (
+            UNORM16_FOURCC,
+            SurfaceColor::SrgbNonlinear,
+            Some((ColorPrimaries::Bt709, TransferFunction::Srgb)),
+        ),
+        (
+            UNORM16_FOURCC,
+            SurfaceColor::Hdr10St2084,
+            Some((ColorPrimaries::Bt2020, TransferFunction::Pq)),
+        ),
         (XR24, SurfaceColor::ExtendedSrgbLinear, None),
         (SCRGB_FOURCC, SurfaceColor::SrgbNonlinear, None),
         (XR24, SurfaceColor::PassThrough, None),
-        (XR24, SurfaceColor::Other(1_000_104_003), None),
+        (UNORM16_FOURCC, SurfaceColor::ExtendedSrgbLinear, None),
+        (UNORM16_FOURCC, SurfaceColor::PassThrough, None),
+        (XR24, SurfaceColor::Other(ADOBE_RGB_LINEAR), None),
     ];
 
     for (fourcc, color, expected) in cases {
@@ -391,6 +404,38 @@ fn game_colour_spaces_map_onto_their_models() {
             describe(fourcc, color, None, hdr).map(|space| (space.primaries, space.transfer));
 
         assert_eq!(described, expected, "{fourcc:?} {color:?}");
+    }
+}
+
+#[test]
+fn linear_spaces_are_sdr_linear_light_in_every_format() {
+    let configured = HdrLevels::default();
+    let hdr_metadata = HdrMetadata {
+        red: [35_400, 14_600],
+        green: [8_500, 39_850],
+        blue: [6_550, 2_300],
+        white: [15_635, 16_450],
+        max_luminance: 10_000_000,
+        min_luminance: 50,
+        max_cll: 1_000,
+        max_fall: 400,
+    };
+
+    let spaces = [
+        (SurfaceColor::Bt709Linear, ColorPrimaries::Bt709),
+        (SurfaceColor::Bt2020Linear, ColorPrimaries::Bt2020),
+        (SurfaceColor::DisplayP3Linear, ColorPrimaries::DisplayP3),
+    ];
+
+    for fourcc in GAME_FORMATS {
+        for (surface, primaries) in spaces {
+            let described = describe(fourcc, surface, Some(hdr_metadata), configured).unwrap();
+
+            assert_eq!(described.primaries, primaries, "{fourcc:?}");
+            assert_eq!(described.transfer, TransferFunction::Linear, "{fourcc:?}");
+            assert_eq!(described.range, ColorRange::Full, "{fourcc:?}");
+            assert_eq!(described.hdr, configured, "{fourcc:?}");
+        }
     }
 }
 

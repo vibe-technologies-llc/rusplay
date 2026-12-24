@@ -7,15 +7,16 @@ use crate::CursorBitmap;
 
 pub const DESKTOP_FOURCC: DrmFourcc = DrmFourcc::from_code(*b"XR24");
 pub const SCRGB_FOURCC: DrmFourcc = DrmFourcc::from_code(*b"AB4H");
+pub const UNORM16_FOURCC: DrmFourcc = DrmFourcc::from_code(*b"XB48");
 
-const SCRGB_BYTES_PER_PIXEL: u32 = 8;
+const SIXTEEN_BIT_BYTES_PER_PIXEL: u32 = 8;
 const DESKTOP_BYTES_PER_PIXEL: u32 = 4;
 const CURSOR_BYTES_PER_PIXEL: usize = 4;
 const OPAQUE: u8 = u8::MAX;
 
 pub const fn bytes_per_pixel(fourcc: DrmFourcc) -> u32 {
-    if fourcc.0 == SCRGB_FOURCC.0 {
-        SCRGB_BYTES_PER_PIXEL
+    if fourcc.0 == SCRGB_FOURCC.0 || fourcc.0 == UNORM16_FOURCC.0 {
+        SIXTEEN_BIT_BYTES_PER_PIXEL
     } else {
         DESKTOP_BYTES_PER_PIXEL
     }

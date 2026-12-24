@@ -34,5 +34,4 @@
 # Game capture
 - [M] `game-capture-cursor`: move the desktop cursor into the game frame's space while a game is captured (the game's size and position on its output), or hide it when the game draws its own
 - [M] `game-capture-display`: with several displays, switch the display the game is on rather than the lead one, from the surface's output
-- [S] `game-capture-linear-spaces`: map the linear colour spaces KWin's Wayland surfaces also offer (`BT709_LINEAR`, `BT2020_LINEAR`, `DISPLAY_P3_LINEAR`) and `R16G16B16A16_UNORM` swapchains, which are refused today
 - [S] `game-capture-i686`: build and package a 32-bit layer for 32-bit games

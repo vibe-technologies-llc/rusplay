@@ -70,6 +70,50 @@ fn frame(fourcc: [u8; 4], color: ColorSpace, texel: impl Fn(u32) -> u32) -> Fram
     }
 }
 
+fn sixteen_bit_frame(
+    fourcc: [u8; 4],
+    color: ColorSpace,
+    texel: impl Fn(u32) -> [[u8; 2]; 4],
+) -> Frame {
+    let data = (0..SIZE.height)
+        .flat_map(|_| (0..SIZE.width).map(&texel))
+        .flatten()
+        .flatten()
+        .collect();
+
+    Frame {
+        resolution: SIZE,
+        format: DrmFourcc::from_code(fourcc),
+        color,
+        timestamp: Timestamp::ZERO,
+        buffer: FrameBuffer::Shm {
+            data,
+            stride: SIZE.width * 8,
+        },
+    }
+}
+
+fn linear_light(primaries: ColorPrimaries) -> ColorSpace {
+    ColorSpace {
+        primaries,
+        transfer: TransferFunction::Linear,
+        ..ColorSpace::default()
+    }
+}
+
+fn srgb_code(light: f64, max: f64) -> u32 {
+    let light = light.clamp(0.0, 1.0);
+    let encoded = if light <= 0.003_130_8 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1.0 / 2.4) - 0.055
+    };
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let code = (encoded * max).round() as u32;
+    code
+}
+
 fn xrgb8888(red: u32, green: u32, blue: u32) -> u32 {
     (0xff << 24) | (red << 16) | (green << 8) | blue
 }
@@ -203,6 +247,102 @@ fn a_stream_that_follows_its_source_takes_each_new_description_and_replans() {
     assert_eq!(after_pq, pq);
     assert_eq!(after_sdr, ColorSpace::default());
     assert!(pipeline.route.is_none());
+}
+
+#[test]
+fn linear_light_captures_stream_srgb_coded_in_their_own_primaries() {
+    let mut followed = config(ColorSpace::default(), BitDepth::Ten);
+
+    followed.video.color_mode = rusplay_config::StreamColorMode::Source;
+
+    let Some(mut pipeline) = pipeline(followed) else {
+        return;
+    };
+
+    for primaries in [
+        ColorPrimaries::Bt709,
+        ColorPrimaries::Bt2020,
+        ColorPrimaries::DisplayP3,
+    ] {
+        let linear = linear_light(primaries);
+
+        for light in [-0.5, 0.0, 0.001, 0.18, 0.5, 1.0, 4.0] {
+            #[allow(clippy::cast_possible_truncation)]
+            let half = half::f16::from_f64(light).to_le_bytes();
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let sixteen = ((light.clamp(0.0, 1.0) * 65_535.0).round() as u16).to_le_bytes();
+            let ten = ten_bit_code(light.clamp(0.0, 1.0));
+
+            pipeline.follow_source_color(linear);
+
+            let from_float = luma_row(
+                &mut pipeline,
+                &sixteen_bit_frame(*b"AB4H", linear, |_| [half; 4]),
+            );
+            let from_unorm = luma_row(
+                &mut pipeline,
+                &sixteen_bit_frame(*b"XB48", linear, |_| [sixteen; 4]),
+            );
+            let from_ten_bit = luma_row(
+                &mut pipeline,
+                &frame(*b"XR30", linear, |_| xrgb2101010(ten, ten, ten)),
+            );
+            let expected = srgb_code(light, TEN_BIT_MAX);
+            let expected_ten_bit = srgb_code(f64::from(ten) / TEN_BIT_MAX, TEN_BIT_MAX);
+
+            assert_codes(&from_float, expected, 1, "half float");
+            assert_codes(&from_unorm, expected, 1, "16-bit unorm");
+            assert_codes(&from_ten_bit, expected_ten_bit, 1, "10-bit unorm");
+        }
+
+        assert_eq!(
+            pipeline.config.video.color,
+            ColorSpace {
+                transfer: TransferFunction::Srgb,
+                ..linear
+            }
+        );
+    }
+}
+
+#[test]
+fn linear_white_is_reference_white_where_scrgb_one_is_eighty_nits() {
+    let Some(mut pipeline) = pipeline(config(pq_bt2020(), BitDepth::Ten)) else {
+        return;
+    };
+    let one = half::f16::ONE.to_le_bytes();
+    let reference_white = f64::from(rusplay_core::HdrLevels::BT2408_REFERENCE_WHITE_NITS);
+
+    let linear = luma_row(
+        &mut pipeline,
+        &sixteen_bit_frame(*b"AB4H", linear_light(ColorPrimaries::Bt709), |_| [one; 4]),
+    );
+    let scrgb = luma_row(
+        &mut pipeline,
+        &sixteen_bit_frame(*b"AB4H", pq_bt2020(), |_| [one; 4]),
+    );
+
+    assert_codes(
+        &linear,
+        ten_bit_code(pq_from_nits(reference_white)),
+        1,
+        "linear",
+    );
+    assert_codes(&scrgb, ten_bit_code(pq_from_nits(80.0)), 1, "scrgb");
+}
+
+#[test]
+fn a_sixteen_bit_capture_in_the_stream_encoding_keeps_its_codes() {
+    let Some(mut pipeline) = pipeline(config(pq_bt2020(), BitDepth::Ten)) else {
+        return;
+    };
+
+    let grey = luma_row(
+        &mut pipeline,
+        &sixteen_bit_frame(*b"XB48", pq_bt2020(), |_| [33_312_u16.to_le_bytes(); 4]),
+    );
+
+    assert_codes(&grey, 520, 0, "grey");
 }
 
 #[test]

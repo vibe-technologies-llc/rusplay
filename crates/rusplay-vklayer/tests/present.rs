@@ -32,6 +32,7 @@ const FIRST_FRAME_DEADLINE: Duration = Duration::from_secs(10);
 const MAGENTA: [f32; 4] = [1.0, 0.0, 1.0, 1.0];
 const MAGENTA_EIGHT_BIT: [u8; 4] = [255, 0, 255, 255];
 const MAGENTA_TEN_BIT: [u8; 4] = 0xFFF0_03FFu32.to_le_bytes();
+const MAGENTA_SIXTEEN_BIT: [u8; 8] = [0xFF, 0xFF, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF];
 const MAGENTA_HALF_FLOAT: [u8; 8] = [0x00, 0x3C, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x3C];
 
 enum Missing {
@@ -696,5 +697,61 @@ fn an_scrgb_swapchain_arrives_as_half_float() {
         texel: &MAGENTA_HALF_FLOAT,
         primaries: ColorPrimaries::Bt2020,
         transfer: TransferFunction::Pq,
+    });
+}
+
+#[test]
+fn a_sixteen_bit_unorm_swapchain_keeps_its_sixteen_bits() {
+    capture_case(&Case {
+        surface: vk::SurfaceFormatKHR {
+            format: vk::Format::R16G16B16A16_UNORM,
+            color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR,
+        },
+        dmabuf: DmaBufFormat::Xbgr16161616,
+        texel: &MAGENTA_SIXTEEN_BIT,
+        primaries: ColorPrimaries::Bt709,
+        transfer: TransferFunction::Srgb,
+    });
+}
+
+#[test]
+fn a_linear_bt709_swapchain_arrives_as_linear_half_float() {
+    capture_case(&Case {
+        surface: vk::SurfaceFormatKHR {
+            format: vk::Format::R16G16B16A16_SFLOAT,
+            color_space: vk::ColorSpaceKHR::BT709_LINEAR_EXT,
+        },
+        dmabuf: DmaBufFormat::Abgr16161616f,
+        texel: &MAGENTA_HALF_FLOAT,
+        primaries: ColorPrimaries::Bt709,
+        transfer: TransferFunction::Linear,
+    });
+}
+
+#[test]
+fn a_linear_bt2020_swapchain_arrives_as_linear_sixteen_bit_unorm() {
+    capture_case(&Case {
+        surface: vk::SurfaceFormatKHR {
+            format: vk::Format::R16G16B16A16_UNORM,
+            color_space: vk::ColorSpaceKHR::BT2020_LINEAR_EXT,
+        },
+        dmabuf: DmaBufFormat::Xbgr16161616,
+        texel: &MAGENTA_SIXTEEN_BIT,
+        primaries: ColorPrimaries::Bt2020,
+        transfer: TransferFunction::Linear,
+    });
+}
+
+#[test]
+fn a_linear_display_p3_swapchain_arrives_as_linear_ten_bit() {
+    capture_case(&Case {
+        surface: vk::SurfaceFormatKHR {
+            format: vk::Format::A2B10G10R10_UNORM_PACK32,
+            color_space: vk::ColorSpaceKHR::DISPLAY_P3_LINEAR_EXT,
+        },
+        dmabuf: DmaBufFormat::Xbgr2101010,
+        texel: &MAGENTA_TEN_BIT,
+        primaries: ColorPrimaries::DisplayP3,
+        transfer: TransferFunction::Linear,
     });
 }

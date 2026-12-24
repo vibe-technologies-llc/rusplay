@@ -56,6 +56,10 @@ swapchain keeps all of its bits.
 - Host to layer: `Formats { fourcc, modifiers }` once per format it can import (the GPU's
   `DmaBufImporter::modifiers`, never the implicit modifier), then `Ready`, then
   `Release { generation, slot }` whenever a frame's `BufferLease` drops.
+- `Swapchain` carries the raw `VkColorSpaceKHR` value and the raw fourcc, so a colour space or a
+  format learnt later needs no new `PROTOCOL_VERSION`: a layer that predates it already sends it,
+  a host that predates it reads the space as `Other` and refuses it, and never announces the
+  format, which the layer reports as `FormatRefused`.
 - A generation is one set of export buffers: a swapchain's, rebuilt when its size or format
   changes or the host reconnects with other formats. Slots are `FREE` or `HELD`; the layer copies
   only into a free slot whose fence has signalled. There are eight slots (`SLOTS`, the protocol's
@@ -76,7 +80,8 @@ swapchain keeps all of its bits.
   them it is created as the game asked, uncaptured. Swapchains get `TRANSFER_SRC` added when the
   surface allows it, else the original request.
 - Formats (`format.rs`): `B8G8R8A8` (UNORM or SRGB) is `XR24`, `R8G8B8A8` `XB24`,
-  `A2R10G10B10` `XR30`, `A2B10G10R10` `XB30`, `R16G16B16A16_SFLOAT` `AB4H`. The export image's
+  `A2R10G10B10` `XR30`, `A2B10G10R10` `XB30`, `R16G16B16A16_UNORM` `XB48`,
+  `R16G16B16A16_SFLOAT` `AB4H`. The export image's
   modifier is the first of the device's `TRANSFER_DST` modifiers that the host can import and the
   driver can export.
 - Per present: the submit waits the game's semaphores at `TRANSFER`, moves the swapchain image to
@@ -117,7 +122,16 @@ swapchain keeps all of its bits.
 - Colour (`describe`, pure): sRGB → BT.709 sRGB, `BT709_NONLINEAR` → BT.709/BT.709,
   `DISPLAY_P3_NONLINEAR` → Display P3 sRGB, `HDR10_ST2084` → BT.2020 PQ, `HDR10_HLG` → BT.2020
   HLG, all full range; `EXTENDED_SRGB_LINEAR` with `AB4H` → BT.2020 PQ, because the host's
-  `ScrgbEncoder` turns scRGB into PQ (as for Windows desktop capture). HDR metadata becomes
+  `ScrgbEncoder` turns scRGB into PQ (as for Windows desktop capture). `BT709_LINEAR`,
+  `BT2020_LINEAR` and `DISPLAY_P3_LINEAR` → their own primaries with `TransferFunction::Linear`,
+  in every format, and are SDR: 1.0 is the reference white, the same white as an sRGB 1.0, and
+  HDR metadata is ignored. The Vulkan spec says only "encoded using a linear transfer function"
+  for them and gives no luminance; Mesa tags such a surface `ext_linear` with the protocol's
+  default luminances (primary volume maximum and reference white both 80 cd/m²) and no extended
+  range, and the compositor anchors reference white to reference white. Values outside 0..1,
+  which FP16 can hold, are therefore out of range and clamp when the frame is coded.
+  `EXTENDED_SRGB_LINEAR` is the one linear space read as absolute: it is Windows scRGB (Mesa uses
+  `create_windows_scrgb` for it), 1.0 is 80 cd/m² and values above 1 are highlights. HDR metadata becomes
   `HdrLevels::mastering`/`content_light` when valid, otherwise the configured levels stay.
   `PASS_THROUGH` is first read by `interpret_pass_through` under `capture.game.pass_through`
   (`wine`, the default, or `refuse`). Wine's Wayland driver (Proton 11, HDR on unless
@@ -127,8 +141,8 @@ swapchain keeps all of its bits.
   `HDR10_ST2084`, `AB4H` as `EXTENDED_SRGB_LINEAR` and an 8-bit one as sRGB; `refuse` refuses
   pass-through like any unmodelled space. Witcher 3 (vkd3d-proton) presents `XR30` pass-through
   in HDR. The host prints each connection and each swapchain's format, colour space and outcome
-  to stderr. Any other pairing (linear BT.709/BT.2020/P3, pass-through under `refuse`, scRGB in a UNORM format, FP16 in sRGB)
-  is refused: the frame is released at once and counted in `refused`.
+  to stderr. Any other pairing (Adobe RGB, pass-through under `refuse` or in `XB48`,
+  whose coding nothing names, scRGB in a UNORM format, FP16 in sRGB) is refused: the frame is released at once and counted in `refused`.
 - `GameSwitch` (with the `pipewire` feature) wraps the lead display's PipeWire source in
   `feed_from_session` when `capture.game.enabled` (default on). With `capture.game.fullscreen_only`
   (default on) a game frame counts only when its size equals the latest desktop frame's (the
@@ -144,8 +158,13 @@ swapchain keeps all of its bits.
   the encoder with a keyframe through the existing resize and `color_mode = "source"` paths.
 - `capture.game.socket` overrides the socket address. A second host on the same socket fails to start
   with `GameListen` (the socket is live); turn `capture.game.enabled` off on one of them.
-- `AB4H` imports as `DmaBufFormat::Abgr16161616f` (`Rgba16Float`) and goes through `ScrgbEncoder`
-  before the route, the fence staged for that submit (`fenced_upstream`).
+- `AB4H` imports as `DmaBufFormat::Abgr16161616f` (`Rgba16Float`) and, unless its transfer is
+  `Linear`, goes through `ScrgbEncoder` before the route, the fence staged for that submit
+  (`fenced_upstream`). `XB48` imports as `DmaBufFormat::Xbgr16161616` (`Rgba16Unorm`).
+- A stream that follows its source never carries linear light, which would band in the shadows at
+  8 or 10 bits: `follow_source_color` takes `ColorSpace::perceptually_coded`, the same primaries
+  with the sRGB transfer, and the ordinary route codes it (no extra pass). A linear BT.709 game
+  over an sRGB desktop therefore keeps the encoder open across a switch.
 
 ## Limits
 
@@ -168,6 +187,6 @@ swapchain keeps all of its bits.
   uplifted `target/debug/librusplay_vklayer.so`, so a path search loads a stale layer), then loads it explicitly (a temporary manifest,
   `VK_LAYER_PATH`, implicit layers disabled) into a Vulkan app presenting to a
   `VK_EXT_headless_surface` swapchain, receives the frame through `GameCapture`, imports it with
-  `DmaBufImporter` and reads the cleared colour back. The 10-bit sRGB, HDR10 and scRGB cases skip
+  `DmaBufImporter` and reads the cleared colour back. The 10-bit, 16-bit, HDR10, scRGB and linear cases skip
   visibly where the surface does not offer them, which Mesa's headless WSI does not (it has 8-bit
   sRGB only); a GPU-less machine skips them all.

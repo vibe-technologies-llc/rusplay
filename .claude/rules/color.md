@@ -32,8 +32,9 @@ clips per channel.
   any particular display, because it doesn't know the display. BT.2020 PQ 10-bit stays BT.2020
   PQ 10-bit on the wire. The one exception is a stream configured to a smaller space than the
   source (for example 8-bit BT.709 for a client that asked for it). The host then maps with the
-  same GPU stages the client uses. An `All` composite of displays with different descriptions is
-  converted display by display into one canvas description wide enough to hold them all
+  same GPU stages the client uses. A linear light source keeps its primaries but streams with the
+  sRGB transfer (`ColorSpace::perceptually_coded`), since linear codes band at 8 and 10 bits. An
+  `All` composite of displays with different descriptions is converted display by display into one canvas description wide enough to hold them all
   (`canvas.rs`, `host.md`), never narrowed to one of them.
 - **The stream is self-describing.** The colour description and HDR metadata go in the protocol's
   stream description (`ControlMessage::StreamFormat`, `.claude/rules/networking.md`) and in the

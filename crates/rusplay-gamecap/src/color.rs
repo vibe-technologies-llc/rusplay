@@ -2,8 +2,11 @@
 pub enum SurfaceColor {
     SrgbNonlinear,
     DisplayP3Nonlinear,
+    DisplayP3Linear,
     ExtendedSrgbLinear,
+    Bt709Linear,
     Bt709Nonlinear,
+    Bt2020Linear,
     Hdr10St2084,
     Hdr10Hlg,
     PassThrough,
@@ -14,7 +17,10 @@ impl SurfaceColor {
     const SRGB_NONLINEAR: i32 = 0;
     const DISPLAY_P3_NONLINEAR: i32 = 1_000_104_001;
     const EXTENDED_SRGB_LINEAR: i32 = 1_000_104_002;
+    const DISPLAY_P3_LINEAR: i32 = 1_000_104_003;
+    const BT709_LINEAR: i32 = 1_000_104_005;
     const BT709_NONLINEAR: i32 = 1_000_104_006;
+    const BT2020_LINEAR: i32 = 1_000_104_007;
     const HDR10_ST2084: i32 = 1_000_104_008;
     const HDR10_HLG: i32 = 1_000_104_010;
     const PASS_THROUGH: i32 = 1_000_104_013;
@@ -24,7 +30,10 @@ impl SurfaceColor {
             Self::SRGB_NONLINEAR => Self::SrgbNonlinear,
             Self::DISPLAY_P3_NONLINEAR => Self::DisplayP3Nonlinear,
             Self::EXTENDED_SRGB_LINEAR => Self::ExtendedSrgbLinear,
+            Self::DISPLAY_P3_LINEAR => Self::DisplayP3Linear,
+            Self::BT709_LINEAR => Self::Bt709Linear,
             Self::BT709_NONLINEAR => Self::Bt709Nonlinear,
+            Self::BT2020_LINEAR => Self::Bt2020Linear,
             Self::HDR10_ST2084 => Self::Hdr10St2084,
             Self::HDR10_HLG => Self::Hdr10Hlg,
             Self::PASS_THROUGH => Self::PassThrough,
@@ -37,7 +46,10 @@ impl SurfaceColor {
             Self::SrgbNonlinear => Self::SRGB_NONLINEAR,
             Self::DisplayP3Nonlinear => Self::DISPLAY_P3_NONLINEAR,
             Self::ExtendedSrgbLinear => Self::EXTENDED_SRGB_LINEAR,
+            Self::DisplayP3Linear => Self::DISPLAY_P3_LINEAR,
+            Self::Bt709Linear => Self::BT709_LINEAR,
             Self::Bt709Nonlinear => Self::BT709_NONLINEAR,
+            Self::Bt2020Linear => Self::BT2020_LINEAR,
             Self::Hdr10St2084 => Self::HDR10_ST2084,
             Self::Hdr10Hlg => Self::HDR10_HLG,
             Self::PassThrough => Self::PASS_THROUGH,
@@ -110,7 +122,10 @@ mod tests {
             SurfaceColor::SrgbNonlinear,
             SurfaceColor::DisplayP3Nonlinear,
             SurfaceColor::ExtendedSrgbLinear,
+            SurfaceColor::DisplayP3Linear,
+            SurfaceColor::Bt709Linear,
             SurfaceColor::Bt709Nonlinear,
+            SurfaceColor::Bt2020Linear,
             SurfaceColor::Hdr10St2084,
             SurfaceColor::Hdr10Hlg,
             SurfaceColor::PassThrough,

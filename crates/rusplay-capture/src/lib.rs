@@ -34,7 +34,8 @@ pub use crate::{
         CursorTracker, CursorUpdate,
     },
     desktop::{
-        DESKTOP_FOURCC, OutputColor, PointerKind, PointerShape, SCRGB_FOURCC, bytes_per_pixel,
+        DESKTOP_FOURCC, OutputColor, PointerKind, PointerShape, SCRGB_FOURCC, UNORM16_FOURCC,
+        bytes_per_pixel,
     },
     error::CaptureError,
     handoff::{Publisher, Received, Signal, Subscriber, latest},

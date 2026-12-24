@@ -15,7 +15,7 @@ use rusplay_capture::{Frame, FrameBuffer, OutputRequest, SCRGB_FOURCC, ShmFallba
 use rusplay_config::{Config, StreamColorMode};
 use rusplay_core::{
     ChromaSiting, Codec, CodecFormat, ColorPrimaries, ColorSpace, EncodedFrame, FormatSet,
-    FrameRate, PixelFormat, Resolution, Timestamp,
+    FrameRate, PixelFormat, Resolution, Timestamp, TransferFunction,
 };
 use rusplay_encode::{OutputIndex, Recovery, VideoEncoder, input::fourcc_for};
 use rusplay_protocol::StreamDescription;
@@ -152,6 +152,10 @@ pub(crate) trait VideoPipeline {
     fn take_sample(&mut self) -> Option<Sample> {
         None
     }
+}
+
+fn carries_scrgb(frame: &Frame) -> bool {
+    frame.format == SCRGB_FOURCC && frame.color.transfer != TransferFunction::Linear
 }
 
 struct Upload {
@@ -530,7 +534,7 @@ impl GpuPipeline {
             extent(frame.resolution),
         );
 
-        if frame.format == SCRGB_FOURCC {
+        if carries_scrgb(frame) {
             let mut commands =
                 self.gpu
                     .device
@@ -598,7 +602,7 @@ impl GpuPipeline {
 
     #[cfg(target_os = "linux")]
     fn scrgb_import(&mut self, slot: usize, frame: &Frame, mut imported: Source) -> Source {
-        if frame.format != SCRGB_FOURCC {
+        if !carries_scrgb(frame) {
             return imported;
         }
 
@@ -652,7 +656,7 @@ impl GpuPipeline {
                     label: Some("rusplay-host-shared-import"),
                 });
 
-        let source = if frame.format == SCRGB_FOURCC {
+        let source = if carries_scrgb(frame) {
             self.encode_scrgb(slot, frame, view, &mut commands)
         } else {
             let format = shared.format();
@@ -777,7 +781,9 @@ impl GpuPipeline {
         Ok(None)
     }
 
-    fn follow_source_color(&mut self, color: ColorSpace) {
+    fn follow_source_color(&mut self, source: ColorSpace) {
+        let color = source.perceptually_coded();
+
         if self.config.video.color_mode == StreamColorMode::Source
             && self.config.video.color != color
         {

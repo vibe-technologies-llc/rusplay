@@ -139,6 +139,17 @@ impl ColorSpace {
         self.matrix
             .unwrap_or_else(|| MatrixCoefficients::for_primaries(self.primaries))
     }
+
+    #[must_use]
+    pub const fn perceptually_coded(self) -> Self {
+        match self.transfer {
+            TransferFunction::Linear => Self {
+                transfer: TransferFunction::Srgb,
+                ..self
+            },
+            _ => self,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +169,31 @@ mod tests {
 
         assert_eq!(bt2020.matrix_coefficients(), MatrixCoefficients::Bt2020Ncl);
         assert_eq!(overridden.matrix_coefficients(), MatrixCoefficients::Bt709);
+    }
+
+    #[test]
+    fn only_linear_light_changes_when_coded_perceptually() {
+        for transfer in TransferFunction::ALL {
+            let color = ColorSpace {
+                primaries: ColorPrimaries::Bt2020,
+                transfer,
+                ..ColorSpace::default()
+            };
+
+            let coded = color.perceptually_coded();
+            let expected = match transfer {
+                TransferFunction::Linear => TransferFunction::Srgb,
+                other => other,
+            };
+
+            assert_eq!(
+                coded,
+                ColorSpace {
+                    transfer: expected,
+                    ..color
+                }
+            );
+        }
     }
 
     #[test]
