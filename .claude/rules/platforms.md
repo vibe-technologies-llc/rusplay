@@ -148,5 +148,4 @@ macOS is outstanding work, listed under `# Windows and macOS` in `docs/FEATURES.
     under Wine with `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine cargo xwin test`.
   - On macOS the app cannot be cross-checked from Linux, because gpui's Metal shader build
     script only runs on a Mac.
-- **Nothing here has run on a real Windows or macOS machine**: `client-windows-macos-hardware-run`
-  and `host-windows-live-check` in `docs/FEATURES.md`.
+- **Nothing here has run on a real Windows or macOS machine**.

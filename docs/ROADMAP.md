@@ -9,6 +9,10 @@ Outstanding work, split by kind. Finished items are deleted, not ticked off.
 | [PERFORMANCE.md](PERFORMANCE.md) | Latency, throughput and quality work on paths that already function |
 | [QUALITY.md](QUALITY.md) | Tests, structure, tooling and documentation that change no behaviour |
 
+## Next
+
+`video-packed-444` in [FEATURES.md](FEATURES.md) is the first item to do.
+
 ## Item format
 
 ```markdown

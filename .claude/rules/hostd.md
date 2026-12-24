@@ -167,6 +167,6 @@ paths:
   `cargo nextest run -p rusplay-hostd --features pipewire,svt-av1 --test nested --run-ignored only`.
   `rusplay-client`, `wayland-client` and the Plasma and xdg protocol bindings are dev-dependencies
   of the daemon for these tests only. They show a nested virtual backend over loopback; none of it
-  is a second machine or a real display (`hostd-service-live-check`).
+  is a second machine or a real display.
 
 Control connections require the effective uid from SO_PEERCRED before parsing requests. The socket parent must be an owned directory without group or other permissions.

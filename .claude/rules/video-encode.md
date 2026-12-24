@@ -655,7 +655,7 @@ paths:
   with `size` as the allocation size (`OpaqueFdTooShort` below the planes) and
   `CUDA_EXTERNAL_MEMORY_DEDICATED` when `dedicated` (`ExternalMemory::handle_desc`, unit tested);
   its cache key is the exporter's `allocation` id, because every opaque fd of a driver may share
-  one inode. Not run on NVIDIA hardware (`encode-nvenc-hardware`).
+  one inode. Not run on NVIDIA hardware.
 - Output: the bitstream buffer is locked after every picture; `keyframe` is the forced IDR or a
   reported `NV_ENC_PIC_TYPE_IDR`. A keyframe is forced (`FORCEIDR | OUTPUT_SPSPPS`) on the first
   frame and on `request_keyframe`. With `video.resolution` unset the session is initialised on the
@@ -670,7 +670,7 @@ paths:
   colour errors before any library loads). The hardware tests in `tests.rs` (capabilities against
   `open`, keyframes on start and request with the bitstream agreeing, every rate-control mode,
   first-frame resolution, AV1 HDR10 through rav1d) skip visibly without the driver (a failure under `RUSPLAY_REQUIRE_HW=1`); none has run
-  on NVIDIA hardware yet (`encode-nvenc-hardware` in `docs/FEATURES.md`).
+  on NVIDIA hardware yet.
 
 ## Media Foundation (`mediafoundation` feature)
 
@@ -764,7 +764,7 @@ paths:
   x86_64-pc-windows-msvc -p rusplay-encode --features mediafoundation`); `capabilities` against
   `open`, keyframes on start and on request, every rate control and first-frame resolution need a
   hardware transform and skip visibly without one (failing under `RUSPLAY_REQUIRE_HW=1`). None has
-  run on Windows hardware yet (`host-windows-encode` in `docs/FEATURES.md`).
+  run on Windows hardware yet.
 
 ## Device input
 

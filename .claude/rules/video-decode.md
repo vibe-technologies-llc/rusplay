@@ -380,8 +380,7 @@ paths:
   `Malformed`, as on VAAPI.
 - Unit tests need no NVIDIA hardware: layouts, the format and capability mapping, plane layout,
   deinterleaving and shifting, buffer recycling, colour from the fixtures and an injected HEVC
-  mastering SEI, and the missing-library error. Everything that talks to the driver is unverified
-  until `decode-nvdec-hardware` in `docs/FEATURES.md`.
+  mastering SEI, and the missing-library error. Everything that talks to the driver is unverified.
 
 ## Media Foundation (`mediafoundation` feature, Windows)
 
@@ -426,7 +425,7 @@ paths:
   `DecodeError::MediaFoundation { call: MediaFoundationCall, source }`, a missing adapter
   `AdapterMissing`. `tests/media_foundation.rs` decodes the 8-bit H.264 and HEVC, 10-bit HEVC and
   8 and 10-bit AV1 fixtures on Windows and skips visibly without a device; nothing has run on
-  Windows hardware yet (`client-windows-decode-live-check` in `docs/FEATURES.md`).
+  Windows hardware yet.
 
 ## Fuzzing
 

@@ -323,7 +323,7 @@ paths:
   host on a routed VLAN the client has no interface on is still not found; entering an address by
   hand always works. Pairing is untouched. Only the target computation and the link filter are
   unit tested: the namespaces a live test needs (`veth`) were not available on the development
-  machine (`net-discovery-multi-interface-live-check`).
+  machine.
 
 ## Pairing and encryption
 

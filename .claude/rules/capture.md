@@ -27,8 +27,7 @@ described in `platform-windows-host.md`.
   --virtual` on its own D-Bus with the portal frontend and backend, a client in the same process
   and the shared PipeWire daemon (`crates/rusplay-hostd/tests/nested/`, `hostd.md`). It is the
   virtual backend, loopback and no display: nothing here is a statement about a real output, a
-  real GPU scanout or a second machine, and Mutter has not been run
-  (`capture-virtual-output-live` in `docs/FEATURES.md`).
+  real GPU scanout or a second machine, and Mutter has not been run.
   - `AvailableSourceTypes` is 7 (monitor, window and virtual), so the virtual bit is there.
   - The portal still shows its `Screen Sharing Requested` dialog for a virtual source;
     xdg-desktop-portal-kde does not skip it. Once the restore token is saved a restart skips it.
@@ -114,8 +113,8 @@ described in `platform-windows-host.md`.
   frame in its single-slot handoff (one buffer of the four it asked for). `pw_stream_set_active`
   would save the compositor's copy, but nothing makes a producer send a frame when a stream is made
   active again, so a static display switched to would show its stale picture until something
-  draws on it; whether KWin and Mutter do send one is part of `capture-multi-display-live` in
-  `docs/FEATURES.md`. Capture builds on `core` and `config` only, so it never applies
+  draws on it; whether KWin and Mutter do send one has not been
+  checked. Capture builds on `core` and `config` only, so it never applies
   `rusplay-priority` itself: the host passes the hook (`priority.md`, `host.md`).
 - Frames cross threads through `handoff::latest`, a single-slot mailbox: a new frame replaces an
   unconsumed one (counted by `superseded_frames`), so the consumer always gets the newest frame

@@ -145,8 +145,8 @@ capture"); this file records only what differs on Windows and why.
   `CreateTargetForHwnd(hwnd, topmost = true)`, so its own content is composed above child
   windows. The app therefore sets `GPUI_DISABLE_DIRECT_COMPOSITION=1` at start unless the
   environment already names it (`rusplay-app` `main.rs`), so gpui presents a flip-model swapchain
-  to its `HWND` and the DWM composes the child above it. Whether that holds on a real machine is
-  part of `client-windows-macos-hardware-run`; a user value of `0` brings the occlusion back.
+  to its `HWND` and the DWM composes the child above it. Whether that holds on a real machine has
+  not been checked; a user value of `0` brings the occlusion back.
 - The swapchain presents with no feedback, so `latency` and `smooth` pacing degrade to
   submit-on-arrival.
 - The display is queried and followed (`color.output.query_display`, on by default):
@@ -157,4 +157,4 @@ capture"); this file records only what differs on Windows and why.
   `DisplayImage` only when it differs; the presenter swaps the swapchain through `OutputChoice` as
   on Wayland. Polling, rather than `WM_DISPLAYCHANGE` on the subclassed window, keeps the follower
   off the app's window procedure and also sees SDR white level changes, which send no message.
-  `stop` drops its channel and joins it. Unverified on hardware: `client-windows-hdr-live-check`.
+  `stop` drops its channel and joins it. Unverified on hardware.

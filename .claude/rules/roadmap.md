@@ -1,8 +1,10 @@
 # Roadmap
 
-- `docs/ROADMAP.md` is only an index of the list files and the item format. The lists are
-  `docs/FEATURES.md`, `docs/BUGS.md`, `docs/PERFORMANCE.md` and `docs/QUALITY.md`. A new kind of
+- `docs/ROADMAP.md` is only an index of the list files, the pinned item and the item format. The
+  lists are `docs/FEATURES.md`, `docs/BUGS.md`, `docs/PERFORMANCE.md` and `docs/QUALITY.md`. A new kind of
   work gets a new list file and an index row.
+- `## Next` in `docs/ROADMAP.md` pins the item to do first by its id, which also leads its category.
+  The commit that deletes that item removes the section or pins another.
 - Each list is a set of `# Category` headings, and under each one bullet per item:
 
   ```markdown

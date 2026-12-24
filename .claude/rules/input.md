@@ -383,8 +383,7 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   (`protocol.rs` tests, source and version in `dependencies.md`); the mappings, the pool rules,
   the desktop mapping, touch frames and the injector's `INPUT` layouts are unit tests that run
   under Wine. The live bus test plugs, reports and unplugs both targets and skips visibly through
-  `hardware.rs` without the driver. Nothing here has run on a real Windows machine:
-  `host-windows-input` in `docs/FEATURES.md` lists what that run has to confirm.
+  `hardware.rs` without the driver. Nothing here has run on a real Windows machine.
 
 ## Client capture
 
