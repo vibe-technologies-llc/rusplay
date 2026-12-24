@@ -30,7 +30,7 @@ use crate::{
     control::{ControlLinks, ControlStage, HintPolicy, LinkTestLimits},
     cursor::{self, CursorLinks},
     encode::{self, EncodeLinks, PipelineFactory, QualityTiming},
-    input::{self, InputFeed, InputLinks},
+    input::{InputFeed, InputLinks},
     microphone::{self, MicrophoneLinks, MicrophoneOutputFactory, default_microphone_output},
     negotiate::{NegotiatedFormat, StreamChoice},
     outbox::ControlOutbox,
@@ -312,12 +312,12 @@ impl HostSession {
         if let Some(feed) = &self.input {
             let links = InputLinks {
                 shared: Arc::clone(&shared),
-                feed: Arc::clone(feed),
                 datagrams: input_datagrams,
                 outbox: Arc::clone(&outbox),
             };
+            let feed = Arc::clone(feed);
 
-            stream.spawn(Stage::Input, move || input::run(&links))?;
+            stream.spawn(Stage::Input, move || feed.serve(links))?;
         }
 
         let (output, queue) = mpsc::sync_channel(SEND_QUEUE_FRAMES);
@@ -423,13 +423,12 @@ fn send_options(config: &Config) -> SendOptions {
 const fn thread_role(stage: Stage) -> Option<ThreadRole> {
     match stage {
         Stage::Encode | Stage::Control => Some(ThreadRole::Frame),
-        Stage::Capture
-        | Stage::Send
-        | Stage::Audio
-        | Stage::Microphone
-        | Stage::Input
-        | Stage::Probe => Some(ThreadRole::TimerDriven),
-        Stage::Cursor => None,
+
+        Stage::Capture | Stage::Send | Stage::Audio | Stage::Microphone | Stage::Probe => {
+            Some(ThreadRole::TimerDriven)
+        }
+
+        Stage::Cursor | Stage::Input => None,
     }
 }
 
@@ -575,23 +574,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_stage_on_the_frame_and_input_paths_is_tuned() {
+    fn every_stage_on_the_frame_path_is_tuned() {
         assert_eq!(thread_role(Stage::Encode), Some(ThreadRole::Frame));
         assert_eq!(thread_role(Stage::Control), Some(ThreadRole::Frame));
 
-        for timed in [
-            Stage::Capture,
-            Stage::Send,
-            Stage::Audio,
-            Stage::Microphone,
-            Stage::Input,
-        ] {
+        for timed in [Stage::Capture, Stage::Send, Stage::Audio, Stage::Microphone] {
             assert_eq!(thread_role(timed), Some(ThreadRole::TimerDriven));
         }
     }
 
     #[test]
-    fn the_cursor_stage_keeps_the_default_scheduling() {
+    fn the_cursor_stage_and_the_wait_for_the_injector_keep_the_default_scheduling() {
         assert_eq!(thread_role(Stage::Cursor), None);
+        assert_eq!(thread_role(Stage::Input), None);
     }
 }

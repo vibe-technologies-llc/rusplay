@@ -223,9 +223,12 @@ fn open_gpu() -> Option<Gpu> {
 
 fn bind_host(config: Config, dir: &TempDir, input: &RecordedInput) -> Arc<HostSession> {
     let store = PeerStore::open(dir.path().join("paired-clients")).unwrap();
+    let input = input.clone();
+    let injector = InputFeed::spawn(&config.network, move || Ok(input)).unwrap();
+
     let session = HostSession::bind(config, store)
         .unwrap()
-        .with_input(InputFeed::new(input.clone()))
+        .with_input(injector)
         .with_audio_source(Arc::new(|config| {
             let samples = config.opus.frame_duration.samples_at(config.sample_rate);
             let nanos = samples as u64 * 1_000_000_000 / u64::from(config.sample_rate.hz());

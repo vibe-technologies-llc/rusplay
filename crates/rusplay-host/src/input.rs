@@ -8,7 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use parking_lot::{Mutex, MutexGuard};
 use rusplay_config::NetworkConfig;
 use rusplay_input::{HeldInput, InputError, InputEvent, InputRecord, PadFeedback, StateRecord};
 use rusplay_net::NetError;
@@ -16,16 +15,22 @@ use rusplay_priority::{ThreadRole, ThreadTuning};
 use rusplay_protocol::{ControlMessage, InputAdmission, InputPacket, InputRecords, InputSequence};
 
 use crate::{
-    HostError, Stage, datagrams::ForwardedDatagram, outbox::ControlOutbox, shared::Shared,
+    HostError, Stage,
+    datagrams::ForwardedDatagram,
+    outbox::ControlOutbox,
+    shared::{Shared, StopOnDrop},
     tuning::TuningRefusals,
 };
 
 const SERVICE_INTERVAL: Duration = Duration::from_millis(4);
 const MAX_BATCH_EVENTS: usize = 128;
 const IDLE_SERVICE_INTERVAL: Duration = Duration::from_millis(50);
-const INJECT_TIMEOUT: Duration = Duration::from_millis(250);
+const STALLED_INJECTOR_WAIT: Duration = Duration::from_millis(250);
 const INJECTOR_THREAD: &str = "rusplay-host-injector";
 const INJECTOR_ROLE: ThreadRole = ThreadRole::Frame;
+const INJECTOR_PANICKED: HostError = HostError::StagePanicked {
+    stage: Stage::Input,
+};
 
 pub trait InputTarget {
     fn inject(&mut self, event: InputEvent) -> Result<(), InputError>;
@@ -39,35 +44,31 @@ pub trait InputTarget {
 }
 
 pub struct InputFeed {
-    target: Mutex<Box<dyn InputTarget + Send>>,
+    sessions: Sender<InputSession>,
     refusals: TuningRefusals,
 }
 
 impl InputFeed {
-    pub fn new(target: impl InputTarget + Send + 'static) -> Arc<Self> {
-        Self::tuned(target, TuningRefusals::default())
-    }
-
-    pub(crate) fn tuned(
-        target: impl InputTarget + Send + 'static,
-        refusals: TuningRefusals,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            target: Mutex::new(Box::new(target)),
-            refusals,
-        })
-    }
-
     pub fn spawn<T, F>(network: &NetworkConfig, build: F) -> Result<Arc<Self>, HostError>
     where
         T: InputTarget + 'static,
         F: FnOnce() -> Result<T, HostError> + Send + 'static,
     {
-        let (requests, request_queue) = mpsc::channel();
-        let (reply_sender, replies) = mpsc::channel();
+        Self::tallying(network, TuningRefusals::default(), build)
+    }
+
+    pub(crate) fn tallying<T, F>(
+        network: &NetworkConfig,
+        refusals: TuningRefusals,
+        build: F,
+    ) -> Result<Arc<Self>, HostError>
+    where
+        T: InputTarget + 'static,
+        F: FnOnce() -> Result<T, HostError> + Send + 'static,
+    {
+        let (sessions, waiting) = mpsc::channel();
         let (ready_sender, ready) = mpsc::channel();
         let tuning = ThreadTuning::from_config(network);
-        let refusals = TuningRefusals::default();
         let tally = refusals.clone();
 
         thread::Builder::new()
@@ -78,7 +79,7 @@ impl InputFeed {
                 match build() {
                     Ok(target) => {
                         ready_sender.send(Ok(())).ok();
-                        serve_requests(target, &request_queue, &reply_sender);
+                        serve_sessions(target, &waiting);
                     }
 
                     Err(error) => {
@@ -92,23 +93,21 @@ impl InputFeed {
             })?;
 
         match ready.recv() {
-            Ok(Ok(())) => Ok(Self::tuned(
-                RemoteTarget {
-                    requests,
-                    replies,
-                    next_id: 0,
-                },
-                refusals,
-            )),
+            Ok(Ok(())) => Ok(Arc::new(Self { sessions, refusals })),
             Ok(Err(error)) => Err(error),
-            Err(_) => Err(HostError::StagePanicked {
-                stage: Stage::Input,
-            }),
+            Err(_) => Err(INJECTOR_PANICKED),
         }
     }
 
-    pub(crate) fn target(&self) -> MutexGuard<'_, Box<dyn InputTarget + Send>> {
-        self.target.lock()
+    pub(crate) fn serve(&self, links: InputLinks) -> Result<(), HostError> {
+        let (finished, outcome) = mpsc::channel();
+        let shared = Arc::clone(&links.shared);
+
+        self.sessions
+            .send(InputSession { links, finished })
+            .map_err(|_| INJECTOR_PANICKED)?;
+
+        wait_for_injector(&shared, &outcome)
     }
 
     pub(crate) fn thread_priority_failures(&self) -> u64 {
@@ -116,78 +115,53 @@ impl InputFeed {
     }
 }
 
-enum Request {
-    Inject(Vec<InputEvent>),
-    Service,
-}
+fn wait_for_injector(
+    shared: &Shared,
+    outcome: &Receiver<Result<(), HostError>>,
+) -> Result<(), HostError> {
+    let mut stopping = false;
 
-enum Reply {
-    Injected(Vec<Result<(), InputError>>),
-    Serviced {
-        feedback: Vec<PadFeedback>,
-        result: Result<(), InputError>,
-    },
-}
+    loop {
+        match outcome.recv_timeout(STALLED_INJECTOR_WAIT) {
+            Ok(result) => return result,
+            Err(RecvTimeoutError::Disconnected) => return Err(INJECTOR_PANICKED),
 
-struct RemoteTarget {
-    requests: Sender<(u64, Request)>,
-    replies: Receiver<(u64, Reply)>,
-    next_id: u64,
-}
-
-impl RemoteTarget {
-    fn call(&mut self, request: Request) -> Result<Reply, InputError> {
-        self.next_id += 1;
-
-        let id = self.next_id;
-
-        self.requests
-            .send((id, request))
-            .map_err(|_| InputError::SinkClosed)?;
-
-        let deadline = Instant::now() + INJECT_TIMEOUT;
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match self.replies.recv_timeout(remaining) {
-                Ok((answered, reply)) if answered == id => return Ok(reply),
-                Ok(_) => {}
-                Err(_) => return Err(InputError::SinkClosed),
+            Err(RecvTimeoutError::Timeout) if stopping => {
+                shared.counters.input_failures.increment();
+                return Ok(());
             }
+
+            Err(RecvTimeoutError::Timeout) => stopping = shared.stopped(),
         }
     }
 }
 
-impl InputTarget for RemoteTarget {
-    fn inject(&mut self, event: InputEvent) -> Result<(), InputError> {
-        let mut results = Vec::with_capacity(1);
+struct InputSession {
+    links: InputLinks,
+    finished: Sender<Result<(), HostError>>,
+}
 
-        self.inject_batch(&[event], &mut results);
+impl InputSession {
+    fn serve(self, target: &mut dyn InputTarget) {
+        let result = run(&self.links, target);
 
-        results.pop().unwrap_or(Err(InputError::SinkClosed))
+        self.finished.send(result).ok();
     }
+}
 
-    fn inject_batch(&mut self, events: &[InputEvent], results: &mut Vec<Result<(), InputError>>) {
-        results.clear();
-        match self.call(Request::Inject(events.to_vec())) {
-            Ok(Reply::Injected(injected)) => results.extend(injected),
+fn serve_sessions(mut target: impl InputTarget, sessions: &Receiver<InputSession>) {
+    let mut idle = Vec::new();
 
-            Ok(Reply::Serviced { .. }) | Err(_) => {
-                results.extend(events.iter().map(|_| Err(InputError::SinkClosed)));
-            }
-        }
-    }
+    loop {
+        match sessions.recv_timeout(IDLE_SERVICE_INTERVAL) {
+            Ok(session) => session.serve(&mut target),
 
-    fn service(&mut self, feedback: &mut Vec<PadFeedback>) -> Result<(), InputError> {
-        match self.call(Request::Service)? {
-            Reply::Serviced {
-                feedback: commands,
-                result,
-            } => {
-                feedback.extend(commands);
-                result
+            Err(RecvTimeoutError::Timeout) => {
+                idle.clear();
+                target.service(&mut idle).ok();
             }
 
-            Reply::Injected(_) => Err(InputError::SinkClosed),
+            Err(RecvTimeoutError::Disconnected) => return,
         }
     }
 }
@@ -225,42 +199,6 @@ fn control_message(feedback: PadFeedback) -> ControlMessage {
     }
 }
 
-fn serve_requests(
-    mut target: impl InputTarget,
-    requests: &Receiver<(u64, Request)>,
-    replies: &Sender<(u64, Reply)>,
-) {
-    let mut idle = Vec::new();
-
-    loop {
-        match requests.recv_timeout(IDLE_SERVICE_INTERVAL) {
-            Ok((id, Request::Inject(events))) => {
-                let mut results = Vec::with_capacity(events.len());
-
-                target.inject_batch(&events, &mut results);
-                replies.send((id, Reply::Injected(results))).ok();
-            }
-
-            Ok((id, Request::Service)) => {
-                let mut feedback = Vec::new();
-
-                let result = target.service(&mut feedback);
-
-                replies
-                    .send((id, Reply::Serviced { feedback, result }))
-                    .ok();
-            }
-
-            Err(RecvTimeoutError::Timeout) => {
-                idle.clear();
-                target.service(&mut idle).ok();
-            }
-
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-    }
-}
-
 impl fmt::Debug for InputFeed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("InputFeed").finish_non_exhaustive()
@@ -269,21 +207,17 @@ impl fmt::Debug for InputFeed {
 
 pub(crate) struct InputLinks {
     pub shared: Arc<Shared>,
-    pub feed: Arc<InputFeed>,
     pub datagrams: Receiver<ForwardedDatagram>,
     pub outbox: Arc<ControlOutbox>,
 }
 
-pub(crate) fn run(links: &InputLinks) -> Result<(), HostError> {
-    let mut guard = links.feed.target();
-
-    let target: &mut dyn InputTarget = &mut **guard;
+fn run(links: &InputLinks, target: &mut dyn InputTarget) -> Result<(), HostError> {
+    let _stop = StopOnDrop(Arc::clone(&links.shared));
     let mut stage = InputStage::new(&links.shared, &links.outbox);
 
     let result = stage.serve(target, &links.datagrams);
 
     stage.release_all(target);
-    links.shared.stop();
 
     result
 }
@@ -503,7 +437,7 @@ impl<'a> InputStage<'a> {
             counters.input_failures.increment();
         }
 
-        if self.commands.is_empty() {
+        if self.commands.is_empty() || self.shared.stopped() {
             return Ok(());
         }
 
@@ -574,10 +508,11 @@ mod tests {
         net::SocketAddr,
         sync::{
             Arc,
-            atomic::{AtomicUsize, Ordering},
+            atomic::{AtomicBool, AtomicUsize, Ordering},
         },
     };
 
+    use parking_lot::Mutex;
     use rusplay_input::{GamepadButton, GamepadEvent, RumbleCommand};
     use rusplay_net::{ControlChannel, ControlConfig, Transport, TransportOptions};
     use rusplay_protocol::push_input_record;
@@ -656,6 +591,25 @@ mod tests {
 
         fn stage(&self) -> InputStage<'_> {
             InputStage::new(&self.shared, &self.outbox)
+        }
+
+        fn links(&self, datagrams: Receiver<ForwardedDatagram>) -> InputLinks {
+            InputLinks {
+                shared: Arc::clone(&self.shared),
+                datagrams,
+                outbox: Arc::clone(&self.outbox),
+            }
+        }
+
+        fn serve_on(
+            &self,
+            feed: &Arc<InputFeed>,
+            datagrams: Receiver<ForwardedDatagram>,
+        ) -> thread::JoinHandle<Result<(), HostError>> {
+            let feed = Arc::clone(feed);
+            let links = self.links(datagrams);
+
+            thread::spawn(move || feed.serve(links))
         }
 
         fn stats(&self) -> HostStats {
@@ -749,32 +703,107 @@ mod tests {
             })
         })
         .unwrap();
+        let rig = Rig::new();
+        let (sender, datagrams) = mpsc::sync_channel(QUEUE_DATAGRAMS);
 
-        let mut commands = Vec::new();
+        sender
+            .send(forwarded(&rig, 0, &[event(key(30, true))]))
+            .unwrap();
 
-        let outcome = {
-            let mut target = feed.target();
+        let serving = rig.serve_on(&feed, datagrams);
+        let rumbled = wait_until(|| rig.stats().rumble_sent > 0);
 
-            target.inject(key(30, true)).unwrap();
-            target.service(&mut commands)
-        };
+        rig.shared.stop();
+        serving.join().unwrap().unwrap();
 
-        assert!(outcome.is_ok());
-        assert_eq!(*events.lock(), vec![key(30, true)]);
-        assert_eq!(commands, vec![rumble]);
+        assert!(rumbled);
+        assert_eq!(*events.lock(), vec![key(30, true), key(30, false)]);
     }
 
-    struct StallsOnce {
-        stalled: bool,
+    #[test]
+    fn the_feed_serves_one_session_after_another() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&events);
+        let feed = InputFeed::spawn(&untuned(), move || {
+            Ok(ThreadBound {
+                events: recorded,
+                rumble: PadFeedback::Rumble(RumbleCommand::stop(0)),
+                _not_send: PhantomData,
+            })
+        })
+        .unwrap();
+
+        for keycode in [1, 2] {
+            let rig = Rig::new();
+            let datagrams = queued(vec![forwarded(&rig, 0, &[event(key(keycode, true))])]);
+
+            feed.serve(rig.links(datagrams)).unwrap();
+
+            assert!(rig.shared.stopped());
+        }
+
+        assert_eq!(
+            *events.lock(),
+            vec![key(1, true), key(1, false), key(2, true), key(2, false)]
+        );
     }
 
-    impl InputTarget for StallsOnce {
-        fn inject(&mut self, _event: InputEvent) -> Result<(), InputError> {
-            if !self.stalled {
-                self.stalled = true;
-                thread::sleep(INJECT_TIMEOUT + Duration::from_millis(100));
-            }
+    struct Gated {
+        open: Arc<AtomicBool>,
+        events: Arc<Mutex<Vec<InputEvent>>>,
+    }
+
+    impl InputTarget for Gated {
+        fn inject(&mut self, event: InputEvent) -> Result<(), InputError> {
+            self.events.lock().push(event);
+            wait_until(|| self.open.load(Ordering::Acquire));
+
             Ok(())
+        }
+
+        fn service(&mut self, feedback: &mut Vec<PadFeedback>) -> Result<(), InputError> {
+            feedback.push(PadFeedback::Rumble(RumbleCommand::stop(0)));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_session_ends_without_a_stalled_injector_which_lifts_the_held_input_once_it_recovers() {
+        let open = Arc::new(AtomicBool::new(false));
+        let events = Arc::new(Mutex::new(Vec::new()));
+
+        let gated = Gated {
+            open: Arc::clone(&open),
+            events: Arc::clone(&events),
+        };
+        let feed = InputFeed::spawn(&untuned(), move || Ok(gated)).unwrap();
+        let rig = Rig::new();
+        let datagrams = queued(vec![forwarded(&rig, 0, &[event(key(30, true))])]);
+
+        let serving = rig.serve_on(&feed, datagrams);
+        let stalled = wait_until(|| !events.lock().is_empty());
+
+        rig.shared.stop();
+        serving.join().unwrap().unwrap();
+
+        assert!(stalled);
+        assert_eq!(*events.lock(), vec![key(30, true)]);
+        assert_eq!(rig.stats().input_failures, 1);
+
+        open.store(true, Ordering::Release);
+
+        let lifted = wait_until(|| events.lock().len() == 2);
+
+        assert!(lifted);
+        assert_eq!(*events.lock(), vec![key(30, true), key(30, false)]);
+        assert_eq!(rig.stats().rumble_sent, 0);
+    }
+
+    struct Panics;
+
+    impl InputTarget for Panics {
+        fn inject(&mut self, _event: InputEvent) -> Result<(), InputError> {
+            panic!("the target panics")
         }
 
         fn service(&mut self, _feedback: &mut Vec<PadFeedback>) -> Result<(), InputError> {
@@ -783,15 +812,22 @@ mod tests {
     }
 
     #[test]
-    fn a_stalled_injector_times_out_and_its_late_reply_is_not_mistaken_for_the_next() {
-        let feed = InputFeed::spawn(&untuned(), || Ok(StallsOnce { stalled: false })).unwrap();
-        let mut target = feed.target();
+    fn a_panicking_injector_stops_the_session_and_every_later_one() {
+        let feed = InputFeed::spawn(&untuned(), || Ok(Panics)).unwrap();
 
-        let stalled = target.inject(key(30, true));
-        let recovered = target.inject(key(30, false));
+        for _ in 0..2 {
+            let rig = Rig::new();
+            let datagrams = queued(vec![forwarded(&rig, 0, &[event(key(30, true))])]);
 
-        assert!(matches!(stalled, Err(InputError::SinkClosed)));
-        assert!(recovered.is_ok());
+            let result = feed.serve(rig.links(datagrams));
+
+            assert!(matches!(
+                result,
+                Err(HostError::StagePanicked {
+                    stage: Stage::Input
+                })
+            ));
+        }
     }
 
     #[test]
@@ -823,9 +859,12 @@ mod tests {
         let network = network_with_nice(-20);
 
         let feed = InputFeed::spawn(&network, || Ok(Recorder::default())).unwrap();
-        let injected = feed.target().inject(key(30, true));
+        let rig = Rig::new();
+        let datagrams = queued(vec![forwarded(&rig, 0, &[event(key(30, true))])]);
 
-        assert!(injected.is_ok());
+        feed.serve(rig.links(datagrams)).unwrap();
+
+        assert_eq!(rig.stats().input_events, 2);
         assert_eq!(
             feed.thread_priority_failures(),
             refusals_of(&network, INJECTOR_ROLE)
@@ -966,35 +1005,6 @@ mod tests {
         assert_eq!(rig.stats().input_events, 2);
         assert_eq!(rig.stats().input_failures, 1);
         assert_eq!(target.sizes, vec![2, 1]);
-    }
-
-    struct RejectsOdd;
-
-    impl InputTarget for RejectsOdd {
-        fn inject(&mut self, event: InputEvent) -> Result<(), InputError> {
-            match event {
-                InputEvent::Key { keycode, .. } if keycode % 2 == 1 => Err(InputError::SinkClosed),
-                _ => Ok(()),
-            }
-        }
-
-        fn service(&mut self, _feedback: &mut Vec<PadFeedback>) -> Result<(), InputError> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn a_batch_through_the_injector_thread_returns_a_result_per_event() {
-        let feed = InputFeed::spawn(&untuned(), || Ok(RejectsOdd)).unwrap();
-        let mut target = feed.target();
-        let mut results = Vec::new();
-
-        target.inject_batch(&[key(2, true), key(3, true), key(4, true)], &mut results);
-
-        assert_eq!(
-            results.iter().map(Result::is_ok).collect::<Vec<_>>(),
-            vec![true, false, true]
-        );
     }
 
     #[test]

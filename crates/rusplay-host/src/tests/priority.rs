@@ -64,7 +64,7 @@ fn tuned_config() -> rusplay_config::Config {
 }
 
 #[test]
-fn the_capture_and_input_stage_threads_take_the_configured_nice_value() {
+fn the_capture_stage_and_the_injector_take_the_configured_nice_value() {
     let capture_nice = ObservedNice::default();
     let input_nice = ObservedNice::default();
     let target = NiceTarget {
@@ -74,7 +74,9 @@ fn the_capture_and_input_stage_threads_take_the_configured_nice_value() {
         nice: Arc::clone(&capture_nice),
     };
     let fixture = Fixture::with_session(tuned_config(), move |session| {
-        session.without_audio().with_input(InputFeed::new(target))
+        let feed = InputFeed::spawn(&tuned_config().network, move || Ok(target)).unwrap();
+
+        session.without_audio().with_input(feed)
     });
     let bitrate = Arc::new(AtomicU32::new(0));
 
@@ -106,10 +108,14 @@ fn a_session_counts_what_the_capture_loop_and_the_injector_were_refused() {
         nice: ObservedNice::default(),
     };
     let fixture = Fixture::with_session(tuned_config(), move |session| {
-        session.without_audio().with_input(InputFeed::tuned(
-            target,
+        let feed = InputFeed::tallying(
+            &tuned_config().network,
             TuningRefusals::of(INJECTOR_REFUSALS),
-        ))
+            move || Ok(target),
+        )
+        .unwrap();
+
+        session.without_audio().with_input(feed)
     });
     let source = NiceSource {
         nice: ObservedNice::default(),

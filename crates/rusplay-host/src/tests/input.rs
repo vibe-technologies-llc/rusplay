@@ -15,7 +15,8 @@ use rusplay_input::{
 use rusplay_protocol::{ControlMessage, InputPacket, push_input_record};
 
 use super::{
-    AtomicU32, Fixture, TestClient, WAIT, fake_factory, feed, host_config, pin, wait_for_end,
+    AtomicU32, Fixture, TestClient, WAIT, fake_factory, feed, host_config, network_with_nice, pin,
+    wait_for_end,
 };
 use crate::{InputFeed, InputTarget};
 
@@ -127,11 +128,15 @@ fn snapshot_after(applied: &[InputEvent]) -> Vec<InputRecord> {
     records.into_iter().map(InputRecord::State).collect()
 }
 
+fn input_feed(target: impl InputTarget + Send + 'static) -> Arc<InputFeed> {
+    InputFeed::spawn(&network_with_nice(0), move || Ok(target)).unwrap()
+}
+
 fn fixture(target: &SharedTarget) -> Fixture {
     let target = target.clone();
 
     Fixture::with_session(host_config(), move |session| {
-        session.without_audio().with_input(InputFeed::new(target))
+        session.without_audio().with_input(input_feed(target))
     })
 }
 
@@ -438,7 +443,7 @@ fn input_that_the_target_cannot_keep_up_with_is_dropped_instead_of_queued() {
         open: Arc::clone(&open),
     };
     let fixture = Fixture::with_session(host_config(), move |session| {
-        session.without_audio().with_input(InputFeed::new(gated))
+        session.without_audio().with_input(input_feed(gated))
     });
     let bitrate = Arc::new(AtomicU32::new(0));
 

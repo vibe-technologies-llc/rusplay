@@ -21,7 +21,7 @@ paths:
 
   | Side | `Frame` | `TimerDriven` | Default |
   |---|---|---|---|
-  | Host | encode, control, the PipeWire capture loop (`rusplay-pipewire`), the injector (`rusplay-host-injector`) | capture (it sleeps toward the frame-rate cap's slot), send, audio, microphone, input (its 4 ms service) | cursor, the service loop |
+  | Host | encode, control, the PipeWire capture loop (`rusplay-pipewire`), the injector (`rusplay-host-injector`, which runs the session's input stage) | capture (it sleeps toward the frame-rate cap's slot), send, audio, microphone | cursor, input (it only waits for the injector), the service loop |
   | Client | decode, present, the Wayland input capture (`rusplay-wayland-input`), the window presenter with `video.present_pacing = "off"` | receive, audio, microphone, input (the repeat and snapshot deadlines), gamepad (5 ms poll), the window presenter in `latency` and `smooth` (it sleeps until a paced frame is due) | the output follower |
 
   The stage threads take their role from `thread_role(Stage)` in each crate's `session.rs`. A

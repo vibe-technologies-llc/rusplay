@@ -185,9 +185,9 @@ paths:
   - `HostSession::busy_flag()` is an `Arc<AtomicBool>` that every `HostStream` raises when it
     is created and lowers when it is dropped (`BusyGuard`), for the discovery responder
     (`rusplay-hostd`) to announce; accepting and pairing alone do not raise it.
-  - Every stage but cursor applies `rusplay_priority::ThreadTuning`
+  - Every stage but cursor and input (whose thread only waits for the injector, below) applies `rusplay_priority::ThreadTuning`
     (`.claude/rules/priority.md`) as the first thing it does (`thread_role` in `session.rs`):
-    encode and control as `ThreadRole::Frame`; capture, send, audio, microphone and input as
+    encode and control as `ThreadRole::Frame`; capture, send, audio and microphone as
     `ThreadRole::TimerDriven`, so only those also lower their timer slack, a busy encode thread
     cannot starve the audio capture or the virtual microphone, and neither a captured frame nor
     an input datagram waits at the default nice behind the encoder and a game that uses every
@@ -705,17 +705,26 @@ paths:
   `probe_data_control` fails, and returns the matching `ClipboardOpener` in `DesktopHost::clipboard`
   for `HostService::start` to install. See `clipboard.md`.
 - Input: `HostSession::with_input(Arc<InputFeed>)` turns it on; without a feed the host drops
-  `StreamKind::Input` datagrams. `InputFeed` holds an `InputTarget` (`inject(InputEvent)` and
-  `inject_batch`, which defaults to `inject` per event, and `service(&mut Vec<PadFeedback>)`)
-  behind a mutex that the session's input stage holds for the
-  session, so tests inject a recording target and no portal is involved. `InputFeed::new` takes a
-  `Send` target; `InputFeed::spawn` builds a target that cannot leave its thread (`LibeiInjector`
-  holds non-`Send` callbacks) on the dedicated `rusplay-host-injector` thread (tuned first, from
-  the `NetworkConfig` it is given) and drives it through
-  a request channel (each call waits at most `INJECT_TIMEOUT`, 250 ms, then fails with
-  `SinkClosed`, and a late reply is told apart by its request id), servicing it every 50 ms while no session uses it so the compositor's pings
-  are answered between clients. The injector thread ends when the feed drops.
-  - `rusplay-host-input` (only with a feed) receives the datagrams the control stage forwards
+  `StreamKind::Input` datagrams. `InputFeed::spawn(&NetworkConfig, build)` builds an `InputTarget`
+  (`inject(InputEvent)` and `inject_batch`, which defaults to `inject` per event, and
+  `service(&mut Vec<PadFeedback>)`) on the dedicated `rusplay-host-injector` thread, tuned first
+  from the `NetworkConfig` it is given. The target never leaves that thread, so it need not be
+  `Send` (`LibeiInjector` holds non-`Send` callbacks), and tests hand in a recording target with
+  no portal involved. Between sessions the thread services the target every 50 ms so the
+  compositor's pings are answered, and it ends when the feed drops.
+  - **The session's input stage runs on the injector thread itself** (`InputStage` in
+    `input.rs`), so an event wakes two host threads, control and the injector, and no reply has to
+    travel back. `InputFeed::serve(InputLinks)` queues the session for the thread. The
+    `rusplay-host-input` stage thread only waits there for the outcome, which keeps the session's
+    stages one uniform list to join; it touches no event and is not tuned. One session is served
+    after another.
+  - A target that blocks delays only the injector thread: control keeps running because it
+    forwards with `try_send` (below). A session whose injector is still blocked 250 to 500 ms
+    (`STALLED_INJECTOR_WAIT`, polled) after its stop ends without it, counting one
+    `input_failures`. The stage is still on the injector thread then: once the target returns it
+    sends no feedback any more (`Shared::stopped`), lifts what was held and moves on to the next
+    session.
+  - The stage (only with a feed) receives the datagrams the control stage forwards
     once the `Hello` is answered (earlier ones are dropped) over a bounded `sync_channel` of
     `INPUT_QUEUE_DATAGRAMS` (256) filled with `try_send` (a full channel counts
     `input_packets_dropped`, so a stalled compositor never queues input to replay late as a
@@ -724,10 +733,10 @@ paths:
     datagrams raise the new sequence. It reads them with `InputPacket::read`
     and `InputSequence::admit` (a fresh sequence per session), decodes each record with
     `InputRecord::decode` and queues the events of a section whole, in order. The queue is
-    injected as one `inject_batch` (a single round trip to the injector thread, one result per
+    injected as one `inject_batch` (one result per
     event, each recorded in `HeldInput` only on success) once every datagram that was already
-    waiting has been read, so datagrams that piled up behind a round trip cost one more round
-    trip, not one each, and a datagram that arrives alone is injected at once. A section is never
+    waiting has been read, so datagrams that piled up behind an injection cost one more
+    injection, not one each, and a datagram that arrives alone is injected at once. A section is never
     split: the queue is also flushed at a section boundary once it holds `MAX_BATCH_EVENTS`
     (128, which bounds what one libei flush writes), before a takeover lifts the held input, and
     before a state record, which is then turned into the events
@@ -743,8 +752,8 @@ paths:
     through the `ControlOutbox`; a full control window drops the message (`rumble_dropped` for
     rumble, `feedback_dropped` for the rest; `rumble_sent` and `feedback_sent` count the sent
     ones), because the client caps every effect length. A datagram wake alone never services:
-    on the portal path `service` is a second round trip to the injector thread, during which
-    the next datagram waits, and a 1 kHz mouse would make it a thousand a second. The receive
+    `service` reads the compositor's socket and polls every pad while the next datagram waits, and
+    a 1 kHz mouse would make it a thousand a second. The receive
     wait ends when the next service is due, and reading waiting datagrams stops there too, so a
     flood cannot starve rumble or the compositor's pings; an overdue service still admits one
     datagram per pass. On
@@ -783,6 +792,12 @@ paths:
     (`CaptureNotCompiled`), and `input.accept_remote = false` opens the plain ScreenCast session
     with no feed and does not report input as unavailable. `open_portal_capture` stays for callers
     that want capture only.
+- `tests/input_latency.rs` (`#[ignore]`d) measures the input path: 1000 Hz motion from
+  `InputHandle::send` through the real client and host over loopback to a recording target on the
+  injector thread, printing latency percentiles and the blocking waits of all threads per 1000
+  events, once as is and once with a spinning thread on every core. Compare two builds by copying
+  their test binaries and running them in turns; the wait count is the figure that stays steady on
+  a machine doing other work.
 - `src/pipeline/tests.rs` runs `GpuPipeline` up to the encoder input (no encoder) and reads luma
   codes back: a 10-bit PQ capture into a PQ stream keeps its codes and channel order, a PQ
   capture into the default SDR stream lands on the BT.709 code of its luminance, a description
@@ -803,14 +818,15 @@ paths:
   (pairing, reconnect, session takeover with its wrong-proof and `Busy` cases, `Hello` gating, format negotiation with fallback and with no overlap, keyframe repeat and suppression, recovery against a reference and its keyframe fallbacks, bitrate hints, the `BitrateCeiling` after the `Hello` (again for a takeover's new client, 0 under constant quality) and hints held under it, `Goodbye`
   both ways, keepalives, handshake and peer timeouts, the stream format announced before the
   first frame and again with a newer generation after a resize). `src/tests/input.rs` drives the
-  input stage over loopback with a recording `InputTarget` (delivery in order, nothing before the
+  input stage over loopback with a recording `InputTarget` on a spawned injector thread (delivery in order, nothing before the
   `Hello`, a snapshot repairing a stuck key, rumble back as control messages, held input released
   when the session ends, failing injections counted, no feed ignores input) and `src/input.rs`
   unit-tests the datagram handling, the batching of datagrams read in one pass (up to a state
   record, the event limit and a takeover), the service cadence (no service on a datagram wake,
   one every interval while idle and while flooded)
-  and the injector thread (its nice value, a refused request counted). `src/tests/priority.rs`
-  reads the nice value of the capture and input stage threads from inside a source and a target
+  and the injector thread (its nice value, a refused request counted, sessions served in turn, a
+  session ending past a stalled target, a panicking target). `src/tests/priority.rs`
+  reads the nice value of the capture stage and the injector from inside a source and a target
   and checks that a session adds the feeds' tallies; a refusal is provoked with nice -20 and
   compared with what `ThreadTuning::apply` reports on a probe thread, so the tests hold with or
   without `RLIMIT_NICE` headroom. `src/tests/media.rs` covers the
