@@ -45,15 +45,15 @@ pub enum AudioError {
     #[error("pipewire negotiated {found} channels, expected {expected}")]
     PipeWireChannelMismatch { expected: usize, found: usize },
     #[cfg(all(feature = "pipewire", target_os = "linux"))]
+    #[error("pipewire closed the connection")]
+    PipeWireDisconnected,
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
     #[error("pipewire thread has stopped")]
     PipeWireStopped,
-    #[cfg(any(
-        all(feature = "pipewire", target_os = "linux"),
-        all(feature = "cpal", not(target_os = "linux")),
-        all(feature = "wasapi", windows)
-    ))]
     #[error("audio thread could not be spawned")]
     ThreadSpawn(#[source] std::io::Error),
+    #[error("the thread opening the audio device ended without a result")]
+    DeviceOpenAborted,
     #[cfg(any(
         all(feature = "pipewire", target_os = "linux"),
         all(feature = "cpal", not(target_os = "linux")),
@@ -158,9 +158,51 @@ pub enum AudioError {
     FlacChannelMismatch { expected: usize, found: usize },
 }
 
+impl AudioError {
+    pub fn is_recoverable(&self) -> bool {
+        match self {
+            Self::OpusNotMultistream(_)
+            | Self::OpusSubPacketMalformed { .. }
+            | Self::OpusPacketBufferTooSmall { .. }
+            | Self::OpusSampleRateUnsupported(_)
+            | Self::OpusEncoderInit(_)
+            | Self::OpusDecoderInit(_)
+            | Self::OpusEncode(_)
+            | Self::OpusDecode(_)
+            | Self::FrameLengthMismatch { .. }
+            | Self::UnalignedSamples { .. } => false,
+            #[cfg(all(feature = "pipewire", target_os = "linux"))]
+            Self::PipeWireFormatEncode => false,
+            #[cfg(all(feature = "cpal", not(target_os = "linux")))]
+            Self::VirtualMicrophoneMissing | Self::OutputDeviceNotFound(_) => false,
+            #[cfg(feature = "flac")]
+            Self::FlacSettings(_)
+            | Self::FlacSampleIntake
+            | Self::FlacWrite(_)
+            | Self::FlacPacketBufferTooSmall { .. }
+            | Self::FlacDecode(_)
+            | Self::FlacEmptyPacket
+            | Self::FlacChannelMismatch { .. } => false,
+            _ => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
+    #[test]
+    fn a_missing_sink_is_recoverable_and_a_refused_codec_is_not() {
+        let no_sink = AudioError::PipeWireStream {
+            reason: "no target node available".to_owned(),
+        };
+
+        assert!(no_sink.is_recoverable());
+        assert!(AudioError::PipeWireDisconnected.is_recoverable());
+        assert!(!AudioError::OpusEncoderInit("rejected").is_recoverable());
+    }
 
     #[test]
     fn errors_cross_threads() {

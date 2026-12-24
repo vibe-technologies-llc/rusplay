@@ -16,7 +16,7 @@ use crate::{
     playout::{BYTES_PER_SAMPLE, Feed, JitterPolicy, PlaybackCounters, Playout},
     pw_common::{
         NegotiatedFormat, PipewireThread, StartupSender, format_pod_bytes, negotiated_format,
-        node_latency,
+        node_latency, stream_failure,
     },
     ring::{playback_ring_rate, ring_milliseconds, sample_ring},
 };
@@ -49,6 +49,7 @@ struct PlaybackSettings {
 fn run_playback(
     settings: &PlaybackSettings,
     callbacks: PlaybackCallbacks,
+    failures: StartupSender,
     quit: pipewire::channel::Receiver<()>,
 ) -> Result<(), AudioError> {
     pipewire::init();
@@ -79,6 +80,8 @@ fn run_playback(
 
     let stream = StreamBox::new(&core, "rusplay-playback", props)?;
 
+    let failed_loop = mainloop.clone();
+
     let _listener = stream
         .add_local_listener_with_user_data(callbacks)
         .param_changed(|_, state, id, param| {
@@ -102,22 +105,19 @@ fn run_playback(
             };
             let _ = startup.send(outcome);
         })
-        .state_changed(|_, state, _, new| match new {
-            StreamState::Error(reason) => {
-                if let Some(startup) = state.startup.take() {
-                    let _ = startup.send(Err(AudioError::PipeWireStream { reason }));
-                }
+        .state_changed(move |_, state, _, new| {
+            if matches!(new, StreamState::Paused | StreamState::Streaming)
+                && let Some(format) = state.fixed_format
+                && let Some(startup) = state.startup.take()
+            {
+                let _ = startup.send(Ok(format));
             }
 
-            StreamState::Paused | StreamState::Streaming => {
-                if let Some(format) = state.fixed_format
-                    && let Some(startup) = state.startup.take()
-                {
-                    let _ = startup.send(Ok(format));
-                }
-            }
+            if let Some(error) = stream_failure(new) {
+                let _ = failures.send(Err(error));
 
-            _ => {}
+                failed_loop.quit();
+            }
         })
         .process(|stream, state| {
             let Some(mut buffer) = stream.dequeue_buffer() else {
@@ -231,8 +231,8 @@ impl AudioPlayback {
         let (thread, native) = PipewireThread::spawn(thread_name(target), move |quit, startup| {
             let mut callbacks = callbacks;
 
-            callbacks.startup = Some(startup);
-            run_playback(&settings, callbacks, quit)
+            callbacks.startup = Some(startup.clone());
+            run_playback(&settings, callbacks, startup, quit)
         })?;
 
         let feed = Feed::new(writer, config, &policy, native.rate, Arc::clone(&counters))?;
@@ -271,9 +271,7 @@ impl AudioPlayback {
     }
 
     pub fn submit(&mut self, pcm: &[f32]) -> Result<usize, AudioError> {
-        if !self.thread.is_running() {
-            return Err(AudioError::PipeWireStopped);
-        }
+        self.thread.check()?;
 
         let dropped = self.feed.submit(pcm)?;
 

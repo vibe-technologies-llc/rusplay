@@ -411,15 +411,21 @@ paths:
     packet through its own `Packetizer` on `StreamKind::Audio` (`audio.fec_overhead_percent`,
     0 by default since Opus carries in-band FEC) and counts up by one per packet, which is the
     contract `client.md` describes. It shares nothing with the video path but the stop flag, the
-    counters and the socket, so a slow or starved source never delays a video frame; a source
-    error ends the session like any other stage.
+    counters and the socket, so a slow or starved source never delays a video frame. The source
+    runs behind `rusplay_audio::RecoveringInput` (`audio.md`): a missing output, a stream error or the
+    audio server going away leaves the session streaming without sound (`audio_interruptions`
+    counts it) and the source is opened again until it delivers. The packet number does not move
+    while there is no sound, so the client sees an underrun and no lost packets. Only an error no
+    retry can mend, such as a refused codec, ends the session.
   - `rusplay-host-microphone` (only when `audio.microphone.enabled`) runs on a
     `CODEC_THREAD_STACK_BYTES` stack. It opens an Opus decoder and the output from
     `AudioConfig::microphone_stream`, reassembles the forwarded datagrams (`Reassembler` for
     `StreamKind::Microphone`, `network.reassembly_timeout_ms`) and feeds each packet to a
     `rusplay_audio::ConcealingPlayer` whose output is the virtual `Audio/Source` node (see
     `audio.md`). Loss, late packets, concealment, decode errors, underruns and overflows are the
-    `microphone_*` counters. An output error ends the session like any other stage. Enabled
+    `microphone_*` counters. The default output is a `RecoveringOutput` whose first open is done by
+    the factory, so a missing virtual cable still fails the session at once while a device lost
+    later is opened again; any error it does return ends the session. Enabled
     with no output (no `pipewire` feature, or `without_microphone`) fails the session with
     `MicrophoneNotCompiled`; disabled, the stage never starts and the datagrams are ignored.
   - `rusplay-host-cursor` (only when the feed has a cursor subscriber) drains the feed's
@@ -682,9 +688,10 @@ paths:
   opens the portal on the calling thread (`pollster`, restore token as configured) and returns the
   feed;
   without the `pipewire` feature it is `CaptureNotCompiled`.
-- `AudioSource` (`read_frame(&mut [f32], timeout)`, `overruns`) is the audio capture seam, built
-  on the audio thread by an `AudioSourceFactory` (`Arc<dyn Fn(&AudioConfig)>`) so sources need
-  not be `Send`. `HostSession::bind` installs `rusplay_audio::AudioCapture` behind the
+- `rusplay_audio::AudioInput` (`read_frame(&mut [f32], timeout)`, `overruns`) is the audio capture
+  seam, built by an `AudioSourceFactory` (`Arc<dyn Fn(&AudioConfig) -> Result<Box<dyn AudioInput>,
+  AudioError>>`), which is called again after every loss, on the opening thread of
+  `RecoveringInput`. `HostSession::bind` installs `rusplay_audio::AudioCapture` behind the
   `pipewire` feature and no source without it; `with_audio_source` replaces it and
   `without_audio` removes it. Tests that bind a session under `--all-features` must do one of
   the two, or they open the real PipeWire monitor. `FrameSource::cursor_feed` is the matching
@@ -834,7 +841,8 @@ paths:
   compared with what `ThreadTuning::apply` reports on a probe thread, so the tests hold with or
   without `RLIMIT_NICE` headroom. `src/tests/media.rs` covers the
   audio and cursor stages with synthetic sources (numbering from 0 after the `Hello`, Opus
-  decodes, a starved or failing source, cursor image on the first message, burst coalescing,
+  decodes, a starved source, one missing at the start, one lost midway, a prompt stop while it is
+  missing, a source error no retry can mend, cursor image on the first message, burst coalescing,
   image repeat, the image surviving into the next session). `tests/loopback.rs` streams a
   synthetic moving box (described as sRGB, as capture describes an undescribed surface), a tone and a moving cursor through `GpuPipeline` with SVT-AV1 (readback) and with
   VAAPI AV1 (GPU hand-off) into the real `rusplay_client::ClientSession` (software decode, a test-only

@@ -11,7 +11,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rusplay_audio::AudioError;
+use rusplay_audio::{AudioError, AudioInput};
 use rusplay_capture::{CaptureError, CursorBitmap, CursorUpdate, Publisher, Subscriber, latest};
 use rusplay_client::{
     AudioOutput, AudioOutputStats, ClientError, ClientSession, ClientStream, Credentials,
@@ -27,8 +27,8 @@ use rusplay_core::{
     Resolution, Timestamp, TransferFunction,
 };
 use rusplay_host::{
-    AudioSource, CaptureFeed, ClipboardOpener, DrmFourcc, Frame, FrameBuffer, FrameSource, Gpu,
-    HostError, HostSession, HostStats, InputFeed, InputTarget, PeerStore, Pin,
+    CaptureFeed, ClipboardOpener, DrmFourcc, Frame, FrameBuffer, FrameSource, Gpu, HostError,
+    HostSession, HostStats, InputFeed, InputTarget, PeerStore, Pin,
 };
 use rusplay_input::{InputError, InputEvent, PadFeedback};
 use rusplay_protocol::StreamDescription;
@@ -80,7 +80,7 @@ struct Tone {
     phase: f32,
 }
 
-impl AudioSource for Tone {
+impl AudioInput for Tone {
     fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
         let wait = self.next.saturating_duration_since(Instant::now());
 
@@ -237,7 +237,7 @@ fn bind_host(config: Config, dir: &TempDir, input: &RecordedInput) -> Arc<HostSe
                 next: Instant::now(),
                 interval: Duration::from_nanos(nanos),
                 phase: 0.0,
-            }) as Box<dyn AudioSource>)
+            }) as Box<dyn AudioInput>)
         }));
 
     Arc::new(session)

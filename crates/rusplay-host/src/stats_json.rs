@@ -48,6 +48,7 @@ pub fn host_stats_json_line(
         .number("rejected_datagrams", stats.rejected_datagrams)
         .number("audio_packets_sent", stats.audio_packets_sent)
         .number("audio_overruns", stats.audio_overruns)
+        .number("audio_interruptions", stats.audio_interruptions)
         .number(
             "microphone_packets_received",
             stats.microphone_packets_received,

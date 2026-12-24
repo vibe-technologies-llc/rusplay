@@ -14,14 +14,17 @@ use pipewire::{
     main_loop::MainLoopRc,
     properties::properties,
     spa::{pod::Pod, utils::Direction},
-    stream::{StreamBox, StreamFlags, StreamState},
+    stream::{StreamBox, StreamFlags},
 };
 use rusplay_config::AudioConfig;
 use rusplay_core::ChannelLayout;
 
 use crate::{
     AudioError, AudioInput, PcmResampler,
-    pw_common::{PipewireThread, StartupSender, format_pod_bytes, negotiated_format, node_latency},
+    pw_common::{
+        PipewireThread, StartupSender, format_pod_bytes, negotiated_format, node_latency,
+        stream_failure,
+    },
     ring::{MIN_RING_MILLISECONDS, RingWriter, sample_ring},
     source::{SampleSource, SharedWaiter, wake},
 };
@@ -51,6 +54,7 @@ struct CaptureSettings {
 fn run_capture(
     settings: &CaptureSettings,
     callbacks: CaptureCallbacks,
+    failures: StartupSender,
     quit: pipewire::channel::Receiver<()>,
 ) -> Result<(), AudioError> {
     pipewire::init();
@@ -82,6 +86,8 @@ fn run_capture(
 
     let stream = StreamBox::new(&core, "rusplay-capture", props)?;
 
+    let failed_loop = mainloop.clone();
+
     let _listener = stream
         .add_local_listener_with_user_data(callbacks)
         .param_changed(|_, state, id, param| {
@@ -102,11 +108,11 @@ fn run_capture(
             };
             let _ = startup.send(outcome);
         })
-        .state_changed(|_, state, _, new| {
-            if let StreamState::Error(reason) = new
-                && let Some(startup) = state.startup.take()
-            {
-                let _ = startup.send(Err(AudioError::PipeWireStream { reason }));
+        .state_changed(move |_, _, _, new| {
+            if let Some(error) = stream_failure(new) {
+                let _ = failures.send(Err(error));
+
+                failed_loop.quit();
             }
         })
         .process(|stream, state| {
@@ -201,8 +207,8 @@ impl AudioCapture {
         let (thread, native) = PipewireThread::spawn(thread_name(target), move |quit, startup| {
             let mut callbacks = callbacks;
 
-            callbacks.startup = Some(startup);
-            run_capture(&settings, callbacks, quit)
+            callbacks.startup = Some(startup.clone());
+            run_capture(&settings, callbacks, startup, quit)
         })?;
 
         let resampler = PcmResampler::new(
@@ -242,9 +248,7 @@ impl AudioCapture {
                 return Ok(true);
             }
 
-            if !self.thread.is_running() {
-                return Err(AudioError::PipeWireStopped);
-            }
+            self.thread.check()?;
 
             let now = Instant::now();
 

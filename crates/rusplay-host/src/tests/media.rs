@@ -1,10 +1,15 @@
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
 
-use rusplay_audio::{AudioDecoder, AudioError, CODEC_THREAD_STACK_BYTES, OpusAudioDecoder};
+use rusplay_audio::{
+    AudioDecoder, AudioError, AudioInput, CODEC_THREAD_STACK_BYTES, OpusAudioDecoder,
+};
 use rusplay_capture::{CursorBitmap, CursorUpdate, Publisher, latest};
 use rusplay_config::AudioConfig;
 use rusplay_core::Resolution;
@@ -15,7 +20,7 @@ use super::{
     AtomicU32, FRAME_SIZE, Fixture, RESIZED, TestClient, fake_factory, feed, feed_with_cursor,
     host_config, pin, resizing_feed_with_cursor, scaling_factory, wait_for_end,
 };
-use crate::{AudioSource, AudioSourceFactory, HostError};
+use crate::{AudioSourceFactory, HostError};
 
 const AMPLITUDE: f32 = 0.5;
 const TONE_STEP: f32 = 0.05;
@@ -39,7 +44,7 @@ impl ToneSource {
     }
 }
 
-impl AudioSource for ToneSource {
+impl AudioInput for ToneSource {
     fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
         let wait = self.next.saturating_duration_since(Instant::now());
 
@@ -67,7 +72,7 @@ impl AudioSource for ToneSource {
 
 struct StarvedSource;
 
-impl AudioSource for StarvedSource {
+impl AudioInput for StarvedSource {
     fn read_frame(&mut self, _frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
         thread::sleep(timeout);
         Ok(false)
@@ -76,7 +81,7 @@ impl AudioSource for StarvedSource {
 
 struct BrokenSource;
 
-impl AudioSource for BrokenSource {
+impl AudioInput for BrokenSource {
     fn read_frame(&mut self, frame: &mut [f32], _timeout: Duration) -> Result<bool, AudioError> {
         Err(AudioError::FrameLengthMismatch {
             expected: 0,
@@ -85,10 +90,43 @@ impl AudioSource for BrokenSource {
     }
 }
 
-fn audio_factory<S: AudioSource + 'static>(
+struct VanishingSource {
+    tone: ToneSource,
+    frames_left: usize,
+}
+
+impl AudioInput for VanishingSource {
+    fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
+        if self.frames_left == 0 {
+            return Err(AudioError::DeviceOpenAborted);
+        }
+
+        let delivered = self.tone.read_frame(frame, timeout)?;
+
+        self.frames_left -= usize::from(delivered);
+        Ok(delivered)
+    }
+}
+
+fn unreliable_factory(refusals: usize, frames_per_source: usize) -> AudioSourceFactory {
+    let attempts = AtomicUsize::new(0);
+
+    Arc::new(move |config| {
+        if attempts.fetch_add(1, Ordering::Relaxed) < refusals {
+            return Err(AudioError::DeviceOpenAborted);
+        }
+
+        Ok(Box::new(VanishingSource {
+            tone: ToneSource::new(config),
+            frames_left: frames_per_source,
+        }) as Box<dyn AudioInput>)
+    })
+}
+
+fn audio_factory<S: AudioInput>(
     make: impl Fn(&AudioConfig) -> S + Send + Sync + 'static,
 ) -> AudioSourceFactory {
-    Arc::new(move |config| Ok(Box::new(make(config)) as Box<dyn AudioSource>))
+    Arc::new(move |config| Ok(Box::new(make(config)) as Box<dyn AudioInput>))
 }
 
 fn bitmap(marker: u8) -> CursorBitmap {
@@ -210,6 +248,101 @@ fn a_failing_audio_source_ends_the_session() {
         wait_for_end(stream),
         Err(HostError::Audio(AudioError::FrameLengthMismatch { .. }))
     ));
+}
+
+#[test]
+fn a_session_without_an_audio_output_streams_and_gains_sound_when_one_appears() {
+    let fixture = Fixture::with_session(host_config(), |session| {
+        session.with_audio_source(unreliable_factory(2, usize::MAX))
+    });
+    let bitrate = Arc::new(AtomicU32::new(0));
+
+    let serving = fixture.serve(Some(pin()), feed(40), fake_factory(&bitrate));
+
+    let (mut client, _) = TestClient::pair(fixture.address);
+
+    client.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+    let flowing = client.pump_until(|client| client.frames.len() >= 4);
+    let heard = client.pump_until(|client| client.audio_packets.len() >= 4);
+
+    assert!(flowing);
+    assert!(heard);
+    assert_eq!(client.audio_packets[0].frame, 0);
+    assert_eq!(stream.stats().audio_interruptions, 1);
+
+    stream.stop().unwrap();
+}
+
+#[test]
+fn a_lost_audio_source_comes_back_without_a_gap_in_the_numbers() {
+    let fixture = Fixture::with_session(host_config(), |session| {
+        session.with_audio_source(unreliable_factory(0, 200))
+    });
+    let bitrate = Arc::new(AtomicU32::new(0));
+
+    let serving = fixture.serve(Some(pin()), feed(5), fake_factory(&bitrate));
+
+    let (mut client, _) = TestClient::pair(fixture.address);
+
+    client.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+    let heard = client.pump_until(|client| client.audio_packets.len() >= 220);
+
+    assert!(heard);
+    assert!(
+        client
+            .audio_packets
+            .iter()
+            .zip(0..)
+            .all(|(packet, number)| packet.frame == number)
+    );
+    assert!(stream.stats().audio_interruptions >= 1);
+
+    stream.stop().unwrap();
+}
+
+fn time_to_stop_a_streaming_session(factory: AudioSourceFactory) -> Duration {
+    let fixture =
+        Fixture::with_session(host_config(), |session| session.with_audio_source(factory));
+    let bitrate = Arc::new(AtomicU32::new(0));
+
+    let serving = fixture.serve(Some(pin()), feed(40), fake_factory(&bitrate));
+
+    let (mut client, _) = TestClient::pair(fixture.address);
+
+    client.hello();
+
+    let (_, stream) = serving.join().unwrap().unwrap();
+    let flowing = client.pump_until(|client| client.frames.len() >= 4);
+
+    assert!(flowing);
+
+    let stopping = Instant::now();
+
+    stream.stop().unwrap();
+    stopping.elapsed()
+}
+
+#[test]
+fn a_session_stops_at_once_while_its_audio_output_is_still_opening() {
+    let opening = Duration::from_secs(30);
+
+    let stopped_in = time_to_stop_a_streaming_session(Arc::new(move |_| {
+        thread::sleep(opening);
+        Err(AudioError::DeviceOpenAborted)
+    }));
+
+    assert!(stopped_in < opening / 10);
+}
+
+#[test]
+fn a_session_stops_while_it_waits_for_an_audio_output() {
+    let stopped_in = time_to_stop_a_streaming_session(unreliable_factory(usize::MAX, 0));
+
+    assert!(stopped_in < Duration::from_secs(2));
 }
 
 #[test]

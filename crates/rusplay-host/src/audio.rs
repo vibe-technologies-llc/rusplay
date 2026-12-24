@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use rusplay_audio::{AudioEncoder, AudioError, OpusAudioEncoder};
+use rusplay_audio::{AudioEncoder, AudioError, AudioInput, OpusAudioEncoder, RecoveringInput};
 use rusplay_config::AudioConfig;
 use rusplay_core::AudioCodec;
 use rusplay_net::{FecScheme, Packetizer, Transport};
@@ -14,52 +14,22 @@ const BYTES_PER_SAMPLE: usize = size_of::<f32>();
 const PACKET_HEADROOM_BYTES: usize = 1024;
 const MIN_PACKET_BUFFER_BYTES: usize = 8192;
 
-pub trait AudioSource {
-    fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError>;
-
-    fn overruns(&self) -> u64 {
-        0
-    }
-}
-
 pub type AudioSourceFactory =
-    Arc<dyn Fn(&AudioConfig) -> Result<Box<dyn AudioSource>, HostError> + Send + Sync>;
-
-#[cfg(all(feature = "pipewire", target_os = "linux"))]
-impl AudioSource for rusplay_audio::AudioCapture {
-    fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
-        rusplay_audio::AudioCapture::read_frame(self, frame, timeout)
-    }
-
-    fn overruns(&self) -> u64 {
-        rusplay_audio::AudioCapture::overruns(self)
-    }
-}
+    Arc<dyn Fn(&AudioConfig) -> Result<Box<dyn AudioInput>, AudioError> + Send + Sync>;
 
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_audio_source() -> Option<AudioSourceFactory> {
     Some(Arc::new(|config| {
-        Ok(Box::new(rusplay_audio::AudioCapture::start(config)?) as Box<dyn AudioSource>)
+        Ok(Box::new(rusplay_audio::AudioCapture::start(config)?) as Box<dyn AudioInput>)
     }))
 }
 
 #[cfg(all(feature = "wasapi", windows))]
-impl AudioSource for rusplay_audio::LoopbackCapture {
-    fn read_frame(&mut self, frame: &mut [f32], timeout: Duration) -> Result<bool, AudioError> {
-        rusplay_audio::LoopbackCapture::read_frame(self, frame, timeout)
-    }
-
-    fn overruns(&self) -> u64 {
-        rusplay_audio::LoopbackCapture::overruns(self)
-    }
-}
-
-#[cfg(all(feature = "wasapi", windows))]
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_audio_source() -> Option<AudioSourceFactory> {
     Some(Arc::new(|config| {
-        Ok(Box::new(rusplay_audio::LoopbackCapture::start(config)?) as Box<dyn AudioSource>)
+        Ok(Box::new(rusplay_audio::LoopbackCapture::start(config)?) as Box<dyn AudioInput>)
     }))
 }
 
@@ -100,13 +70,19 @@ fn open_encoder(config: &AudioConfig) -> Result<Box<dyn AudioEncoder>, HostError
     }
 }
 
+fn recovering_source(config: AudioConfig, factory: &AudioSourceFactory) -> RecoveringInput {
+    let factory = Arc::clone(factory);
+
+    RecoveringInput::start("the system audio", Arc::new(move || factory(&config)))
+}
+
 fn serve(
     config: &AudioConfig,
     factory: &AudioSourceFactory,
     links: &AudioLinks,
 ) -> Result<(), HostError> {
     let mut encoder = open_encoder(config)?;
-    let mut source = factory(config)?;
+    let mut source = recovering_source(*config, factory);
     let mut packetizer = Packetizer::new(
         StreamKind::Audio,
         links
@@ -122,11 +98,14 @@ fn serve(
     let counters = &links.shared.counters;
 
     while !links.shared.stopped() {
-        if !source.read_frame(&mut pcm, READ_TIMEOUT)? {
-            continue;
-        }
+        let delivered = source.read_frame(&mut pcm, READ_TIMEOUT)?;
 
         counters.audio_overruns.set(source.overruns());
+        counters.audio_interruptions.set(source.interruptions());
+
+        if !delivered {
+            continue;
+        }
 
         if !links.shared.streaming() {
             continue;

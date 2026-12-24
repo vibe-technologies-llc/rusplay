@@ -18,6 +18,7 @@ use pipewire::{
         sys,
         utils::SpaTypes,
     },
+    stream::StreamState,
 };
 use rusplay_core::ChannelLayout;
 
@@ -113,9 +114,18 @@ pub(crate) fn node_latency(frames: usize, rate: u32) -> String {
     format!("{frames}/{rate}")
 }
 
+pub(crate) fn stream_failure(state: StreamState) -> Option<AudioError> {
+    match state {
+        StreamState::Error(reason) => Some(AudioError::PipeWireStream { reason }),
+        StreamState::Unconnected => Some(AudioError::PipeWireDisconnected),
+        StreamState::Connecting | StreamState::Paused | StreamState::Streaming => None,
+    }
+}
+
 pub(crate) struct PipewireThread {
     quit: channel::Sender<()>,
     join: Option<JoinHandle<()>>,
+    reports: mpsc::Receiver<Result<NegotiatedFormat, AudioError>>,
 }
 
 impl PipewireThread {
@@ -128,7 +138,7 @@ impl PipewireThread {
             FnOnce(channel::Receiver<()>, StartupSender) -> Result<(), AudioError> + Send + 'static,
     {
         let (quit, quit_receiver) = channel::channel::<()>();
-        let (startup, startup_receiver) = mpsc::channel();
+        let (startup, reports) = mpsc::channel();
         let failure_sender = startup.clone();
 
         let join = thread::Builder::new()
@@ -143,9 +153,10 @@ impl PipewireThread {
         let mut running = Self {
             quit,
             join: Some(join),
+            reports,
         };
 
-        match startup_receiver.recv_timeout(STARTUP_TIMEOUT) {
+        match running.reports.recv_timeout(STARTUP_TIMEOUT) {
             Ok(Ok(format)) => Ok((running, format)),
 
             Ok(Err(error)) => {
@@ -162,8 +173,18 @@ impl PipewireThread {
         }
     }
 
-    pub(crate) fn is_running(&self) -> bool {
-        self.join.as_ref().is_some_and(|join| !join.is_finished())
+    pub(crate) fn check(&self) -> Result<(), AudioError> {
+        let running = self.join.as_ref().is_some_and(|join| !join.is_finished());
+
+        if let Some(error) = self.reports.try_iter().find_map(Result::err) {
+            return Err(error);
+        }
+
+        if !running {
+            return Err(AudioError::PipeWireStopped);
+        }
+
+        Ok(())
     }
 
     fn stop(&mut self) {

@@ -314,8 +314,9 @@ paths:
   (`default_audio_output`) is `AudioPlayback`: the PipeWire one with the `pipewire` feature on
   Linux, the cpal one with the `cpal` feature on Windows and macOS, and none otherwise; `connect_with_audio` takes any `Option<Box<dyn AudioOutput>>` (tests pass a capturing
   output, `None` skips audio). With no output, `StreamKind::Audio` datagrams are ignored and never
-  reassembled. A failure to start the output fails `connect`; a later `submit` failure ends the
-  audio stage and with it the stream.
+  reassembled. The default output is a `rusplay_audio::RecoveringOutput` (`audio.md`), so a client
+  without an output device, or one that loses it, streams on in silence and plays again when a
+  device is there; an error `submit` does return ends the audio stage and with it the stream.
 - Host contract for audio: one codec packet per audio frame number, counting up by one, sent
   through a `Packetizer` on `StreamKind::Audio` (so a packet bigger than a datagram, like FLAC,
   fragments and may carry FEC). The receive stage reassembles it and hands `EncodedAudio` to the
@@ -347,7 +348,9 @@ paths:
   `send_to`, numbered from 0 counting up by one. Nothing queues between capture and socket: a
   slow stage lets the capture ring drop its newest frames (`microphone_overruns`), and a starved
   source sends nothing and consumes no number. `MicrophoneEncoder` is the testable core. A
-  source or send error ends the stage and with it the stream.
+  source or send error ends the stage and with it the stream; the default source is a
+  `rusplay_audio::RecoveringInput`, which returns only errors no retry can mend, so a missing or
+  unplugged microphone sends nothing until one is there.
 - Input (`input.rs`): `ClientStream::input()` returns a cloneable `InputHandle` over the stream's
   `InputLane`. **The thread that captured the events sends them**: `send` and `send_all` queue them
   in the lane's `EventCoalescer` under its mutex and, when nobody else is sending, pack and send

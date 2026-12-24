@@ -18,7 +18,7 @@ pub fn summary(stats: &HostStats) -> String {
         line,
         "rtt {rtt}, frames captured {} encoded {} sent {} dropped {} repeated {}, dmabuf fallbacks {} import failures {} handoff off {}, \
          keyframes {} requested {}, datagrams {}, reported lost {}, undeliverable {}, \
-         malformed {} rejected {}, audio {} overruns {}, microphone {} lost {} underruns {}, cursor {}, input packets {} events {} dropped {}, \
+         malformed {} rejected {}, audio {} overruns {} interruptions {}, microphone {} lost {} underruns {}, cursor {}, input packets {} events {} dropped {}, \
          rumble {} feedback {}, virtual resizes {} display updates {} coalesced {}",
         stats.frames_captured,
         stats.frames_encoded,
@@ -37,6 +37,7 @@ pub fn summary(stats: &HostStats) -> String {
         stats.rejected_datagrams,
         stats.audio_packets_sent,
         stats.audio_overruns,
+        stats.audio_interruptions,
         stats.microphone_packets_received,
         stats.microphone_packets_lost,
         stats.microphone_underruns,

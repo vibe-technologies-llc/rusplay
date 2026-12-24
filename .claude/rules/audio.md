@@ -47,12 +47,39 @@ paths:
   The consumer side (`SampleSource`) drains the ring, runs `PcmResampler` when the negotiated
   rate differs from the configured one, and hands out exact codec frames through
   `read_frame`/`try_read_frame`. Startup waits for the first negotiated format and fails with a
-  specific error on a stream error, a channel-count mismatch or a timeout.
+  specific error on a stream error, a channel-count mismatch or a timeout. Once started, a stream
+  that enters the error state or is disconnected (the server went away) quits its loop, and the
+  next `read_frame` or `submit` returns `PipeWireStream` or `PipeWireDisconnected`
+  (`PipewireThread::check`).
+- Losing a device never ends a session. `RecoveringInput` and `RecoveringOutput` (`recovery.rs`,
+  no backend types) wrap an opener of any `AudioInput` or `AudioOutput` and are what the host's
+  audio stage, the host's default virtual microphone and the client's default output and
+  microphone run on:
+  - `AudioError::is_recoverable` decides. Codec errors, a wrong frame length and a named or
+    virtual cable that does not exist cannot be mended by trying again and are returned; every
+    failure of the device or of the audio server is recoverable, a new variant included unless it
+    is listed there.
+  - A device is opened on its own short-lived thread (`rusplay-audio-open`), because an open can
+    block for its 5 s startup timeout. `read_frame` returns `false` within its timeout while a
+    device is opening or awaited, so a stage keeps seeing its stop flag, and `submit` drops the
+    frame and never waits. A lost device is dropped with its ring before the next open, so
+    nothing stale is delivered.
+  - Attempts wait 250 ms, doubling to 2 s; the pause starts over only after a device lasted 2 s,
+    so a flapping one is not hammered.
+  - One stderr line says a device is unavailable, with its cause chain, and one that it is back,
+    on the first frame it carries. Nothing is written per attempt. `interruptions` counts the
+    losses, and the overruns and output counters add up across devices.
+  - An open input that delivers nothing for 1 s counts as lost in the log and the counter but is
+    kept: when the last sink leaves, WirePlumber parks a stream that was linked before and links
+    it to the next sink by itself. It answers `no target node available` only to a stream it never
+    linked (WirePlumber 0.5.21), which is the start without a sink.
 - Live PipeWire tests are `#[ignore]`d and run by hand with
   `cargo nextest run -p rusplay-audio --all-features --run-ignored only`. `PIPEWIRE_NODE=<sink name>` points
   the capture at another sink, which allows a loopback check against a null sink without sound.
   `PIPEWIRE_NODE=rusplay-microphone` points a `Source` capture at the virtual microphone for the
-  `playback` loopback test.
+  `playback` loopback test. `sound_follows_a_sink_that_comes_and_goes` creates its own null sink, so
+  it refuses to run unless `RUSPLAY_PRIVATE_PIPEWIRE` is set: run it only inside a sandbox with its own
+  `XDG_RUNTIME_DIR`, PipeWire and WirePlumber and no sink, never against the desktop's graph.
 - Playback (`AudioPlayback`, feature `pipewire`) mirrors capture: a PipeWire output stream on its
   own thread whose `process` callback (`Playout::render`) reads an `rtrb` ring and never blocks or
   allocates. The ring holds `max(250 ms, 3 * max(jitter_buffer_max_ms, jitter_buffer_ms))` at
@@ -122,8 +149,8 @@ paths:
   transparent), replaces a decode error with one concealed frame, and submits the results in
   order to an `AudioOutput` (`submit`, `stats`; `AudioPlayback` implements it). Its tallies are
   `PlayerStats`. Both the client's audio stage and the host's microphone stage drive it.
-- `AudioInput` (`read_frame`, `overruns`) is the capture seam the client's microphone stage
-  reads; `AudioCapture` implements it.
+- `AudioInput` (`read_frame`, `overruns`) is the capture seam the host's audio stage and the
+  client's microphone stage read; `AudioCapture` and `LoopbackCapture` implement it.
 - The client consumes `AudioDecoder`, `AudioPlayback` and `ConcealingPlayer` for the host's audio
   (see `client.md`). The host consumes `AudioCapture` and the encoders from its audio stage (see
   `host.md`): one codec frame per `read_frame`, one packet per frame, numbered from 0 once the
@@ -197,7 +224,8 @@ paths:
   (`AUDCLNT_E_DEVICE_INVALIDATED` when the device goes away) drops the stream: the next check
   reopens the new default with its own format, counted in `reopens`, and silence fills the gap,
   including while no output exists at all, so neither a device switch nor a removal ends the
-  stream. Only a failed wait on the event is fatal (`LoopbackWait`).
+  stream. Only a failed wait on the event ends the capture (`LoopbackWait`). A start without any
+  output is `RenderEndpointMissing`; `RecoveringInput` tries again after either.
 - Windows live tests run on the Windows target, under Wine on Linux with
   `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine WINEDEBUG=-all cargo xwin test --target
   x86_64-pc-windows-msvc -p rusplay-audio --features wasapi,cpal,flac`: loopback at the default

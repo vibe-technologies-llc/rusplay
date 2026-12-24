@@ -26,10 +26,14 @@ pub type MicrophoneOutputFactory =
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn default_microphone_output() -> Option<MicrophoneOutputFactory> {
     Some(Arc::new(|config| {
-        Ok(Box::new(rusplay_audio::AudioPlayback::start_to(
-            config,
-            rusplay_audio::PlaybackTarget::VirtualSource,
-        )?) as Box<dyn AudioOutput>)
+        let output = virtual_microphone(config)?;
+        let config = *config;
+
+        Ok(Box::new(rusplay_audio::RecoveringOutput::start_with(
+            "the virtual microphone",
+            output,
+            Arc::new(move || virtual_microphone(&config)),
+        )) as Box<dyn AudioOutput>)
     }))
 }
 
@@ -39,6 +43,21 @@ pub(crate) fn default_microphone_output() -> Option<MicrophoneOutputFactory> {
 )))]
 pub(crate) fn default_microphone_output() -> Option<MicrophoneOutputFactory> {
     None
+}
+
+#[cfg(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "wasapi", windows)
+))]
+fn virtual_microphone(
+    config: &AudioConfig,
+) -> Result<Box<dyn AudioOutput>, rusplay_audio::AudioError> {
+    let output = rusplay_audio::AudioPlayback::start_to(
+        config,
+        rusplay_audio::PlaybackTarget::VirtualSource,
+    )?;
+
+    Ok(Box::new(output))
 }
 
 pub(crate) struct MicrophoneLinks {

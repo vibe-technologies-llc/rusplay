@@ -21,6 +21,7 @@ mod player;
 mod playout;
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
 mod pw_common;
+mod recovery;
 mod resample;
 #[cfg(any(
     all(feature = "pipewire", target_os = "linux"),
@@ -56,6 +57,7 @@ pub use crate::{
     error::AudioError,
     opus::{OpusAudioDecoder, OpusAudioEncoder},
     player::{AudioOutput, AudioOutputStats, ConcealingPlayer, PlayerStats},
+    recovery::{InputOpener, OutputOpener, RecoveringInput, RecoveringOutput},
     resample::PcmResampler,
 };
 

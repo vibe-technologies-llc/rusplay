@@ -68,7 +68,7 @@ pub use crate::source::open_portal_capture;
 pub use crate::windows::open_desktop_capture;
 pub use crate::{
     accept::{Admission, Client},
-    audio::{AudioSource, AudioSourceFactory},
+    audio::AudioSourceFactory,
     clipboard::ClipboardOpener,
     cover::{Cover, DesktopCover},
     desktop::{DesktopHost, open_desktop},
