@@ -6,7 +6,7 @@ use crate::{
     AutoDecoderConfig, AutoEncoderConfig, ChromaChoice, ChromaUpscaleFilter, CodecChoice, Config,
     DebandConfig, DepthChoice, FrameRateChoice, InputConfig, LEGACY_DEFAULT_RENDER_NODE,
     StreamColorMode, VaapiConfig, VaapiDecoderConfig, VideoDecoderConfig, VideoEncoderConfig,
-    scaling::{LEGACY_CHROMA_FILTER, LEGACY_DEBAND_THRESHOLD},
+    scaling::{LEGACY_ANTIRINGING, LEGACY_CHROMA_FILTER, LEGACY_DEBAND_THRESHOLD},
 };
 
 const LEGACY_FRAME_RATE: FrameRate = FrameRate::integer(60);
@@ -97,6 +97,14 @@ pub fn guide_legacy_chroma_filter(config: &mut Config) {
 
     if upscale.chroma_filter == ChromaUpscaleFilter::Plain(LEGACY_CHROMA_FILTER) {
         upscale.chroma_filter = ChromaUpscaleFilter::LumaGuided;
+    }
+}
+
+pub fn unpin_legacy_antiringing(config: &mut Config) {
+    let antiringing = &mut config.scaling.upscale.antiringing;
+
+    if antiringing.is_some_and(|strength| strength.to_bits() == LEGACY_ANTIRINGING.to_bits()) {
+        *antiringing = None;
     }
 }
 
@@ -314,6 +322,25 @@ backend = "nvdec"
             current.chroma_filter,
             ChromaUpscaleFilter::Plain(ScaleFilter::Lanczos3)
         );
+    }
+
+    #[test]
+    fn a_version_five_file_gets_automatic_antiringing_in_place_of_the_old_default() {
+        let stored = |version: i64, strength: &str| {
+            parse(&format!(
+                "version = {version}\n[scaling.upscale]\nsigmoid = true\nantiringing = {strength}\nchroma_antiringing = 0.0\n"
+            ))
+            .scaling
+            .upscale
+        };
+
+        let untouched = stored(5, "0.0");
+        let changed = stored(5, "0.35");
+        let current = stored(CONFIG_VERSION, "0.0");
+
+        assert_eq!(untouched, UpscaleConfig::default());
+        assert_eq!(changed.antiringing, Some(0.35));
+        assert_eq!(current.antiringing, Some(0.0));
     }
 
     #[test]

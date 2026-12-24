@@ -162,9 +162,9 @@ impl PolarPlan {
     ) -> Self {
         let unshaped = Shaping {
             antiringing: 0.0,
-            sigmoid: None,
-            sigmoidize_input: false,
-            unsigmoidize_output: false,
+            curve: None,
+            shapes_input: false,
+            unshapes_output: false,
         };
 
         Self::build(
@@ -276,7 +276,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Reconfigured, ScaleError, Scaler, Sigmoid,
+        LightCurve, Reconfigured, ScaleError, Scaler, Sigmoid,
         reference::resample_polar,
         testing::{self, Image, RGBA16F_TOLERANCE},
     };
@@ -297,7 +297,7 @@ mod tests {
             source: Resolution::new(source.0, source.1),
             target: Resolution::new(target.0, target.1),
             antiringing: 0.0,
-            sigmoid: None,
+            curve: None,
         }
     }
 
@@ -355,7 +355,7 @@ mod tests {
         assert_matches_reference(
             ScaleSettings {
                 antiringing: 0.5,
-                sigmoid: Some(Sigmoid::default()),
+                curve: Some(LightCurve::Sigmoid(Sigmoid::default())),
                 ..settings(ScaleFilter::EwaLanczos, (25, 20), (64, 51))
             },
             SIGMOID_TOLERANCE,

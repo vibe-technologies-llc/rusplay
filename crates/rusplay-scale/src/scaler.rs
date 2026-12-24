@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use rusplay_core::{Resolution, ScaleFilter};
 
 use crate::{
-    Geometry, Kernel, ScaleError, Sigmoid, TapTable,
+    Geometry, Kernel, LightCurve, ScaleError, TapTable,
     gpu::{
         self, INTERMEDIATE_FORMAT, ScalePipelines, buffer_group, storage_buffer, uniform_buffer,
     },
@@ -34,7 +34,7 @@ pub struct ScaleSettings {
     pub source: Resolution,
     pub target: Resolution,
     pub antiringing: f32,
-    pub sigmoid: Option<Sigmoid>,
+    pub curve: Option<LightCurve>,
 }
 
 impl ScaleSettings {
@@ -51,8 +51,8 @@ impl ScaleSettings {
             return Err(ScaleError::AntiringingOutOfRange(self.antiringing));
         }
 
-        if let Some(sigmoid) = self.sigmoid {
-            sigmoid.validate()?;
+        if let Some(curve) = self.curve {
+            curve.validate()?;
         }
 
         Ok(())
@@ -61,27 +61,27 @@ impl ScaleSettings {
     pub(crate) fn horizontal_shaping(&self) -> Shaping {
         Shaping {
             antiringing: self.antiringing,
-            sigmoid: self.sigmoid,
-            sigmoidize_input: true,
-            unsigmoidize_output: false,
+            curve: self.curve,
+            shapes_input: true,
+            unshapes_output: false,
         }
     }
 
     pub(crate) fn vertical_shaping(&self) -> Shaping {
         Shaping {
             antiringing: self.antiringing,
-            sigmoid: self.sigmoid,
-            sigmoidize_input: false,
-            unsigmoidize_output: true,
+            curve: self.curve,
+            shapes_input: false,
+            unshapes_output: true,
         }
     }
 
     pub(crate) fn polar_shaping(&self) -> Shaping {
         Shaping {
             antiringing: self.antiringing,
-            sigmoid: self.sigmoid,
-            sigmoidize_input: true,
-            unsigmoidize_output: true,
+            curve: self.curve,
+            shapes_input: true,
+            unshapes_output: true,
         }
     }
 
@@ -452,6 +452,7 @@ impl<K: PartialEq + Clone> GroupCache<K> {
 mod tests {
     use super::*;
     use crate::{
+        Sigmoid,
         reference::resample_separable,
         testing::{self, Image, RGBA16F_TOLERANCE, scale},
     };
@@ -473,7 +474,7 @@ mod tests {
             source: Resolution::new(source.0, source.1),
             target: Resolution::new(target.0, target.1),
             antiringing: 0.0,
-            sigmoid: None,
+            curve: None,
         }
     }
 
@@ -522,7 +523,7 @@ mod tests {
         for filter in [ScaleFilter::Lanczos3, ScaleFilter::Mitchell] {
             assert_matches_reference_within(
                 ScaleSettings {
-                    sigmoid: Some(Sigmoid::default()),
+                    curve: Some(LightCurve::Sigmoid(Sigmoid::default())),
                     ..settings(filter, (31, 27), (77, 64))
                 },
                 SIGMOID_TOLERANCE,
@@ -531,10 +532,10 @@ mod tests {
 
         assert_matches_reference_within(
             ScaleSettings {
-                sigmoid: Some(Sigmoid {
+                curve: Some(LightCurve::Sigmoid(Sigmoid {
                     center: 0.5,
                     slope: 12.0,
-                }),
+                })),
                 antiringing: 0.8,
                 ..settings(ScaleFilter::Lanczos4, (20, 30), (50, 70))
             },
@@ -554,10 +555,10 @@ mod tests {
             &pipelines,
             &gpu.device,
             ScaleSettings {
-                sigmoid: Some(Sigmoid {
+                curve: Some(LightCurve::Sigmoid(Sigmoid {
                     center: 0.75,
                     slope: 30.0,
-                }),
+                })),
                 ..settings(ScaleFilter::Lanczos3, (8, 8), (16, 16))
             },
         );
@@ -577,7 +578,7 @@ mod tests {
         let pipelines = ScalePipelines::new(&gpu.device);
         let plain = settings(ScaleFilter::Lanczos3, (24, 18), (60, 45));
         let sigmoidal = ScaleSettings {
-            sigmoid: Some(Sigmoid::default()),
+            curve: Some(LightCurve::Sigmoid(Sigmoid::default())),
             ..plain
         };
 

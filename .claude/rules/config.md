@@ -47,15 +47,19 @@ paths:
   default, `refuse`: how a `PASS_THROUGH` swapchain is read) and `fullscreen_only` (default on: a
   game frame replaces the desktop only at the output's size).
 - Settings that depend on the machine, the display or the source default to `auto`; files carry
-  `version = 5`, a version-1 file has its old shipped defaults turned into `auto` on load, a
-  file older than version 3 has the old deband thresholds retuned and one older than version 4
-  the old input resend delay retuned and its retired keys dropped, and one older than version 5 the
-  old default chroma filter turned into `luma-guided` (`auto.md`). A stored-format change bumps `CONFIG_VERSION` with a migration and a test against
+  `version = 6`, a version-1 file has its old shipped defaults turned into `auto` on load, a
+  file older than version 3 has the old deband thresholds retuned one older than version 4
+  the old input resend delay retuned and its retired keys dropped, one older than version 5 the
+  old default chroma filter turned into `luma-guided`, and one older than version 6 an
+  anti-ringing of 0 made automatic (`auto.md`). A stored-format change bumps `CONFIG_VERSION` with a migration and a test against
   the older shape.
 - `scaling.upscale.chroma_filter` is a `ChromaUpscaleFilter`: `luma-guided` (default) or any
   `ScaleFilter` name. `scaling.upscale.chroma_base_filter` (a `ScaleFilter`, default `lanczos3`) is the
   filter the guide works over and falls back to; a plain `chroma_filter` ignores it. Code reads
   `UpscaleConfig::chroma_kernel` and `guides_chroma_by_luma`, never the pair (`scaling.md`).
+- `scaling.upscale.antiringing` is optional: unset (default) is full strength for HDR light and 0 for SDR,
+  a value holds for both. Code reads `UpscaleConfig::antiringing_strength`. `scaling.upscale.sigmoid`
+  switches the light curve of either; `sigmoid_center` and `sigmoid_slope` shape SDR only (`scaling.md`).
 - New options go through the `add-config-option` skill.
 - `HostProfile` is not part of `Config`: it is the sparse per-host overlay of client options the
   client's host book stores (`client.md`). Every field is an `Option`, `overlay` replaces the

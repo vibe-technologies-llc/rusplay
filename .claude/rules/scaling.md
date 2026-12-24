@@ -13,8 +13,8 @@ paths:
 - Host downscale (capture resolution above stream resolution) defaults to **Hermite** in linear
   light: a non-ringing weighted average with the kernel stretched by the scale ratio, so every
   source pixel contributes.
-- Client upscale defaults to **Lanczos3**, with sigmoidal upscaling and optional anti-ringing,
-  after the unpack's debanding (below).
+- Client upscale defaults to **Lanczos3**, shaped by a sigmoid for an SDR target and by PQ with full
+  anti-ringing for an HDR one, after the unpack's debanding (below).
   Chroma (4:2:0 and 4:2:2 planes) has its own filter for both directions, separable or polar,
   and on the client its own anti-ringing strength. The client's default, `luma-guided`, works over
   one of those filters (guided chroma, below).
@@ -59,20 +59,48 @@ paths:
 - Anti-ringing follows mpv/libplacebo: each separable pass tracks the min/max of the two source
   texels bracketing the sample centre (`TapTable::anchors` holds the left one,
   `floor(centre)`), and the result is `mix(sum, clamp(sum, low, high), strength)`. The strength
-  is `ScaleSettings::antiringing` (0..=1), which the client fills from
-  `scaling.upscale.antiringing`; the host's downscale passes 0. Chroma upsampling has its own
-  strength, `RgbConvertSettings::chroma_antiringing` from `scaling.upscale.chroma_antiringing`
+  is `ScaleSettings::antiringing` (0..=1), which an upscale fills from
+  `UpscaleConfig::antiringing_strength(hdr)`: `scaling.upscale.antiringing` when it is set,
+  else 1 when the light being scaled is HDR and 0 when it is SDR; a downscale passes 0. Chroma
+  upsampling has its own strength, `RgbConvertSettings::chroma_antiringing` from `scaling.upscale.chroma_antiringing`
   (default 0, `ChromaAntiringingOutOfRange` outside 0..=1), applied the same way to CbCr in
   each unpack chroma pass (`antiring_chroma` in `unpack_antiring.wgsl`), or to the four fitted
   values when chroma is guided by luma.
-- Sigmoidal upscaling is libplacebo's sigmoid: `ScaleSettings::sigmoid` (`Sigmoid { center,
-  slope }`, defaults 0.75 and 6.5, from `scaling.upscale.sigmoid_center`/`sigmoid_slope` when
-  `scaling.upscale.sigmoid` is on) maps linear light into sigmoid space before filtering and back
-  afterwards. It is fused into the passes rather than run as its own: the horizontal pass
+- An upscale runs in a shaped light, `ScaleSettings::curve` (`LightCurve::Sigmoid` or
+  `LightCurve::Pq`, `None` for plain linear light), when `scaling.upscale.sigmoid` is on. The colour
+  volume of the light being scaled picks the curve: the client's colour target, or the host's capture.
+- `LightCurve::Sigmoid` is libplacebo's sigmoid, for SDR (`Sigmoid { center,
+  slope }`, defaults 0.75 and 6.5, from `scaling.upscale.sigmoid_center`/`sigmoid_slope`),
+  and maps linear light into sigmoid space before filtering and back afterwards. It is fused into the passes rather than run as its own: the horizontal pass
   sigmoidizes every texel it loads, the vertical pass unsigmoidizes what it stores, so the
   `rgba16float` intermediate holds sigmoid-space values. Offset and scale are computed on the
   CPU and sit in the params uniform. It applies to upscaling only, as in libplacebo, so the host
   sets it only in the rare case that its stream resolution is larger than the capture.
+- `LightCurve::Pq` (`PqCurve { reference_white_nits }`, `pq_curve.rs`) is the HDR curve, since the sigmoid
+  clamps to 0..1 and HDR light runs above 1. It is fused at the same two places (or both ends of the
+  polar pass): texels become PQ codes of absolute luminance, clamped to 0..10000 cd/m², and the
+  output returns to light relative to the reference white.
+  - The shaped value is the code minus 0.5 (`PQ_MID_CODE`), which gives the `rgba16float`
+    intermediate twice the precision. Plain codes above 0.5 came back up to half a 10-bit step low
+    on RADV (the store rounds down), a quarter of a step on average over a gradient. A test sends
+    every 10-bit code as a flat field through separable and polar filters, with and without
+    anti-ringing, and requires the same code back; another bounds the shift of a gradient.
+  - Why PQ needs anti-ringing: overshoot in PQ is small on the dark side and large on the bright
+    one. A 2 to 1000 cd/m² edge upscaled 2x on the GPU (Lanczos3; EWA Lanczos is within
+    3 cd/m² in linear light and 18 in PQ) reaches -101 on the dark side and 1102 on the bright side
+    in linear light, 0.66 and 1700 in PQ, 2.0 and 998 in PQ at strength 1.
+  - Why strength 1: anything less keeps overshooting the display's peak (1113 cd/m² at 0.8 and 1238
+    at 0.6 for the same edge in a 1D model), and it costs little. In a CPU model (five synthetic HDR
+    scenes at 192x192, halved with Hermite and upscaled with Lanczos3, PSNR on PQ codes), PQ gained
+    2.6 dB on a disc, 3.0 dB on thin lines and 1.6 dB on small rectangles over linear light, and
+    strength 1 took back at most 0.1 dB of that; on a zone plate it cost 0.6 dB, on a smooth texture
+    0.8 dB of 44 dB. Linear light at strength 1 does not ring either, but scored 0.5 to 1.3 dB below
+    PQ on the disc, the lines, the rectangles and the zone plate.
+  - Cost of a frame to 3840x2160, `upscale_curve_frame_times` in `bench.rs` (RX 9070 XT, shared
+    with other work, every case round robin, best of 400 batches of 10 frames), as linear, sigmoid,
+    PQ with anti-ringing: Lanczos3 0.32, 0.31, 0.41 ms from 1080p and 0.42, 0.39, 0.48 ms from
+    1440p; EWA Lanczos 1.27, 1.63, 2.22 ms and 1.50, 1.92, 2.72 ms. PQ is two `pow`
+    per channel for every texel loaded, so it weighs on the wide polar footprint.
 - `shaping.wgsl` is the shared prelude (the `Shaping` uniform block, `shape_input`,
   `shape_output`, `antiring`) concatenated in front of each resampling shader at pipeline
   creation; `shaping.rs` writes the matching words and holds the CPU reference versions.
@@ -81,7 +109,7 @@ paths:
   `ScaleSettings`: tap table buffers, params uniforms, the intermediate texture and every bind
   group that does not involve a frame texture are built in `Scaler::new`, and
   `Scaler::configure` rebuilds the tables only when the filter or a resolution changes
-  (`Reconfigured::Tables`); a change to the shaping parameters (anti-ringing, sigmoid) only
+  (`Reconfigured::Tables`); a change to the shaping parameters (anti-ringing, curve) only
   replaces the params uniforms and their bind groups (`Reconfigured::Parameters`). Nothing
   is allocated on the per-frame path except a bind group for a frame view not seen recently.
 - Bind groups are split by lifetime: group 0 is the source texture, group 1 the storage

@@ -32,7 +32,7 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   value or the documented placeholder (`UNNEGOTIATED_CODEC`, `UNNEGOTIATED_PIXEL_FORMAT`,
   `UNDETECTED_FRAME_RATE`); the host pins the negotiated values (`VideoConfig::pin_stream`,
   `use_frame_rate`) before it builds the encoder, so encoders never see `auto`.
-- Config files carry `version = 5` as their first line (`CONFIG_VERSION`, written by
+- Config files carry `version = 6` as their first line (`CONFIG_VERSION`, written by
   `Config::to_toml_string`, removed before deserializing). A file without it is version 1, the
   shape the Settings page used to write in full, so its old shipped defaults cannot be told from a
   choice: `migrate::unpin_legacy_defaults` turns exactly those values into `auto` (a 60 fps rate,
@@ -52,7 +52,10 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   key is otherwise an error. A file older than version 5 was written when chroma was upsampled with
   Lanczos3 by default: `migrate::guide_legacy_chroma_filter` turns a `scaling.upscale.chroma_filter`
   of exactly `lanczos3` into `luma-guided`, whose base filter defaults to the same Lanczos3
-  (`scaling.md`). A newer version is `VersionUnsupported`.
+  (`scaling.md`). A file older than version 6 was written when luma anti-ringing was 0 for every
+  display: `migrate::unpin_legacy_antiringing` removes a `scaling.upscale.antiringing` of exactly 0,
+  which leaves it automatic (full for HDR, still 0 for SDR); from version 6 on a 0 is read as
+  written. A newer version is `VersionUnsupported`.
   The Settings form converts through serde directly and never sees the version key.
 - `video.auto_detect_wait_ms` (default 500, 0 to 10000) bounds how long the host waits for the
   first captured frame before it answers a client while the format or colour follows the source.

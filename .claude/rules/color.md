@@ -123,7 +123,8 @@ It runs on the GPU in wgpu compute, between decode and present, in this order:
    A source gamut that fits inside the target is a plain matrix, with no mapping step, unless a
    tone stage is active in perceptual mode (see the path rules below).
 5. Scaling (`rusplay-scale`) runs on the converted, display-referred linear signal, so filters
-   and anti-ringing see the values that will be shown and HDR highlights don't ring.
+   and anti-ringing see the values that will be shown. For an HDR target an upscale is shaped by PQ and
+   fully anti-ringed, so bright highlights don't ring (`scaling.md`).
 6. Inverse EOTF of the target and quantisation to the swapchain depth with dithering (blue noise
    or ordered, configurable). A 10-bit or float swapchain is used whenever the compositor offers
    one.

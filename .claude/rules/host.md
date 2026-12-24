@@ -597,8 +597,9 @@ paths:
     sRGB source in a format with an sRGB view is read through that view; anything else is
     linearised by a `Lineariser` at the capture size (PQ and HLG as display light relative to the
     source's reference white); then scale, map and convert with `InputLight::Linear`. Upscaling is
-    always in linear light, since the sigmoid needs it. The sigmoid is left off when the source transfer is PQ or HLG, whose linear
-    light runs above reference white and would be clamped by the sigmoid's 0..1 input.
+    always from linear light, since both light curves need it: the sigmoid, or the PQ curve with
+    anti-ringing when the source transfer is PQ or HLG, whose linear light runs above reference white
+    (`scaling.md`).
   - For a virtual source the encode stage tells the factory the session's `OutputRequest`
     (`PipelineFactory::use_output`) before `build`: `video.frame_rate` becomes the client's refresh
     (the send stage's pacing interval follows `Shared::output` too) and `video.resolution` is cleared,

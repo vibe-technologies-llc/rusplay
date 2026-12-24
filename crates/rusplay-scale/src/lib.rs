@@ -22,6 +22,7 @@ mod hardware;
 mod kernel;
 mod linearise;
 mod polar;
+mod pq_curve;
 #[cfg(test)]
 mod reference;
 mod scaler;
@@ -68,8 +69,10 @@ pub use crate::{
     gpu::ScalePipelines,
     kernel::{Geometry, Kernel},
     linearise::{ChannelOrder, LineariseSettings, Lineariser, SourceChannels, TexelPacking},
+    pq_curve::PqCurve,
     scaler::{Reconfigured, ScaleSettings, Scaler},
     scrgb::{SCRGB_UNIT_NITS, ScrgbEncoder, scrgb_to_bt2020_nits},
+    shaping::LightCurve,
     sigmoid::Sigmoid,
     stacked::unstack,
     table::TapTable,

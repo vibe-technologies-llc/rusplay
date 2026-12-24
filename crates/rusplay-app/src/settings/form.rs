@@ -928,7 +928,7 @@ mod tests {
         base.video.frame_rate =
             rusplay_config::FrameRateChoice::Fixed(FrameRate::new(60_000, 1001));
         base.video.bitrate_kbps = 123_456;
-        base.scaling.upscale.antiringing = 0.35;
+        base.scaling.upscale.antiringing = Some(0.35);
         base.scaling.upscale.chroma_antiringing = 0.25;
         base.scaling.deband.enabled = false;
         base.scaling.deband.iterations = 3;

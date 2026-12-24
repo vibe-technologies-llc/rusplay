@@ -12,8 +12,11 @@ const DEBAND_ITERATIONS_RANGE: RangeInclusive<u32> = 1..=4;
 const DEBAND_RADIUS_RANGE: RangeInclusive<u32> = 1..=64;
 const DEBAND_THRESHOLD_RANGE: RangeInclusive<f32> = 0.0..=16.0;
 const DEBAND_LIMIT_RANGE: RangeInclusive<f32> = 0.0..=16.0;
+const SDR_ANTIRINGING: f32 = 0.0;
+const HDR_ANTIRINGING: f32 = 1.0;
 pub(crate) const LEGACY_DEBAND_THRESHOLD: f32 = 3.0;
 pub(crate) const LEGACY_CHROMA_FILTER: ScaleFilter = ScaleFilter::Lanczos3;
+pub(crate) const LEGACY_ANTIRINGING: f32 = 0.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -26,8 +29,10 @@ pub struct ScalingConfig {
 
 impl ScalingConfig {
     pub(crate) fn validate(&self) -> Result<(), ConfigError> {
-        if !ANTIRINGING_RANGE.contains(&self.upscale.antiringing) {
-            return Err(ConfigError::AntiringingOutOfRange(self.upscale.antiringing));
+        if let Some(strength) = self.upscale.antiringing
+            && !ANTIRINGING_RANGE.contains(&strength)
+        {
+            return Err(ConfigError::AntiringingOutOfRange(strength));
         }
 
         if !ANTIRINGING_RANGE.contains(&self.upscale.chroma_antiringing) {
@@ -140,7 +145,7 @@ pub struct UpscaleConfig {
     pub sigmoid: bool,
     pub sigmoid_center: f32,
     pub sigmoid_slope: f32,
-    pub antiringing: f32,
+    pub antiringing: Option<f32>,
     pub chroma_antiringing: f32,
 }
 
@@ -155,6 +160,14 @@ impl UpscaleConfig {
     pub const fn guides_chroma_by_luma(&self) -> bool {
         matches!(self.chroma_filter, ChromaUpscaleFilter::LumaGuided)
     }
+
+    pub const fn antiringing_strength(&self, hdr: bool) -> f32 {
+        match self.antiringing {
+            Some(strength) => strength,
+            None if hdr => HDR_ANTIRINGING,
+            None => SDR_ANTIRINGING,
+        }
+    }
 }
 
 impl Default for UpscaleConfig {
@@ -166,7 +179,7 @@ impl Default for UpscaleConfig {
             sigmoid: true,
             sigmoid_center: 0.75,
             sigmoid_slope: 6.5,
-            antiringing: 0.0,
+            antiringing: None,
             chroma_antiringing: 0.0,
         }
     }
@@ -266,6 +279,40 @@ mod tests {
         assert!(matches!(
             excessive.validate(),
             Err(ConfigError::ChromaAntiringingOutOfRange(strength)) if (strength - 1.5).abs() < f32::EPSILON
+        ));
+    }
+
+    #[test]
+    fn unset_antiringing_is_full_for_hdr_alone_and_a_set_one_wins() {
+        let upscale = |text: &str| toml::from_str::<ScalingConfig>(text).unwrap().upscale;
+        let strengths = |upscale: UpscaleConfig| {
+            [false, true].map(|hdr| upscale.antiringing_strength(hdr).to_bits())
+        };
+
+        let unset = upscale("");
+        let off = upscale("[upscale]\nantiringing = 0.0");
+        let partial = upscale("[upscale]\nantiringing = 0.4");
+
+        assert_eq!(unset.antiringing, None);
+        assert_eq!(strengths(unset), [0.0_f32, 1.0].map(f32::to_bits));
+        assert_eq!(strengths(off), [0.0_f32, 0.0].map(f32::to_bits));
+        assert_eq!(strengths(partial), [0.4_f32, 0.4].map(f32::to_bits));
+    }
+
+    #[test]
+    fn a_set_antiringing_is_validated() {
+        let set = |strength: f32| ScalingConfig {
+            upscale: UpscaleConfig {
+                antiringing: Some(strength),
+                ..UpscaleConfig::default()
+            },
+            ..ScalingConfig::default()
+        };
+
+        assert!(set(1.0).validate().is_ok());
+        assert!(matches!(
+            set(1.5).validate(),
+            Err(ConfigError::AntiringingOutOfRange(strength)) if (strength - 1.5).abs() < f32::EPSILON
         ));
     }
 

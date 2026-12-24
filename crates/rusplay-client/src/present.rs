@@ -9,7 +9,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rusplay_config::{DebandConfig, ScalingConfig};
+use rusplay_config::{DebandConfig, ScalingConfig, UpscaleConfig};
 use rusplay_core::{
     ChromaPacking, ChromaSiting, ChromaSubsampling, PixelFormat, Resolution, Timestamp,
 };
@@ -17,8 +17,9 @@ use rusplay_core::{
 use rusplay_decode::DmaBufImage;
 use rusplay_decode::{CpuFrame, DecodedBuffer};
 use rusplay_scale::{
-    ColorVolume, DebandSettings, FrameLayout, IMPORT_CACHE_ENTRIES, OutputLight, PlaneLayout,
-    RgbConvertSettings, RgbConverter, ScalePipelines, ScaleSettings, Scaler, Sigmoid, YuvFrame,
+    ColorVolume, DebandSettings, FrameLayout, IMPORT_CACHE_ENTRIES, LightCurve, OutputLight,
+    PlaneLayout, PqCurve, RgbConvertSettings, RgbConverter, ScalePipelines, ScaleSettings, Scaler,
+    Sigmoid, YuvFrame,
 };
 #[cfg(target_os = "linux")]
 use rusplay_scale::{DmaBuf, DmaBufImporter, DmaBufPlane, DmaBufTexture};
@@ -162,7 +163,7 @@ impl Scratch {
 struct Retained {
     image: Image,
     presented: Resolution,
-    sigmoid: bool,
+    light: ColorVolume,
     frame: u32,
     keyframe: bool,
     source: Resolution,
@@ -259,7 +260,7 @@ impl PresentStage {
                 &self.options.scaling,
                 retained.source,
                 target,
-                retained.sigmoid,
+                &retained.light,
             );
 
             ensure_scaler(&self.pipelines, device, &mut self.scaler, settings)?.encode(
@@ -334,7 +335,7 @@ impl PresentStage {
             return Ok(());
         };
         let scale = (target != source)
-            .then(|| scale_settings(&self.options.scaling, source, target, !display.is_hdr()));
+            .then(|| scale_settings(&self.options.scaling, source, target, &display));
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rusplay-client-present"),
@@ -392,7 +393,7 @@ impl PresentStage {
         let retained = Retained {
             image: unscaled.unwrap_or_else(|| output.clone()),
             presented: target,
-            sigmoid: !display.is_hdr(),
+            light: display,
             frame: video.number,
             keyframe: video.keyframe,
             source,
@@ -762,7 +763,7 @@ pub(crate) fn scale_settings(
     scaling: &ScalingConfig,
     source: Resolution,
     target: Resolution,
-    sigmoid: bool,
+    light: &ColorVolume,
 ) -> ScaleSettings {
     let upscaling = target.width > source.width || target.height > source.height;
 
@@ -772,11 +773,8 @@ pub(crate) fn scale_settings(
             filter: upscale.filter,
             source,
             target,
-            antiringing: upscale.antiringing,
-            sigmoid: (upscale.sigmoid && sigmoid).then_some(Sigmoid {
-                center: upscale.sigmoid_center,
-                slope: upscale.sigmoid_slope,
-            }),
+            antiringing: upscale.antiringing_strength(light.is_hdr()),
+            curve: upscale.sigmoid.then(|| light_curve(upscale, light)),
         }
     } else {
         ScaleSettings {
@@ -784,8 +782,21 @@ pub(crate) fn scale_settings(
             source,
             target,
             antiringing: 0.0,
-            sigmoid: None,
+            curve: None,
         }
+    }
+}
+
+fn light_curve(upscale: &UpscaleConfig, light: &ColorVolume) -> LightCurve {
+    if light.is_hdr() {
+        LightCurve::Pq(PqCurve {
+            reference_white_nits: light.reference_white_nits,
+        })
+    } else {
+        LightCurve::Sigmoid(Sigmoid {
+            center: upscale.sigmoid_center,
+            slope: upscale.sigmoid_slope,
+        })
     }
 }
 
@@ -989,8 +1000,84 @@ mod stacked_tests {
 }
 
 #[cfg(test)]
+mod scale_settings_tests {
+    use rusplay_core::TransferFunction;
+
+    use super::*;
+
+    const SOURCE: Resolution = Resolution::new(1920, 1080);
+    const LARGER: Resolution = Resolution::new(3840, 2160);
+    const SMALLER: Resolution = Resolution::new(1280, 720);
+    const SDR: ColorVolume = ColorVolume::srgb_display();
+    const HDR: ColorVolume = ColorVolume {
+        transfer: TransferFunction::Pq,
+        reference_white_nits: 300.0,
+        peak_nits: 1000.0,
+        ..SDR
+    };
+
+    fn shaping(
+        upscale: UpscaleConfig,
+        target: Resolution,
+        light: &ColorVolume,
+    ) -> (u32, Option<LightCurve>) {
+        let scaling = ScalingConfig {
+            upscale,
+            ..ScalingConfig::default()
+        };
+        let settings = scale_settings(&scaling, SOURCE, target, light);
+
+        (settings.antiringing.to_bits(), settings.curve)
+    }
+
+    #[test]
+    fn an_hdr_target_is_upscaled_in_pq_with_full_antiringing() {
+        let pq = LightCurve::Pq(PqCurve {
+            reference_white_nits: 300.0,
+        });
+
+        let shaped = shaping(UpscaleConfig::default(), LARGER, &HDR);
+
+        assert_eq!(shaped, (1.0_f32.to_bits(), Some(pq)));
+    }
+
+    #[test]
+    fn an_sdr_target_keeps_the_sigmoid_without_antiringing() {
+        let shaped = shaping(UpscaleConfig::default(), LARGER, &SDR);
+
+        assert_eq!(
+            shaped,
+            (
+                0.0_f32.to_bits(),
+                Some(LightCurve::Sigmoid(Sigmoid::default()))
+            )
+        );
+    }
+
+    #[test]
+    fn set_values_win_over_the_hdr_defaults() {
+        let set = UpscaleConfig {
+            sigmoid: false,
+            antiringing: Some(0.0),
+            ..UpscaleConfig::default()
+        };
+
+        assert_eq!(shaping(set, LARGER, &HDR), (0.0_f32.to_bits(), None));
+    }
+
+    #[test]
+    fn a_downscale_is_never_shaped() {
+        for light in [&SDR, &HDR] {
+            let shaped = shaping(UpscaleConfig::default(), SMALLER, light);
+
+            assert_eq!(shaped, (0.0_f32.to_bits(), None));
+        }
+    }
+}
+
+#[cfg(test)]
 mod unpack_settings_tests {
-    use rusplay_config::{ChromaUpscaleFilter, Config, UpscaleConfig};
+    use rusplay_config::{ChromaUpscaleFilter, Config};
     use rusplay_core::{BitDepth, ChromaSubsampling, ColorSpace, PixelFormat, ScaleFilter};
 
     use super::*;

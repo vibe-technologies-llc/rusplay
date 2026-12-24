@@ -1,8 +1,8 @@
-use rusplay_config::Config;
+use rusplay_config::{Config, UpscaleConfig};
 use rusplay_core::{ColorSpace, Resolution, TransferFunction};
 use rusplay_scale::{
-    ColorMapSettings, ColorPlan, ColorVolume, DynamicPeak, GamutMapping, InputLight,
-    LineariseSettings, OutputLight, ScaleError, ScaleSettings, Sigmoid, SourceChannels,
+    ColorMapSettings, ColorPlan, ColorVolume, DynamicPeak, GamutMapping, InputLight, LightCurve,
+    LineariseSettings, OutputLight, PqCurve, ScaleError, ScaleSettings, Sigmoid, SourceChannels,
     ToneMapping,
 };
 
@@ -41,8 +41,9 @@ impl Route {
         let stream = &config.video.color;
         let resolution = config.video.resolution.unwrap_or(capture);
 
+        let source_light = ColorVolume::of_content(&source);
         let scale = (resolution != capture)
-            .then(|| scale_settings(config, capture, resolution, !source.transfer.is_hdr()));
+            .then(|| scale_settings(config, capture, resolution, &source_light));
         let map = map_settings(config, &source);
         let needs_map = !ColorPlan::new(&map)?.is_identity();
         let linear_scale = scale.is_some_and(|settings| linear_light(config, &settings));
@@ -104,8 +105,10 @@ impl Route {
         capture: Resolution,
     ) -> Result<Self, ScaleError> {
         let resolution = config.video.resolution.unwrap_or(capture);
+        let source_light = ColorVolume::of_content(source);
+
         let scale = (resolution != capture)
-            .then(|| scale_settings(config, capture, resolution, !source.transfer.is_hdr()));
+            .then(|| scale_settings(config, capture, resolution, &source_light));
         let map = map_settings(config, source);
         let needs_map = !ColorPlan::new(&map)?.is_identity();
 
@@ -145,7 +148,7 @@ fn scale_settings(
     config: &Config,
     source: Resolution,
     target: Resolution,
-    sigmoid_allowed: bool,
+    light: &ColorVolume,
 ) -> ScaleSettings {
     let scaling = &config.scaling;
     let upscaling = target.width > source.width || target.height > source.height;
@@ -156,11 +159,8 @@ fn scale_settings(
             filter: upscale.filter,
             source,
             target,
-            antiringing: upscale.antiringing,
-            sigmoid: (upscale.sigmoid && sigmoid_allowed).then_some(Sigmoid {
-                center: upscale.sigmoid_center,
-                slope: upscale.sigmoid_slope,
-            }),
+            antiringing: upscale.antiringing_strength(light.is_hdr()),
+            curve: upscale.sigmoid.then(|| light_curve(upscale, light)),
         }
     } else {
         ScaleSettings {
@@ -168,8 +168,21 @@ fn scale_settings(
             source,
             target,
             antiringing: 0.0,
-            sigmoid: None,
+            curve: None,
         }
+    }
+}
+
+fn light_curve(upscale: &UpscaleConfig, light: &ColorVolume) -> LightCurve {
+    if light.is_hdr() {
+        LightCurve::Pq(PqCurve {
+            reference_white_nits: light.reference_white_nits,
+        })
+    } else {
+        LightCurve::Sigmoid(Sigmoid {
+            center: upscale.sigmoid_center,
+            slope: upscale.sigmoid_slope,
+        })
     }
 }
 
@@ -391,12 +404,15 @@ mod tests {
         let route = Route::plan(&config, &key(*b"XR24", srgb())).unwrap();
 
         assert_eq!(route.read, SourceRead::Srgb);
-        assert!(route.scale.and_then(|scale| scale.sigmoid).is_some());
+        assert_eq!(
+            route.scale.and_then(|scale| scale.curve),
+            Some(LightCurve::Sigmoid(Sigmoid::default()))
+        );
         assert_eq!(route.input, InputLight::Linear);
     }
 
     #[test]
-    fn an_hdr_capture_is_never_upscaled_through_the_sigmoid() {
+    fn an_hdr_capture_is_upscaled_in_pq_with_full_antiringing() {
         let config = stream(pq_bt2020(), Some(Resolution::new(128, 64)));
 
         let hdr = Route::plan(&config, &key(*b"XB30", pq_bt2020())).unwrap();
@@ -406,9 +422,27 @@ mod tests {
         )
         .unwrap();
 
-        assert!(config.scaling.upscale.sigmoid);
-        assert!(hdr.scale.is_some());
-        assert_eq!(hdr.scale.and_then(|scale| scale.sigmoid), None);
-        assert!(sdr.scale.and_then(|scale| scale.sigmoid).is_some());
+        let shaping = |route: Route| {
+            route
+                .scale
+                .map(|scale| (scale.antiringing.to_bits(), scale.curve))
+        };
+
+        assert_eq!(
+            shaping(hdr),
+            Some((
+                1.0_f32.to_bits(),
+                Some(LightCurve::Pq(PqCurve {
+                    reference_white_nits: ColorVolume::SDR_REFERENCE_WHITE_NITS,
+                }))
+            ))
+        );
+        assert_eq!(
+            shaping(sdr),
+            Some((
+                0.0_f32.to_bits(),
+                Some(LightCurve::Sigmoid(Sigmoid::default()))
+            ))
+        );
     }
 }

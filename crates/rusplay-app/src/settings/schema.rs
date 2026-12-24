@@ -2130,7 +2130,8 @@ pub static FIELDS: &[Field] = &[
         "scaling.upscale.sigmoid",
         "Sigmoid",
         Kind::Flag,
-    ),
+    )
+    .note("Upscales in a perceptual light curve instead of linear light. An HDR display uses its own curve, which has no centre or slope."),
     field(
         Audience::Client,
         Section::Scaling,
@@ -2154,7 +2155,9 @@ pub static FIELDS: &[Field] = &[
         "scaling.upscale.antiringing",
         "Anti-ringing",
         Kind::Decimal,
-    ),
+    )
+    .optional()
+    .note("From 0 to 1. Empty is automatic: full for an HDR display, where halos beside bright edges are plain to see, and off for an SDR one."),
     field(
         Audience::Client,
         Section::Scaling,

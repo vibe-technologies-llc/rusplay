@@ -8,9 +8,9 @@ use rusplay_core::{
 use crate::{
     ChromaSiting, ColorChain, ColorChainSettings, ColorConverter, ColorLut, ColorLutSettings,
     ColorMapSettings, ColorMapper, ColorVolume, ConvertSettings, DEFAULT_ROW_ALIGNMENT,
-    DebandSettings, DynamicPeak, GamutMapping, InputLight, LineariseSettings, Lineariser,
-    OutputLight, PlaneLayout, RgbConvertSettings, RgbConverter, ScalePipelines, ScaleSettings,
-    Scaler, SourceChannels, ToneMapping, YuvFrame,
+    DebandSettings, DynamicPeak, GamutMapping, InputLight, LightCurve, LineariseSettings,
+    Lineariser, OutputLight, PlaneLayout, PqCurve, RgbConvertSettings, RgbConverter,
+    ScalePipelines, ScaleSettings, Scaler, Sigmoid, SourceChannels, ToneMapping, YuvFrame,
     testing::{self, Gpu, Image},
 };
 
@@ -420,7 +420,7 @@ fn scaling_frame_times() {
             source: Resolution::new(source.0, source.1),
             target: Resolution::new(target.0, target.1),
             antiringing: 0.0,
-            sigmoid: None,
+            curve: None,
         };
 
         println!(
@@ -545,5 +545,77 @@ fn guided_chroma_frame_times() {
 
     for (name, _, best) in cases {
         println!("unpack {name} {size:?}: {best:?}");
+    }
+}
+
+#[test]
+#[ignore = "benchmark, run with --ignored --nocapture on a machine with a GPU"]
+fn upscale_curve_frame_times() {
+    let Some(gpu) = testing::gpu() else {
+        return;
+    };
+    let size = (3840, 2160);
+    let pipelines = ScalePipelines::new(&gpu.device);
+
+    let target = testing::view(&testing::storage_target(gpu, size.0, size.1));
+
+    let sigmoid = LightCurve::Sigmoid(Sigmoid::default());
+    let pq = LightCurve::Pq(PqCurve {
+        reference_white_nits: ColorVolume::SDR_REFERENCE_WHITE_NITS,
+    });
+
+    let shapings = [
+        ("linear", None, 0.0),
+        ("linear antiringed", None, 1.0),
+        ("sigmoid", Some(sigmoid), 0.0),
+        ("pq", Some(pq), 0.0),
+        ("pq antiringed", Some(pq), 1.0),
+    ];
+
+    let mut cases = Vec::new();
+
+    for source in [(1920, 1080), (2560, 1440)] {
+        let image = Image::pattern(source.0, source.1, 1);
+        let view = testing::view(&testing::upload(gpu, &image));
+
+        for filter in [ScaleFilter::Lanczos3, ScaleFilter::EwaLanczos] {
+            for (name, curve, antiringing) in shapings {
+                let settings = ScaleSettings {
+                    filter,
+                    source: Resolution::new(source.0, source.1),
+                    target: Resolution::new(size.0, size.1),
+                    antiringing,
+                    curve,
+                };
+                let scaler = Scaler::new(&pipelines, &gpu.device, settings).unwrap();
+
+                cases.push((
+                    format!("{filter} {name} {source:?}"),
+                    scaler,
+                    view.clone(),
+                    Duration::MAX,
+                ));
+            }
+        }
+    }
+
+    for _ in 0..ROUNDS {
+        for (_, scaler, source, best) in &mut cases {
+            let start = Instant::now();
+
+            testing::submit(gpu, |encoder| {
+                for _ in 0..ROUND_FRAMES {
+                    scaler.encode(&gpu.device, encoder, source, &target);
+                }
+            });
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("device finishes the submitted work");
+            *best = (*best).min(start.elapsed() / ROUND_FRAMES);
+        }
+    }
+
+    for (name, _, _, best) in cases {
+        println!("upscale {name} -> {size:?}: {best:?}");
     }
 }

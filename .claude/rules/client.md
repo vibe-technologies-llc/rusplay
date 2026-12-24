@@ -267,8 +267,9 @@ paths:
   `scaling.upscale.chroma_filter` names a plain filter, debanded on the Y'CbCr planes first unless
   `scaling.deband.enabled` is off, `scaling.md`), taken through the colour
   passes (`present/mapping.rs`, below) and, when the target set by `ClientStream::set_target`
-  differs, resampled by `Scaler` (the upscale filter, anti-ringing and, for an SDR colour target
-  only, sigmoid when enlarging either axis; the downscale filter otherwise). The passes ping-pong
+  differs, resampled by `Scaler` (when enlarging either axis, the upscale filter with anti-ringing
+  in a light curve, the sigmoid for an SDR colour target and PQ for an HDR one, `scaling.md`; the
+  downscale filter otherwise). The passes ping-pong
   between at most two scratch textures at the source resolution and the last one writes the
   output texture, so a frame that needs no colour pass and no scaling is unpacked straight into
   it. Each pooled output texture and scratch texture keeps its view beside it (`Image`,
@@ -574,7 +575,7 @@ paths:
   dithers the result for the surface (`color.md`). The cursor (`window/cursor.rs`) is uploaded once per shape as `rgba16float`,
   linearised from sRGB and premultiplied on the CPU, and when the picture is scaled it is
   resampled with `rusplay-scale`'s `Scaler` (the same upscale or downscale settings as the
-  picture, via `present::scale_settings`) into a texture of `round(size * target / space)`,
+  picture, via `present::scale_settings`, always as SDR light) into a texture of `round(size * target / space)`,
   rebuilt only when the shape or the scale changes. Its origin is
   `round((position - hotspot) * target / space)` (the subtraction saturates), clipped by the
   picture. A shape whose image or scaled size exceeds the device's `max_texture_dimension_2d` is

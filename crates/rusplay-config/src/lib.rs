@@ -70,12 +70,13 @@ pub struct Config {
     pub color: ColorConfig,
 }
 
-pub const CONFIG_VERSION: i64 = 5;
+pub const CONFIG_VERSION: i64 = 6;
 const FIRST_CONFIG_VERSION: i64 = 1;
 const AUTO_DEFAULTS_VERSION: i64 = 2;
 const BOUNDED_DEBAND_VERSION: i64 = 3;
 const FAST_INPUT_REPAIR_VERSION: i64 = 4;
 const GUIDED_CHROMA_VERSION: i64 = 5;
+const AUTOMATIC_ANTIRINGING_VERSION: i64 = 6;
 const VERSION_KEY: &str = "version";
 
 impl Config {
@@ -137,6 +138,10 @@ impl Config {
 
         if version < GUIDED_CHROMA_VERSION {
             migrate::guide_legacy_chroma_filter(&mut config);
+        }
+
+        if version < AUTOMATIC_ANTIRINGING_VERSION {
+            migrate::unpin_legacy_antiringing(&mut config);
         }
 
         Ok(config)
@@ -206,7 +211,7 @@ mod tests {
         let mut config = Config::default();
 
         config.video.bitrate_kbps = 42_000;
-        config.scaling.upscale.antiringing = 0.35;
+        config.scaling.upscale.antiringing = Some(0.35);
         config.video.encoder = VideoEncoderConfig::X264(X264Config {
             tune: vec![X264Tune::Film, X264Tune::Grain],
             threads: std::num::NonZeroU32::new(4),
