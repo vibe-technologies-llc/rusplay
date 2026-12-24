@@ -89,11 +89,15 @@ paths:
   AV1 `color_config`, and, when `video.color.hdr` has them, the ST 2086 mastering display colour
   volume and CTA-861.3 content light level as SEI (H.264/HEVC, payload types 137 and 144) or
   metadata OBUs (AV1, types 2 and 1); VAAPI and NVENC H.264 attach them to every keyframe, NVENC
-  HEVC/AV1 hand them to the driver's native fields (below). `src/hdr.rs` turns a
+  HEVC/AV1 hand them to the driver's native fields and Media Foundation has them inserted into
+  its keyframes (both below). `src/hdr.rs` turns a
   `MasteringDisplay` into `St2086` units (G, B, R, white in 0.00002 steps; luminance in 0.0001
-  cd/m²), converts them to AV1 fixed point with `av1_fixed_point` (0.16 chromaticities, luminance
-  24.8 and 18.14) and builds the message bodies: `sei_payload` (ST 2086 order, big-endian,
-  VAAPI and NVENC H.264), `av1_payload` (R, G, B, white, VAAPI) and `content_light_payload`.
+  cd/m²). `src/hdr/payload.rs` converts them to AV1 fixed point with `av1_fixed_point` (0.16
+  chromaticities, luminance 24.8 and 18.14) and builds the message bodies: `sei_payload` (ST 2086
+  order, big-endian), `av1_payload` (R, G, B, white) and `content_light_payload`.
+  `src/hdr/message.rs` wraps them for VAAPI and Media Foundation as one SEI NAL (`sei`) or as
+  metadata OBUs (`metadata_obus`), over the NAL and leb128 writers of `src/bitstream.rs`;
+  `src/units.rs` is the reading side (start codes, NAL ends, OBU sizes).
   `src/obu.rs` holds the AV1 temporal delimiter and `AccessUnit`, which both backends use to copy
   the driver's output once into a `Vec` and write the delimiter in front of it when the driver's
   first byte is not one, so the delimiter costs no second copy. That `Vec` comes from the
@@ -256,7 +260,7 @@ paths:
   OBU on every frame. HDR metadata goes as `VAEncPackedHeaderRawData` (`RAW_DATA` is requested
   with the others) on keyframes, in bitstream order (`packed_buffers` takes `(PackedKind, header)`
   pairs and submits them in the order given): one SEI NAL holding both messages after the PPS and
-  before the slice header for H.264/HEVC (`src/vaapi/hdr.rs`), and the metadata OBUs between the
+  before the slice header for H.264/HEVC (`src/hdr/message.rs`), and the metadata OBUs between the
   sequence header and the frame header for AV1, converted to AV1 fixed point (0.16 chromaticities
   in R, G, B order, 24.8 and 18.14 luminance). radeonsi writes raw headers into the output
   verbatim. radeonsi depends on it: it emits parameter sets only when a packed slice
@@ -875,15 +879,28 @@ paths:
 - Configuration order: the `ICodecAPI` values from `codec_api::stream_settings` (low latency, no
   B-frames, an infinite GOP, then the user's `params`, then the rate control), the output type
   (codec subtype, size, frame rate, square pixels, progressive, `MF_MT_AVG_BITRATE`, the profile
-  in `MF_MT_MPEG2_PROFILE`, primaries, transfer, matrix, nominal range and chroma siting, and
-  `MF_MT_MAX_MASTERING_LUMINANCE`, `MF_MT_MIN_MASTERING_LUMINANCE` (0.0001 cd/m², the
-  `Luminance` unit), `MF_MT_MAX_LUMINANCE_LEVEL` and `MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL` from
-  `video.color.hdr`), then the input type (the transform's own NV12 or P010 offer with the same
-  size, rate and colour laid over it, or a type built from scratch when it lists none; an offer
+  in `MF_MT_MPEG2_PROFILE`, primaries, transfer, matrix, nominal range and chroma siting),
+  then the input type (the transform's own NV12 or P010 offer with the same size, rate and colour laid over it, or a type built from scratch when it lists none; an offer
   without that subtype is `MediaTypeRejected`), then `MFT_MESSAGE_NOTIFY_BEGIN_STREAMING` and
   `START_OF_STREAM`. Display P3 and custom primaries have no `MFVideoPrimaries` code and fail at
-  open with `ColorPrimariesUnsignalable`. Media Foundation has no attribute for the mastering
-  display primaries, so the ST 2086 primaries are not signalled (`encode-mf-hdr-primaries`).
+  open with `ColorPrimariesUnsignalable`.
+- HDR levels. Media Foundation has no attribute for the mastering display primaries, so
+  `insert_hdr` (`src/hdr/insert.rs`) writes both messages into the transform's keyframes
+  (`stream::complete`); other frames are not touched.
+  - The media type carries none of the four luminance attributes (`MF_MT_MAX_MASTERING_LUMINANCE`,
+    `MF_MT_MIN_MASTERING_LUMINANCE`, `MF_MT_MAX_LUMINANCE_LEVEL`,
+    `MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL`). A transform that turned them into an ST 2086
+    message could only write one without the primaries, and since a message already in the stream
+    is never repeated, that one would win over the complete one.
+  - The place is after the last header or metadata unit in front of the first picture unit, found
+    by walking only that far: AUD, parameter sets and SEI for H.264 and HEVC, temporal delimiter,
+    sequence header and metadata for AV1. So the SEI comes after a buffering period SEI, which
+    H.264 wants first, and before an H.264 prefix NAL, which must touch its slice. Zeros before a
+    start code stay with the NAL they precede, and the new SEI has a four-byte start code, since
+    it may open the access unit.
+  - A message the transform wrote is kept, whatever its values, and only a missing one is added.
+    A unit without a picture, or with an OBU size that runs past its end, is left alone.
+  - The messages are spliced into the pooled buffer: the picture data moves once, on keyframes.
 - `ICodecAPI` values and their refusal: the low-latency three (`CODECAPI_AVLowLatencyMode`,
   `CODECAPI_AVEncMPVDefaultBPictureCount` 0, `CODECAPI_AVEncMPVGOPSize` `u32::MAX`) are skipped
   when refused; the rate-control mode (`Cbr` is `eAVEncCommonRateControlMode_CBR`, `Vbr`
@@ -924,13 +941,19 @@ paths:
   stored for a session not yet open). With `video.resolution` unset, `new` validates the choice at
   1280x720 and the session opens on the first frame; a later size is `FrameResolutionMismatch`.
 - Tests (`src/mediafoundation/tests.rs` and each module's own): the codec API mapping, params,
-  media type attributes (colour codes, profiles, HDR levels), packing, keyframe detection, adapter
-  choice, refusals and time units are pure and run under Wine
+  media type attributes (colour codes, profiles, no HDR levels), packing, keyframe detection and
+  its HDR insertion, adapter choice, refusals and time units are pure and run under Wine
   (`CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=wine WINEDEBUG=-all cargo xwin test --target
   x86_64-pc-windows-msvc -p rusplay-encode --features mediafoundation`); `capabilities` against
-  `open`, keyframes on start and on request, every rate control and first-frame resolution need a
-  hardware transform and skip visibly without one (failing under `RUSPLAY_REQUIRE_HW=1`). None has
-  run on Windows hardware yet.
+  `open`, keyframes on start and on request, HDR levels on every keyframe, every rate control and
+  first-frame resolution need a hardware transform and skip visibly without one (failing under
+  `RUSPLAY_REQUIRE_HW=1`). None has run on Windows hardware yet, so what a real transform writes
+  around the inserted messages is unseen. The insertion itself builds in tests on every platform:
+  `src/hdr/insert/tests.rs` holds hand-made awkward units, and `src/hdr/insert/encoded_tests.rs`
+  (Linux) inserts into x264, x265, SVT-AV1 and VAAPI streams and decodes them through libavcodec,
+  rav1d and VAAPI, expecting the levels and unchanged samples. x265 writes a zero content light
+  level beside a mastering display given alone, and libavcodec reports H.264 levels only on the
+  keyframe that carries them; the tests name both.
 
 ## Device input
 

@@ -1,25 +1,24 @@
 use rusplay_core::{
-    BitDepth, ChromaSiting, Codec, ColorPrimaries, ColorRange, ColorSpace, FrameRate, Luminance,
+    BitDepth, ChromaSiting, Codec, ColorPrimaries, ColorRange, ColorSpace, FrameRate,
     MatrixCoefficients, Resolution, TransferFunction,
 };
 use windows::{
     Win32::Media::MediaFoundation::{
         MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-        MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL,
-        MF_MT_MAX_LUMINANCE_LEVEL, MF_MT_MAX_MASTERING_LUMINANCE, MF_MT_MIN_MASTERING_LUMINANCE,
-        MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
-        MF_MT_VIDEO_CHROMA_SITING, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES,
-        MF_MT_YUV_MATRIX, MFMediaType_Video, MFNominalRange, MFNominalRange_0_255,
-        MFNominalRange_16_235, MFVideoChromaSubsampling, MFVideoChromaSubsampling_MPEG1,
-        MFVideoChromaSubsampling_MPEG2, MFVideoFormat_AV1, MFVideoFormat_H264, MFVideoFormat_HEVC,
-        MFVideoFormat_NV12, MFVideoFormat_P010, MFVideoInterlace_Progressive, MFVideoPrimaries,
-        MFVideoPrimaries_BT470_2_SysBG, MFVideoPrimaries_BT709, MFVideoPrimaries_BT2020,
-        MFVideoPrimaries_DCI_P3, MFVideoPrimaries_SMPTE170M, MFVideoTransFunc_10,
-        MFVideoTransFunc_22, MFVideoTransFunc_709, MFVideoTransFunc_2084, MFVideoTransFunc_HLG,
-        MFVideoTransFunc_sRGB, MFVideoTransferFunction, MFVideoTransferMatrix,
-        MFVideoTransferMatrix_BT601, MFVideoTransferMatrix_BT709, MFVideoTransferMatrix_BT2020_10,
-        eAVEncAV1VProfile_Main_420_8, eAVEncAV1VProfile_Main_420_10, eAVEncH264VProfile_High,
-        eAVEncH265VProfile_Main_420_8, eAVEncH265VProfile_Main_420_10,
+        MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
+        MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_CHROMA_SITING,
+        MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MFMediaType_Video,
+        MFNominalRange, MFNominalRange_0_255, MFNominalRange_16_235, MFVideoChromaSubsampling,
+        MFVideoChromaSubsampling_MPEG1, MFVideoChromaSubsampling_MPEG2, MFVideoFormat_AV1,
+        MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoFormat_P010,
+        MFVideoInterlace_Progressive, MFVideoPrimaries, MFVideoPrimaries_BT470_2_SysBG,
+        MFVideoPrimaries_BT709, MFVideoPrimaries_BT2020, MFVideoPrimaries_DCI_P3,
+        MFVideoPrimaries_SMPTE170M, MFVideoTransFunc_10, MFVideoTransFunc_22, MFVideoTransFunc_709,
+        MFVideoTransFunc_2084, MFVideoTransFunc_HLG, MFVideoTransFunc_sRGB,
+        MFVideoTransferFunction, MFVideoTransferMatrix, MFVideoTransferMatrix_BT601,
+        MFVideoTransferMatrix_BT709, MFVideoTransferMatrix_BT2020_10, eAVEncAV1VProfile_Main_420_8,
+        eAVEncAV1VProfile_Main_420_10, eAVEncH264VProfile_High, eAVEncH265VProfile_Main_420_8,
+        eAVEncH265VProfile_Main_420_10,
     },
     core::GUID,
 };
@@ -113,13 +112,6 @@ const fn code(value: i32) -> AttributeValue {
     AttributeValue::U32(value.cast_unsigned())
 }
 
-fn whole_nits(luminance: Luminance) -> u32 {
-    luminance
-        .units()
-        .saturating_add(Luminance::UNITS_PER_NIT / 2)
-        / Luminance::UNITS_PER_NIT
-}
-
 fn picture(resolution: Resolution, frame_rate: FrameRate) -> Attributes {
     vec![
         (MF_MT_MAJOR_TYPE, AttributeValue::Guid(MFMediaType_Video)),
@@ -154,34 +146,6 @@ fn color(color: &ColorSpace, chroma_siting: ChromaSiting) -> Attributes {
     attributes
 }
 
-fn hdr(color: &ColorSpace) -> Attributes {
-    let mut attributes = Vec::new();
-
-    if let Some(mastering) = color.hdr.mastering {
-        attributes.push((
-            MF_MT_MAX_MASTERING_LUMINANCE,
-            AttributeValue::U32(whole_nits(mastering.max_nits)),
-        ));
-        attributes.push((
-            MF_MT_MIN_MASTERING_LUMINANCE,
-            AttributeValue::U32(mastering.min_nits.units()),
-        ));
-    }
-
-    if let Some(light) = color.hdr.content_light {
-        attributes.push((
-            MF_MT_MAX_LUMINANCE_LEVEL,
-            AttributeValue::U32(u32::from(light.max_cll_nits)),
-        ));
-        attributes.push((
-            MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL,
-            AttributeValue::U32(u32::from(light.max_fall_nits)),
-        ));
-    }
-
-    attributes
-}
-
 pub(super) fn output(settings: &Settings, resolution: Resolution) -> Attributes {
     let mut attributes = picture(resolution, settings.frame_rate);
 
@@ -199,7 +163,6 @@ pub(super) fn output(settings: &Settings, resolution: Resolution) -> Attributes 
     }
 
     attributes.extend(color(&settings.color, settings.siting));
-    attributes.extend(hdr(&settings.color));
 
     attributes
 }
@@ -222,10 +185,14 @@ pub(super) fn input(settings: &Settings, resolution: Resolution, stride: usize) 
 
 #[cfg(test)]
 mod tests {
-    use rusplay_core::{ColorPrimaries, ContentLightLevel, MasteringDisplay};
+    use rusplay_core::{ColorPrimaries, HdrLevels};
+    use windows::Win32::Media::MediaFoundation::{
+        MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL, MF_MT_MAX_LUMINANCE_LEVEL,
+        MF_MT_MAX_MASTERING_LUMINANCE, MF_MT_MIN_MASTERING_LUMINANCE,
+    };
 
     use super::*;
-    use crate::mediafoundation::tests::settings;
+    use crate::{hdr::fixtures::hdr10_color, mediafoundation::tests::settings};
 
     fn value(attributes: &Attributes, key: GUID) -> Option<AttributeValue> {
         attributes
@@ -356,7 +323,6 @@ mod tests {
             value(&output, MF_MT_VIDEO_CHROMA_SITING),
             Some(AttributeValue::U32(5))
         );
-        assert_eq!(value(&output, MF_MT_MAX_MASTERING_LUMINANCE), None);
     }
 
     #[test]
@@ -371,36 +337,31 @@ mod tests {
     }
 
     #[test]
-    fn hdr_levels_go_out_in_whole_nits_and_the_minimum_in_ten_thousandths() {
+    fn hdr_levels_stay_off_the_media_type() {
         let mut stream = settings(Codec::Hevc);
+        let resolution = Resolution::new(640, 360);
 
-        stream.color.hdr.mastering = Some(MasteringDisplay {
-            primaries: ColorPrimaries::Bt2020,
-            max_nits: Luminance::from_whole_nits(1000).unwrap(),
-            min_nits: Luminance::from_units(50).unwrap(),
-        });
-        stream.color.hdr.content_light = Some(ContentLightLevel {
-            max_cll_nits: 1200,
-            max_fall_nits: 300,
-        });
+        stream.color = hdr10_color();
 
-        let output = output(&stream, Resolution::new(640, 360));
+        let hdr = output(&stream, resolution);
 
+        stream.color.hdr = HdrLevels::default();
+
+        let without_levels = output(&stream, resolution);
+
+        assert_eq!(hdr, without_levels);
         assert_eq!(
-            value(&output, MF_MT_MAX_MASTERING_LUMINANCE),
-            Some(AttributeValue::U32(1000))
+            value(&hdr, MF_MT_TRANSFER_FUNCTION),
+            Some(AttributeValue::U32(15))
         );
-        assert_eq!(
-            value(&output, MF_MT_MIN_MASTERING_LUMINANCE),
-            Some(AttributeValue::U32(50))
-        );
-        assert_eq!(
-            value(&output, MF_MT_MAX_LUMINANCE_LEVEL),
-            Some(AttributeValue::U32(1200))
-        );
-        assert_eq!(
-            value(&output, MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL),
-            Some(AttributeValue::U32(300))
-        );
+
+        for attribute in [
+            MF_MT_MAX_MASTERING_LUMINANCE,
+            MF_MT_MIN_MASTERING_LUMINANCE,
+            MF_MT_MAX_LUMINANCE_LEVEL,
+            MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL,
+        ] {
+            assert_eq!(value(&hdr, attribute), None);
+        }
     }
 }

@@ -2,9 +2,10 @@ use rusplay_core::{BitDepth, ChromaSubsampling, PixelFormat, Resolution};
 
 use crate::{
     EncodeError, OutputIndex,
+    bitstream::leb128,
     vaapi::{
         CodecBuffers, INFINITE_INTRA_PERIOD, PackedKind, Picture, StreamInfo,
-        bits::{BitWriter, leb128, packed},
+        bits::{BitWriter, packed},
         codec_buffers, ffi,
         format::{colour_primaries, full_range, matrix_coefficients, transfer_characteristics},
         hdr::metadata_obus,

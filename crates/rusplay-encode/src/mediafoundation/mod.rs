@@ -16,7 +16,7 @@ use std::{
 use rusplay_config::{MediaFoundationAdapter, MediaFoundationConfig, RateControl, VideoConfig};
 use rusplay_core::{
     BitDepth, ChromaSiting, ChromaSubsampling, Codec, ColorSpace, EncodedFrame, Frame, FrameRate,
-    PixelFormat, Resolution, Timestamp,
+    HdrLevels, PixelFormat, Resolution, Timestamp,
 };
 use windows::{
     Win32::Media::MediaFoundation::{
@@ -319,6 +319,7 @@ fn frame_duration(rate: FrameRate) -> i64 {
 struct Session {
     transform: Transform,
     resolution: Resolution,
+    hdr: HdrLevels,
     layout: Layout,
     output_size: Option<u32>,
     credits: u32,
@@ -345,6 +346,7 @@ impl Session {
         Ok(Self {
             transform,
             resolution,
+            hdr: settings.color.hdr,
             layout: Layout::of(resolution, settings.format.depth),
             output_size,
             credits: 0,
@@ -466,14 +468,14 @@ impl Session {
         .map_err(EncodeError::SampleRead)?;
 
         let submitted = self.in_flight.pop_front();
-        let data = unit.finish();
+        let mut data = unit.finish();
 
         if coded_bytes == 0 {
             self.pool.give_back(data);
             return Ok(None);
         }
 
-        let keyframe = clean_point || stream::is_keyframe(codec, &data);
+        let keyframe = stream::complete(codec, &self.hdr, clean_point, &mut data);
         let timestamp = time.map(from_hundred_ns).or(submitted).unwrap_or_default();
 
         Ok(Some(EncodedFrame {

@@ -58,9 +58,9 @@ paths:
   pure-Rust `codec` parsers (H.264, HEVC, AV1) and pulls in no libva, GBM or DRM crates.
   `rusplay-encode` writes its own parameter sets and headers and uses `cros-codecs` only as a
   dev-dependency, to parse them back in tests. Its other dev-dependency is `rusplay-decode` with
-  `vaapi` and `software`, which decodes the hardware encoder's output in tests; that is a test-only
-  edge between two media crates and never a normal dependency, but it means the encode crate's
-  tests need libva and libclang even when only a software encoder feature is enabled.
+  `vaapi` and `software`, and on Linux `ffmpeg`, which decodes the encoders' output in tests; that
+  is a test-only edge between two media crates and never a normal dependency, but it means the encode crate's
+  tests need libva, libavcodec and libclang even when only a software encoder feature is enabled.
 
   The NVIDIA libraries are never linked at build time: no SDK headers, CUDA toolkit or driver is
   needed to build or test `nvenc`, which is why it is safe under `--all-features` on any machine.

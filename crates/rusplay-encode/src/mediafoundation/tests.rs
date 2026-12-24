@@ -1,11 +1,12 @@
 use rusplay_config::{
     CodecChoice, MediaFoundationAdapter, MediaFoundationConfig, PixelFormatChoice, RateControl,
-    VideoConfig, VideoEncoderConfig,
+    SoftwareDecoderConfig, VideoConfig, VideoEncoderConfig,
 };
 use rusplay_core::{
     BitDepth, ChromaSiting, ChromaSubsampling, Chromaticities, Codec, ColorPrimaries, ColorSpace,
     EncodedFrame, FrameRate, PixelFormat, Resolution, Timestamp,
 };
+use rusplay_decode::{Rav1dDecoder, VideoDecoder};
 use windows::{Win32::Foundation::E_FAIL, core::Error};
 
 use super::{
@@ -13,7 +14,12 @@ use super::{
     adapter_luid, candidate_refusal, frame_duration, from_hundred_ns, hundred_ns, offered,
 };
 use crate::{
-    Backend, EncodeError, MftStream, VideoEncoder, capabilities::Capabilities,
+    Backend, EncodeError, MftStream, VideoEncoder,
+    capabilities::Capabilities,
+    hdr::{
+        carries_hdr,
+        fixtures::{hdr10_color, signalled},
+    },
     input::fixtures::yuv_frame,
 };
 
@@ -391,6 +397,51 @@ fn streams_start_on_a_keyframe_and_answer_requests() {
                 .is_sorted(),
             "{codec}"
         );
+    }
+}
+
+#[test]
+fn hdr_levels_reach_every_keyframe() {
+    let Some(found) = hardware() else {
+        return;
+    };
+    let color = hdr10_color();
+
+    for (codec, depth) in [
+        (Codec::H264, BitDepth::Eight),
+        (Codec::Hevc, BitDepth::Ten),
+        (Codec::Av1, BitDepth::Ten),
+    ] {
+        let format = yuv420(depth);
+
+        if !found.supports(codec, format) {
+            continue;
+        }
+
+        let mut encoder = crate::open(&VideoConfig {
+            color,
+            ..video(codec, format)
+        })
+        .unwrap();
+
+        let mut packets = encode_frames(encoder.as_mut(), format, 0, 4);
+
+        encoder.request_keyframe();
+        packets.extend(encode_frames(encoder.as_mut(), format, 4, 4));
+
+        for packet in packets.iter().filter(|packet| packet.keyframe) {
+            assert!(carries_hdr(codec, &color.hdr, &packet.data), "{codec}");
+        }
+
+        if codec == Codec::Av1 {
+            let mut decoder = Rav1dDecoder::new(&SoftwareDecoderConfig::default()).unwrap();
+
+            for packet in &packets {
+                let picture = decoder.decode(packet).unwrap().unwrap();
+
+                assert_eq!(picture.color, signalled(&color), "av1 through rav1d");
+            }
+        }
     }
 }
 

@@ -89,7 +89,7 @@ fn device_present() -> bool {
     hardware::device_present(Path::new(&VaapiConfig::default().device))
 }
 
-fn try_open(config: &VideoConfig) -> Option<Box<dyn VideoEncoder>> {
+pub(crate) fn try_open(config: &VideoConfig) -> Option<Box<dyn VideoEncoder>> {
     if !device_present() {
         return None;
     }
@@ -394,7 +394,7 @@ fn check_pictures(codec: Codec, pictures: &[Picture], format: PixelFormat, resol
     }
 }
 
-fn h264_nal_types(data: &[u8]) -> Vec<H264NaluType> {
+pub(crate) fn h264_nal_types(data: &[u8]) -> Vec<H264NaluType> {
     let mut cursor = Cursor::new(data);
     let mut types = Vec::new();
 
@@ -404,7 +404,7 @@ fn h264_nal_types(data: &[u8]) -> Vec<H264NaluType> {
     types
 }
 
-fn hevc_nal_types(data: &[u8]) -> Vec<H265NaluType> {
+pub(crate) fn hevc_nal_types(data: &[u8]) -> Vec<H265NaluType> {
     let mut cursor = Cursor::new(data);
     let mut types = Vec::new();
 
@@ -424,7 +424,7 @@ fn is_hevc_idr(data: &[u8]) -> bool {
         .any(|kind| matches!(kind, H265NaluType::IdrWRadl | H265NaluType::IdrNLp))
 }
 
-fn av1_obus(data: &[u8]) -> Vec<(u8, &[u8])> {
+pub(crate) fn av1_obus(data: &[u8]) -> Vec<(u8, &[u8])> {
     let mut obus = Vec::new();
     let mut rest = data;
 

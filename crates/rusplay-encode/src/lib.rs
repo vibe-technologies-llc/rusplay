@@ -1,4 +1,10 @@
 mod backend;
+#[cfg(any(
+    all(feature = "vaapi", target_os = "linux"),
+    all(feature = "mediafoundation", windows),
+    test
+))]
+mod bitstream;
 mod capabilities;
 pub mod device;
 mod error;
@@ -16,7 +22,9 @@ mod hardware;
     feature = "x265",
     feature = "svt-av1",
     all(feature = "vaapi", target_os = "linux"),
-    feature = "nvenc"
+    feature = "nvenc",
+    all(feature = "mediafoundation", windows),
+    test
 ))]
 mod hdr;
 pub mod input;
@@ -57,6 +65,8 @@ mod software;
 mod svt_av1;
 #[cfg(all(test, any(feature = "x264", feature = "x265", feature = "svt-av1")))]
 mod testing;
+#[cfg(any(all(feature = "mediafoundation", windows), test))]
+mod units;
 #[cfg(all(feature = "vaapi", target_os = "linux"))]
 mod vaapi;
 #[cfg(feature = "x264")]

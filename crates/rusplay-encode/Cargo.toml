@@ -42,6 +42,9 @@ windows = {
 cros-codecs.workspace = true
 rusplay-decode = { workspace = true, features = ["software", "vaapi"] }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rusplay-decode = { workspace = true, features = ["ffmpeg"] }
+
 [build-dependencies]
 bindgen = { workspace = true, optional = true }
 pkg-config = { workspace = true, optional = true }
