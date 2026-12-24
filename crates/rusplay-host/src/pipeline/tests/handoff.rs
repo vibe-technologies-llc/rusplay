@@ -197,6 +197,86 @@ fn a_refused_handoff_falls_back_to_the_readback() {
     assert_eq!(pipeline.take_notices().handoff_disabled, 1);
 }
 
+fn software_config(depth: BitDepth) -> Config {
+    let mut config = vaapi_config(Codec::Hevc, depth, false);
+
+    config.video.color_mode = rusplay_config::StreamColorMode::Configured;
+    config.video.encoder = VideoEncoderConfig::X265(rusplay_config::X265Config::default());
+    config
+}
+
+fn discarding_pipeline(depth: BitDepth, resolution: Resolution) -> Option<GpuPipeline> {
+    let mut pipeline = dmabuf_pipeline(software_config(depth))?;
+
+    pipeline.encoder = Some(OpenEncoder {
+        picture: CodedPicture::new(resolution, None),
+        color: pipeline.config.video.color,
+        encoder: Box::new(Discard),
+        epoch: 0,
+        next_output: OutputIndex(0),
+    });
+
+    Some(pipeline)
+}
+
+#[test]
+#[ignore = "measures the readback of an 8-bit capture for a software encoder at both depths"]
+fn software_readback_depth_times() {
+    for resolution in [Resolution::new(1920, 1080), BENCH_RESOLUTION] {
+        let (Some(mut eight), Some(mut ten)) = (
+            discarding_pipeline(BitDepth::Eight, resolution),
+            discarding_pipeline(BitDepth::Ten, resolution),
+        ) else {
+            return;
+        };
+        let sources: Vec<OwnedFd> = (0..BENCH_SOURCES)
+            .filter_map(|index| dmabuf_source(resolution, index))
+            .collect();
+        let mut eight_times = Vec::new();
+        let mut ten_times = Vec::new();
+
+        for index in 0..BENCH_WARMUP_FRAMES + BENCH_FRAMES {
+            let fd = &sources[(index % BENCH_SOURCES) as usize];
+            let mut order = [(&mut eight, &mut eight_times), (&mut ten, &mut ten_times)];
+
+            if index % 2 == 1 {
+                order.reverse();
+            }
+
+            for (pipeline, times) in order {
+                let frame = dmabuf_capture(fd, resolution, index);
+                let started = Instant::now();
+
+                let encoded = pipeline.encode(&frame, false).unwrap();
+
+                assert!(encoded.is_none(), "the discarding encoder stayed open");
+
+                if index >= BENCH_WARMUP_FRAMES {
+                    times.push(started.elapsed());
+                }
+            }
+        }
+
+        println!(
+            "{resolution} readback for a software encoder: 8-bit {:.2} ms, 10-bit {:.2} ms per frame (median of {BENCH_FRAMES})",
+            median(&mut eight_times).as_secs_f64() * 1000.0,
+            median(&mut ten_times).as_secs_f64() * 1000.0,
+        );
+    }
+}
+
+struct Discard;
+
+impl VideoEncoder for Discard {
+    fn encode(&mut self, _: &Frame) -> Result<Option<EncodedFrame>, rusplay_encode::EncodeError> {
+        Ok(None)
+    }
+    fn request_keyframe(&mut self) {}
+    fn set_bitrate(&mut self, _: u32) -> Result<(), rusplay_encode::EncodeError> {
+        Ok(())
+    }
+}
+
 struct RejectHandoff;
 
 impl VideoEncoder for RejectHandoff {

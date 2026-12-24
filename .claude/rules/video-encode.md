@@ -635,6 +635,32 @@ paths:
   2160p). HEVC gains about 0.15 dB of luma, AV1 holds luma XPSNR and gains 0.9 to 1.75 dB of
   chroma XPSNR. The scene starts in 8-bit Y'CbCr, so this is only the codec's share; the larger
   gain of a 10-bit stream for an 8-bit RGB source is the conversion's (`auto.md`).
+- `vaapi/tests/measure/software.rs` does the same for x265 (default `superfast`, `zerolatency`)
+  and SVT-AV1 (default preset 10, low latency), on `Content::Game` and `Content::Text` at the
+  same sizes and rates: `cargo nextest run -p rusplay-encode --all-features --run-ignored only
+  --no-capture software_eight_bit_source_depth_`, under `taskset -c 0-7`.
+  `software_eight_bit_source_depth_times` interleaves both depths frame by frame in three repeats
+  of 240 frames (SVT-AV1 without reconstruction, as a session runs it);
+  `software_eight_bit_source_depth_scores` scores 126 frames. x265 4.4, SVT-AV1 4.3.0, Ryzen 7
+  7700, 8-bit then 10-bit, luma XPSNR / chroma XPSNR in dB, and the median of the three repeats'
+  10-bit to 8-bit time ratios with their range:
+
+  | Case | 8-bit | 10-bit | 10-bit time |
+  |---|---|---|---|
+  | x265 1080p game | 38.22 / 46.46 | 38.62 / 47.33 | 1.17 (1.15 to 1.30) |
+  | x265 1080p text | 36.13 / 43.19 | 36.12 / 43.54 | 1.12 (1.12 to 1.17) |
+  | x265 2160p game | 41.36 / 47.29 | 41.83 / 50.41 | 1.12 (1.12 to 1.37) |
+  | x265 2160p text | 46.07 / 49.12 | 46.22 / 48.67 | 1.14 (1.03 to 1.15) |
+  | SVT-AV1 1080p game | 37.67 / 47.27 | 37.86 / 48.48 | 1.27 (1.25 to 1.27) |
+  | SVT-AV1 1080p text | 34.40 / 43.14 | 34.22 / 43.12 | 1.38 (1.35 to 1.49) |
+  | SVT-AV1 2160p game | 40.39 / 49.04 | 40.57 / 51.05 | 1.30 (1.27 to 1.34) |
+  | SVT-AV1 2160p text | 41.37 / 46.88 | 41.13 / 45.35 | 1.60 (1.58 to 1.63) |
+
+  The machine carried other work (load average 28 to 80 on 16 threads), so absolute times are
+  not its own: the fastest repeat's medians at 1080p were 8.3 to 10.3 ms for x265 and 8.8 to
+  10.1 ms for SVT-AV1 at 8 bits and the slowest 39 ms, and at 2160p no repeat of either fit
+  16.7 ms. Only the ratios, taken within one run, are compared. Rates match between depths
+  within 5%. `auto` therefore does not deepen software encoders (`auto.md`).
 - For a stacked stream the encoder is opened as an ordinary 4:2:0 one: the config it gets names the
   coded resolution and format, and the siting is centred. It never knows about the picture.
 - 4:4:4 stacked in a 4:2:0 picture (`PlaneLayout::Stacked`, `scaling.md`) is measured by

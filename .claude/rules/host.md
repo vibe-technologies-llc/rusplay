@@ -678,7 +678,11 @@ paths:
     hand-off of the same 8-bit capture round robin: AV1 5.49 against 5.44 ms, HEVC 5.35 against
     5.28 ms, so a deeper stream costs the hand-off nothing (`auto.md`). GPU clocks swing a whole
     run by up to 2x (one run gave 8-bit AV1 10.9 against 17.1 ms, and an older one 10-bit at
-    10.6 ms), so only paths timed in the same run compare.
+    10.6 ms), so only paths timed in the same run compare. `software_readback_depth_times` times
+    the path a software encoder takes up to the encoder (import, convert, read back, repack into
+    its `Frame`) at both depths, with an encoder that discards the frame. On the same GPU under
+    other load (dev profile) 2160p 10-bit cost 2 to 7 ms more than 8-bit (3.4 against 5.7 ms in
+    the quietest run, 52 to 79 ms in the loaded ones); the 1080p runs swung too far to compare.
   - The encoder is opened on the first frame and reopened when the stream resolution changes
     (a capture resize with `video.resolution` unset); the new encoder starts with a keyframe and
     keeps the last bitrate hint.

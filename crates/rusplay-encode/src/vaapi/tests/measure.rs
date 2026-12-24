@@ -6,6 +6,9 @@ use rusplay_core::{FrameRate, QualityScore, SamplePicture, SamplePlane, Temporal
 use super::*;
 use crate::{input::YuvFrame, vaapi::coded_extent};
 
+#[cfg(all(feature = "x265", feature = "svt-av1"))]
+mod software;
+
 const LOOP_FRAMES: usize = 16;
 const WARMUP_FRAMES: usize = 30;
 const MEASURED_FRAMES: usize = 630;

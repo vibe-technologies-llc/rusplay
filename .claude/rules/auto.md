@@ -137,8 +137,13 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   an 8-bit RGB source converted to 8-bit limited-range Y'CbCr cannot come back for 84% of RGB
   colours even through a lossless codec (up to 1.6 codes off, 52.9 dB), while at 10 bits every
   one round-trips (64.9 dB); the encoders do as well or better at 10 bits at the same bitrate
-  (`video-encode.md`); and the GPU hand-off costs the same at both depths (`host.md`). A software
-  encoder reads back and encodes 10-bit on the CPU, which costs time, so `auto` leaves it at 8.
+  (`video-encode.md`); and the GPU hand-off costs the same at both depths (`host.md`). On a
+  software encoder the measured trade does not clear the bar, so `auto` leaves it at 8
+  (`video-encode.md`, the software table): SVT-AV1 takes 25 to 63% longer at 10 bits, and x265,
+  at 3 to 37% longer (typically 15%), loses 0.45 dB of chroma XPSNR on text at 2160p. x264 is
+  unmeasured. The bar is a median 10-bit encode at most 25% above 8-bit at 1080p and 2160p,
+  still within a 60 fps frame at 1080p when 8-bit is, and a luma or chroma XPSNR gain of at
+  least 0.3 dB on some scene with no loss on another.
 - While `StreamChoice::follows_source` and no frame has been seen, the control stage holds its
   `Hello` answer until the first frame or `video.auto_detect_wait_ms` after the session started.
 
