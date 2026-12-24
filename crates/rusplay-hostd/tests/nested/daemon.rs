@@ -48,6 +48,10 @@ impl Daemon {
         stack.path("pin")
     }
 
+    fn control_socket_in_a_directory_the_daemon_creates(stack: &Stack) -> PathBuf {
+        stack.path("control").join("control.sock")
+    }
+
     pub fn write_config(stack: &Stack, options: &DaemonOptions) -> PathBuf {
         let text = format!(
             r#"[video]
@@ -87,7 +91,7 @@ restore_token_file = "{token}"
             backend = options.backend,
             pin = Self::pin_path(stack).display(),
             peers = stack.path("peers-host.toml").display(),
-            control = stack.path("control.sock").display(),
+            control = Self::control_socket_in_a_directory_the_daemon_creates(stack).display(),
             token = stack.path("restore-token").display(),
             extra = options.extra,
         );

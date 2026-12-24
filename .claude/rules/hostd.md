@@ -169,4 +169,4 @@ paths:
   of the daemon for these tests only. They show a nested virtual backend over loopback; none of it
   is a second machine or a real display.
 
-Control connections require the effective uid from SO_PEERCRED before parsing requests. The socket parent must be an owned directory without group or other permissions.
+Control connections require the effective uid from SO_PEERCRED before parsing requests. The socket parent must be an owned directory without group or other permissions. The daemon never changes the mode of a parent that already exists, so `peers.control_socket_path` directly inside a 0755 directory (a `tempfile` directory under the usual umask is one) is refused; the nested tests name a `control` subdirectory the daemon creates itself.
