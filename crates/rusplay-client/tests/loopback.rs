@@ -30,6 +30,7 @@ const STREAM_TIMEOUT: Duration = Duration::from_secs(10);
 const UNARMED: u32 = u32::MAX;
 const FRAMES_BEFORE_LOSS: usize = 3;
 const FRAMES_AFTER_LOSS: usize = 2;
+const FRAMES_FOLLOWING_LOSS: u32 = 116;
 const SECOND_KEYFRAME: u32 = 8;
 const HELD_KEY: u32 = 30;
 const SNAPSHOT_INTERVAL_MS: u16 = 30;
@@ -436,29 +437,71 @@ fn fec_recovers_a_lost_fragment_and_loss_is_reported() {
     )));
 }
 
+struct LossOnDemand {
+    armed: Arc<AtomicBool>,
+    lost: Arc<AtomicU32>,
+    frame_limit: Arc<AtomicU32>,
+}
+
+impl LossOnDemand {
+    fn new() -> Self {
+        Self {
+            armed: Arc::new(AtomicBool::new(false)),
+            lost: Arc::new(AtomicU32::new(UNARMED)),
+            frame_limit: Arc::new(AtomicU32::new(u32::MAX)),
+        }
+    }
+
+    fn drop_rule(&self) -> impl Fn(Outgoing) -> bool + Send + 'static {
+        let armed = Arc::clone(&self.armed);
+        let lost = Arc::clone(&self.lost);
+        let frame_limit = Arc::clone(&self.frame_limit);
+
+        move |outgoing: Outgoing| {
+            let droppable = outgoing.frames_to_keyframe > FRAMES_AFTER_LOSS;
+
+            if armed.load(Ordering::Acquire)
+                && droppable
+                && lost
+                    .compare_exchange(UNARMED, outgoing.frame, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                frame_limit.store(
+                    outgoing.frame + FRAMES_FOLLOWING_LOSS + 1,
+                    Ordering::Release,
+                );
+            }
+
+            lost.load(Ordering::Acquire) == outgoing.frame
+        }
+    }
+
+    fn after_the_first_frames(&self, seen: &Mutex<Vec<Seen>>) -> u32 {
+        let started = wait_until(STREAM_TIMEOUT, || seen.lock().len() >= FRAMES_BEFORE_LOSS);
+
+        self.armed.store(true, Ordering::Release);
+
+        let happened = wait_until(STREAM_TIMEOUT, || {
+            self.lost.load(Ordering::Acquire) != UNARMED
+        });
+
+        assert!(started);
+        assert!(happened);
+
+        self.lost.load(Ordering::Acquire)
+    }
+}
+
 #[test]
 fn an_unrecoverable_frame_requests_a_recovery_and_the_stream_resumes() {
     let Some(gpu) = common::gpu() else {
         return;
     };
-    let frames = 120;
-    let armed = Arc::new(AtomicBool::new(false));
-    let lost = Arc::new(AtomicU32::new(UNARMED));
-    let drop_rule = {
-        let armed = Arc::clone(&armed);
-        let lost = Arc::clone(&lost);
-        move |outgoing: Outgoing| {
-            if armed.load(Ordering::Acquire) && outgoing.frames_to_keyframe > FRAMES_AFTER_LOSS {
-                lost.compare_exchange(UNARMED, outgoing.frame, Ordering::AcqRel, Ordering::Acquire)
-                    .ok();
-            }
-            lost.load(Ordering::Acquire) == outgoing.frame
-        }
-    };
+    let loss = LossOnDemand::new();
 
     let host = TestHost::start(HostOptions {
-        frames,
-        drop: Box::new(drop_rule),
+        drop: Box::new(loss.drop_rule()),
+        frame_limit: Some(Arc::clone(&loss.frame_limit)),
         goodbye: false,
         ..HostOptions::default()
     });
@@ -473,21 +516,13 @@ fn an_unrecoverable_frame_requests_a_recovery_and_the_stream_resumes() {
         sink,
     )
     .unwrap();
-    let deadline = std::time::Instant::now() + STREAM_TIMEOUT;
+    let lost_frame = loss.after_the_first_frames(&seen);
 
-    while seen.lock().len() < FRAMES_BEFORE_LOSS && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-
-    armed.store(true, Ordering::Release);
-
-    let stats = settle(stream, &seen, frames - 1);
+    let stats = settle(stream, &seen, lost_frame + FRAMES_FOLLOWING_LOSS);
 
     let seen = seen.lock().clone();
     let ceiling_kbps = common::client_config().video.bitrate_kbps;
-    let lost_frame = lost.load(Ordering::Acquire);
 
-    assert_ne!(lost_frame, UNARMED);
     assert!(stats.frames_lost >= 1);
     assert!(stats.recovery_requests_sent >= 1);
     assert!(stats.frame_acks_sent >= 1);
@@ -519,24 +554,11 @@ fn stream_with_one_lost_frame(
     host_ceiling_kbps: u32,
     client_kbps: u32,
 ) -> LossySession {
-    let frames = 120;
-    let armed = Arc::new(AtomicBool::new(false));
-    let lost = Arc::new(AtomicU32::new(UNARMED));
-    let drop_rule = {
-        let armed = Arc::clone(&armed);
-        let lost = Arc::clone(&lost);
-        move |outgoing: Outgoing| {
-            if armed.load(Ordering::Acquire) && outgoing.frames_to_keyframe > FRAMES_AFTER_LOSS {
-                lost.compare_exchange(UNARMED, outgoing.frame, Ordering::AcqRel, Ordering::Acquire)
-                    .ok();
-            }
-            lost.load(Ordering::Acquire) == outgoing.frame
-        }
-    };
+    let loss = LossOnDemand::new();
 
     let host = TestHost::start(HostOptions {
-        frames,
-        drop: Box::new(drop_rule),
+        drop: Box::new(loss.drop_rule()),
+        frame_limit: Some(Arc::clone(&loss.frame_limit)),
         goodbye: false,
         bitrate_ceiling_kbps: host_ceiling_kbps,
         ..HostOptions::default()
@@ -556,17 +578,10 @@ fn stream_with_one_lost_frame(
         sink,
     )
     .unwrap();
-    let deadline = std::time::Instant::now() + STREAM_TIMEOUT;
+    let lost_frame = loss.after_the_first_frames(&seen);
 
-    while seen.lock().len() < FRAMES_BEFORE_LOSS && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let stats = settle(stream, &seen, lost_frame + FRAMES_FOLLOWING_LOSS);
 
-    armed.store(true, Ordering::Release);
-
-    let stats = settle(stream, &seen, frames - 1);
-
-    assert_ne!(lost.load(Ordering::Acquire), UNARMED);
     assert!(stats.frames_lost >= 1);
 
     LossySession { host, stats }

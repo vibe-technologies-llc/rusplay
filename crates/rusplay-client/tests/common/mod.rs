@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -160,6 +160,7 @@ pub type DropRule = Box<dyn Fn(Outgoing) -> bool + Send>;
 
 pub struct HostOptions {
     pub frames: u32,
+    pub frame_limit: Option<Arc<AtomicU32>>,
     pub drop: DropRule,
     pub goodbye: bool,
     pub audio: Vec<Vec<u8>>,
@@ -174,6 +175,7 @@ impl Default for HostOptions {
     fn default() -> Self {
         Self {
             frames: DEFAULT_FRAMES,
+            frame_limit: None,
             drop: Box::new(|_| false),
             goodbye: true,
             audio: Vec::new(),
@@ -483,6 +485,13 @@ fn answer_hello(
     control.flush(transport, client).ok();
 }
 
+fn frame_count(options: &HostOptions) -> u32 {
+    options
+        .frame_limit
+        .as_ref()
+        .map_or(options.frames, |limit| limit.load(Ordering::Acquire))
+}
+
 fn gate_open(options: &HostOptions) -> bool {
     options
         .gate
@@ -635,7 +644,7 @@ fn serve(
             next_send = Instant::now();
         }
 
-        if live && next_frame < options.frames && Instant::now() >= next_send {
+        if live && next_frame < frame_count(options) && Instant::now() >= next_send {
             let keyframe = fixture_index == 0;
 
             payload.clear();
@@ -662,7 +671,7 @@ fn serve(
             extras.send_due(transport, client, options);
         }
 
-        let media_done = next_frame == options.frames && extras.done(options);
+        let media_done = next_frame == frame_count(options) && extras.done(options);
 
         if media_done && options.goodbye && finished_at.is_none() {
             control.send(ControlMessage::Goodbye, Instant::now()).ok();
