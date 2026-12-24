@@ -7,9 +7,10 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
+use parking_lot::Mutex;
 use rustix::event::{PollFd, PollFlags, poll};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
@@ -38,7 +39,15 @@ const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const PRIMARY_OUTPUT: &str = "Virtual-0";
 const TITLE: &str = "rusplay nested painter";
 
+#[derive(Clone, Debug, Default)]
+pub struct PaintLog {
+    pub commits: Vec<SystemTime>,
+    pub output_millihertz: Option<i32>,
+}
+
 struct Painting {
+    log: Arc<Mutex<PaintLog>>,
+    modes: HashMap<u32, i32>,
     compositor: Option<WlCompositor>,
     shm: Option<WlShm>,
     base: Option<XdgWmBase>,
@@ -141,8 +150,16 @@ impl Dispatch<WlOutput, u32> for Painting {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Name { name } = event {
-            state.names.insert(*global, name);
+        match event {
+            wl_output::Event::Name { name } => {
+                state.names.insert(*global, name);
+            }
+
+            wl_output::Event::Mode { refresh, .. } => {
+                state.modes.insert(*global, refresh);
+            }
+
+            _ => {}
         }
     }
 }
@@ -184,31 +201,40 @@ impl Painting {
         surface.frame(queue, ());
         surface.commit();
         self.callback_pending = true;
+        self.log.lock().commits.push(SystemTime::now());
     }
 }
 
 pub struct Painter {
+    log: Arc<Mutex<PaintLog>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Painter {
     pub fn start(stack: &Stack, animate: bool) -> Self {
+        let log = Arc::new(Mutex::new(PaintLog::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let stream = stack.connect_wayland();
 
         let thread = thread::Builder::new()
             .name("nested-painter".into())
             .spawn({
+                let log = Arc::clone(&log);
                 let stop = Arc::clone(&stop);
-                move || run(stream, animate, &stop)
+                move || run(stream, animate, log, &stop)
             })
             .unwrap();
 
         Self {
+            log,
             stop,
             thread: Some(thread),
         }
+    }
+
+    pub fn log(&self) -> PaintLog {
+        self.log.lock().clone()
     }
 }
 
@@ -222,7 +248,12 @@ impl Drop for Painter {
     }
 }
 
-fn run(stream: std::os::unix::net::UnixStream, animate: bool, stop: &AtomicBool) {
+fn run(
+    stream: std::os::unix::net::UnixStream,
+    animate: bool,
+    log: Arc<Mutex<PaintLog>>,
+    stop: &AtomicBool,
+) {
     let connection = Connection::from_socket(stream).unwrap();
     let mut queue = connection.new_event_queue();
 
@@ -235,6 +266,8 @@ fn run(stream: std::os::unix::net::UnixStream, animate: bool, stop: &AtomicBool)
         .unwrap();
 
     let mut state = Painting {
+        log,
+        modes: HashMap::new(),
         compositor: None,
         shm: None,
         base: None,
@@ -288,13 +321,13 @@ fn run(stream: std::os::unix::net::UnixStream, animate: bool, stop: &AtomicBool)
                 .get(global)
                 .is_some_and(|name| name != PRIMARY_OUTPUT)
         })
-        .map(|(_, output)| output.clone());
+        .cloned();
 
     eprintln!(
         "nested outputs: {:?}",
         state.names.values().collect::<Vec<_>>()
     );
-    toplevel.set_fullscreen(target.as_ref());
+    toplevel.set_fullscreen(target.as_ref().map(|(_, output)| output));
     surface.commit();
     state.surface = Some(surface);
 
@@ -304,6 +337,11 @@ fn run(stream: std::os::unix::net::UnixStream, animate: bool, stop: &AtomicBool)
 
     while !stop.load(Ordering::Relaxed) {
         queue.dispatch_pending(&mut state).unwrap();
+
+        state.log.lock().output_millihertz = target
+            .as_ref()
+            .and_then(|(global, _)| state.modes.get(global))
+            .copied();
 
         if animate && !state.callback_pending {
             state.paint(&handle);

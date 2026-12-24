@@ -159,7 +159,14 @@ paths:
   pointer move and Enter, repeated until hostd prints its PIN), `Painter` draws on the virtual
   output (an `xdg_toplevel` made fullscreen on the output that is not `Virtual-0`) so it has
   damage, and the client is `rusplay-client` with the software AV1 decoder against SVT-AV1 on
-  loopback. `offer.rs` holds the KWin findings of `capture.md`, `resize.rs` the live resize (the stream
+  loopback. The harness reads the daemon's `stats_json` lines from its stdout (`HostRecord`) and the
+  painter's own commits (`PaintLog`), so a test judges the host by what the host did and not by what
+  a loaded client got to present: the captured rate is compared with the painter's commits in the
+  same stretch of time and never with a fixed count, a keyframe past the first needs a dropped
+  frame or an answered request behind it, and the keyframes of the unheld first frame are the
+  host's count. The one race KWin itself decides, whether the frame at its own size is shown before
+  the offered one supersedes it, gets three attempts.
+  `offer.rs` holds the KWin findings of `capture.md`, `resize.rs` the live resize (the stream
   reaching each new size, a window below KWin's minimum, a flood of resizes, a takeover resizing
   to the new client), `service.rs` the pairing, `pin`,
   `new-pin`, `status`, `peers list`, `forget`, stats line and reconnect run and a restart with the

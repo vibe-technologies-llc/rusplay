@@ -50,8 +50,13 @@ described in `platform-windows-host.md`.
     stream ended on the last size, 1376x838. A hostile client skipping that debounce is bounded by
     the host's own gate (`host.md`), which the nested KWin runs do not exercise.
   - The offered rate is not honoured: the format carries a variable `framerate` (0/1) and a
-    `maxFramerate` of the output's refresh, 60 Hz. Offers of 30, 90 and 144 Hz all captured 60
-    frames a second from a damaged output (`capture-virtual-refresh-kwin`).
+    `maxFramerate` of the output's refresh, and the output's `wl_output` mode stays 60 Hz after
+    offers of 30 and 144 Hz. On KWin 6.8.2 offers of 30, 90 and 144 Hz all captured 60 frames a
+    second from a damaged output. On KWin 6.8.4, over 3 s in which the painter committed 60 times
+    a second, a 30 Hz offer at 1920x1080 captured 45 to 47 a second and a 144 Hz offer at
+    2560x1440 54 to 60; where the missing frames go is not known (`capture-virtual-refresh-kwin`).
+  - Beside a GPU another process keeps busy the nested KWin composites 12 to 15 times a second
+    and 69% to 97% of the painter's commits are captured, whatever rate was offered.
   - A virtual output nothing draws on delivers one frame after the renegotiation, at the new
     size, and then nothing until something is drawn on it.
   - The stream has no colour description: KWin's `EnumFormat` lists no `transferFunction` or

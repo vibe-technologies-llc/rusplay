@@ -1,12 +1,12 @@
 use std::{
     ffi::{OsStr, OsString},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     net::SocketAddr,
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
     sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use parking_lot::Mutex;
@@ -15,10 +15,42 @@ use rustix::process::{Pid, Signal, kill_process};
 use super::stack::{Stack, wait_for};
 
 const STOP_GRACE: Duration = Duration::from_secs(5);
+const INTERVAL_PHASE: &str = r#""phase":"interval""#;
+const FINAL_PHASE: &str = r#""phase":"final""#;
+
+type Lines = Arc<Mutex<Vec<String>>>;
+
+#[derive(Clone, Debug)]
+pub struct HostRecord {
+    pub at: SystemTime,
+    line: String,
+}
+
+impl HostRecord {
+    fn parse(line: &str) -> Self {
+        let mut record = Self {
+            at: SystemTime::UNIX_EPOCH,
+            line: line.to_owned(),
+        };
+
+        record.at += Duration::from_millis(record.counter("unix_ms"));
+        record
+    }
+
+    pub fn counter(&self, name: &str) -> u64 {
+        self.line
+            .split(&format!("\"{name}\":"))
+            .nth(1)
+            .and_then(|rest| rest.split([',', '}']).next())
+            .and_then(|value| value.parse().ok())
+            .unwrap_or_else(|| panic!("no {name} in {:?}", self.line))
+    }
+}
 
 pub struct Daemon {
     child: Child,
-    lines: Arc<Mutex<Vec<String>>>,
+    lines: Lines,
+    records: Lines,
     environment: Vec<(OsString, Option<OsString>)>,
     config: PathBuf,
 }
@@ -70,6 +102,7 @@ bind_address = "127.0.0.1"
 port = 0
 discovery_port = 47811
 stats_log_interval_ms = 1000
+stats_json = true
 
 [peers]
 write_pin_file = true
@@ -109,22 +142,13 @@ restore_token_file = "{token}"
             .arg("--config")
             .arg(&config)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
 
-        let lines = Arc::new(Mutex::new(Vec::new()));
-        let reader = BufReader::new(child.stderr.take().unwrap());
-
-        thread::spawn({
-            let lines = Arc::clone(&lines);
-            move || {
-                for line in reader.lines().map_while(Result::ok) {
-                    lines.lock().push(line);
-                }
-            }
-        });
+        let lines = follow(child.stderr.take().unwrap());
+        let records = follow(child.stdout.take().unwrap());
 
         let environment = command
             .get_envs()
@@ -134,6 +158,7 @@ restore_token_file = "{token}"
         Self {
             child,
             lines,
+            records,
             environment,
             config,
         }
@@ -141,6 +166,24 @@ restore_token_file = "{token}"
 
     pub fn lines(&self) -> Vec<String> {
         self.lines.lock().clone()
+    }
+
+    pub fn intervals(&self) -> Vec<HostRecord> {
+        self.records_of(INTERVAL_PHASE)
+    }
+
+    pub fn final_record(&self, within: Duration) -> Option<HostRecord> {
+        wait_for(within, || !self.records_of(FINAL_PHASE).is_empty());
+        self.records_of(FINAL_PHASE).pop()
+    }
+
+    fn records_of(&self, phase: &str) -> Vec<HostRecord> {
+        self.records
+            .lock()
+            .iter()
+            .filter(|line| line.contains(phase))
+            .map(|line| HostRecord::parse(line))
+            .collect()
     }
 
     pub fn find(&self, needle: &str) -> Option<String> {
@@ -203,4 +246,19 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn follow(output: impl Read + Send + 'static) -> Lines {
+    let lines = Lines::default();
+
+    thread::spawn({
+        let lines = Arc::clone(&lines);
+        move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                lines.lock().push(line);
+            }
+        }
+    });
+
+    lines
 }

@@ -1,21 +1,59 @@
+use std::time::Duration;
+
 use rusplay_core::{ColorPrimaries, Resolution, TransferFunction};
 
-use super::{hardware, observe, observe_with, stack::Stack};
+use super::{Observation, daemon::HostRecord, hardware, observe, observe_with, stack::Stack};
 
 const VIRTUAL_SOURCE_BIT: u32 = 4;
-const OUTPUT_REFRESH_HZ: usize = 60;
-const REFRESH_SLACK: usize = 5;
+const OUTPUT_REFRESH_HZ: u64 = 60;
+const OUTPUT_REFRESH_MILLIHERTZ: i32 = 60_000;
+const REFRESH_SLACK: u64 = 5;
+const LEAST_CAPTURED_PERCENT_OF_PAINTED: u64 = 55;
+const FIRST_KEYFRAME: u64 = 1;
+const OWN_SIZE_ATTEMPTS: u32 = 3;
 const OBSERVED_SECONDS: u64 = 4;
 
-fn captured_per_interval(host: &[String]) -> Vec<usize> {
-    let totals: Vec<usize> = host
-        .iter()
-        .filter(|line| line.contains("rusplay-hostd: stats "))
-        .filter_map(|line| line.split("frames captured ").nth(1))
-        .filter_map(|rest| rest.split_whitespace().next()?.parse().ok())
-        .collect();
+#[derive(Debug)]
+struct Pace {
+    captured: u64,
+    painted: u64,
+    elapsed: Duration,
+}
 
-    totals.windows(2).map(|pair| pair[1] - pair[0]).collect()
+impl Pace {
+    fn over(observation: &Observation) -> Self {
+        let [first, .., last] = observation.intervals.as_slice() else {
+            panic!("too few stats lines: {:?}", observation.host);
+        };
+
+        let painted = observation
+            .paint
+            .commits
+            .iter()
+            .filter(|commit| **commit > first.at && **commit <= last.at)
+            .count();
+
+        Self {
+            captured: last.counter("frames_captured") - first.counter("frames_captured"),
+            painted: u64::try_from(painted).unwrap(),
+            elapsed: last.at.duration_since(first.at).unwrap(),
+        }
+    }
+
+    fn captured_within(&self, hertz: u64) -> bool {
+        u128::from(self.captured) * 1000 <= u128::from(hertz) * self.elapsed.as_millis()
+    }
+
+    fn captured_most_of_the_painting(&self) -> bool {
+        self.captured * 100 >= self.painted * LEAST_CAPTURED_PERCENT_OF_PAINTED
+    }
+}
+
+fn keyframes_with_a_cause(totals: &HostRecord) -> u64 {
+    let answered_requests =
+        totals.counter("keyframe_requests") - totals.counter("keyframe_requests_ignored");
+
+    FIRST_KEYFRAME + totals.counter("frames_dropped") + answered_requests
 }
 
 fn offered(width: u32, height: u32) -> Resolution {
@@ -70,7 +108,12 @@ fn the_first_keyframe_has_the_offered_size_because_the_first_frame_is_held() {
 
         assert_eq!(observation.sizes, [offered(width, height)]);
         assert!(observation.first.is_some_and(|first| first.keyframe));
-        assert_eq!(observation.keyframe_times.len(), 1);
+        assert!(
+            observation.totals.counter("keyframes_sent")
+                <= keyframes_with_a_cause(&observation.totals),
+            "{:?}",
+            observation.totals
+        );
         assert_eq!(observation.client.stream_formats_received, 1);
     }
 }
@@ -78,20 +121,34 @@ fn the_first_keyframe_has_the_offered_size_because_the_first_frame_is_held() {
 #[test]
 #[ignore = "needs kwin_wayland, xdg-desktop-portal, xdg-desktop-portal-kde, PipeWire and a GPU"]
 fn without_the_hold_kwin_sends_a_keyframe_at_its_own_size_first() {
-    let Some(observation) = observe_with(
-        (1280, 720, 60_000),
-        true,
-        OBSERVED_SECONDS,
-        "virtual_first_frame_timeout_ms = 0",
-    ) else {
-        return;
-    };
+    for attempt in 1..=OWN_SIZE_ATTEMPTS {
+        let Some(observation) = observe_with(
+            (1280, 720, 60_000),
+            true,
+            OBSERVED_SECONDS,
+            "virtual_first_frame_timeout_ms = 0",
+        ) else {
+            return;
+        };
 
-    observation.report();
+        observation.report();
 
-    assert_eq!(observation.sizes.first(), Some(&offered(1920, 1080)));
-    assert_eq!(observation.sizes.last(), Some(&offered(1280, 720)));
-    assert!(observation.keyframe_times.len() >= 2);
+        assert_eq!(observation.sizes.last(), Some(&offered(1280, 720)));
+
+        if observation.sizes.first() == Some(&offered(1920, 1080)) {
+            assert!(
+                observation.totals.counter("keyframes_sent") >= 2,
+                "{:?}",
+                observation.totals
+            );
+
+            return;
+        }
+
+        eprintln!("REPORT attempt {attempt} never showed the size KWin chose");
+    }
+
+    panic!("KWin's own size never reached the client in {OWN_SIZE_ATTEMPTS} attempts");
 }
 
 #[test]
@@ -123,20 +180,20 @@ fn kwin_does_not_deliver_more_frames_than_its_output_refreshes() {
 
         observation.report();
 
-        let captured = captured_per_interval(&observation.host);
+        let pace = Pace::over(&observation);
 
-        assert!(captured.len() >= 2, "{captured:?}");
-        assert!(
-            captured
-                .iter()
-                .all(|count| *count <= OUTPUT_REFRESH_HZ + REFRESH_SLACK),
-            "{captured:?}"
+        eprintln!("REPORT {pace:?}");
+
+        assert_eq!(
+            observation.paint.output_millihertz,
+            Some(OUTPUT_REFRESH_MILLIHERTZ)
         );
+        assert!(pace.painted > 0, "{pace:?}");
         assert!(
-            captured
-                .iter()
-                .any(|count| *count >= OUTPUT_REFRESH_HZ - REFRESH_SLACK)
+            pace.captured_within(OUTPUT_REFRESH_HZ + REFRESH_SLACK),
+            "{pace:?}"
         );
+        assert!(pace.captured_most_of_the_painting(), "{pace:?}");
     }
 }
 

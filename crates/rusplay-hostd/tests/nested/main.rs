@@ -15,8 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use daemon::{Daemon, DaemonOptions};
-use painter::Painter;
+use daemon::{Daemon, DaemonOptions, HostRecord};
+use painter::{PaintLog, Painter};
 use parking_lot::Mutex;
 use rusplay_client::{
     ClientError, ClientSession, ClientStats, ClientStream, ColorVolume, Credentials, FrameColor,
@@ -29,10 +29,11 @@ use stack::{Stack, read_trimmed, wait_for};
 const DIALOG_WAIT: Duration = Duration::from_secs(40);
 const LISTEN_WAIT: Duration = Duration::from_secs(10);
 const FIRST_FRAME_WAIT: Duration = Duration::from_secs(10);
+const SUMMARY_WAIT: Duration = Duration::from_secs(10);
 
 struct Live {
     daemon: Daemon,
-    _painter: Painter,
+    painter: Painter,
     stack: Stack,
     address: SocketAddr,
 }
@@ -64,7 +65,7 @@ impl Live {
 
         Some(Self {
             daemon,
-            _painter: painter,
+            painter,
             stack,
             address,
         })
@@ -173,6 +174,9 @@ struct Observation {
     size_changes: Vec<(u64, Resolution)>,
     client: ClientStats,
     host: Vec<String>,
+    intervals: Vec<HostRecord>,
+    totals: HostRecord,
+    paint: PaintLog,
 }
 
 impl Observation {
@@ -249,7 +253,15 @@ fn observe_with(
 
     let client = stream.stats();
 
+    let intervals = live.daemon.intervals();
+    let paint = live.painter.log();
+
     stream.stop().unwrap();
+
+    let totals = live
+        .daemon
+        .final_record(SUMMARY_WAIT)
+        .expect("hostd never logged the end of the session");
 
     let seen = seen.lock().clone();
     let mut sizes: Vec<Resolution> = Vec::new();
@@ -304,5 +316,8 @@ fn observe_with(
         per_second,
         colors,
         host: live.daemon.lines(),
+        intervals,
+        totals,
+        paint,
     })
 }
