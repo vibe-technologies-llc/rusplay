@@ -124,12 +124,12 @@ paths:
     `Composite` (the default refuses with `CompositeUnsupported`). `GpuPipeline` uploads or
     imports each frame into its own slot (`uploads`), runs each through a `Lineariser` with that
     display's own description (`route::linearise_settings`) into a per-display linear texture, and
-    the `place` compute pass (`pipeline/place.rs`, `place.wgsl`) copies each into an `rgba16float`
-    canvas at its origin, cleared to black by a render pass whenever the origins or size change.
+    the `place` compute pass (`pipeline/place.rs`, `place.wgsl`) writes each into an `rgba16float`
+    canvas at its origin, converted into the canvas's colour where it differs (below). A render
+    pass clears the canvas to black whenever the origins or size change.
     The route then starts from the canvas (`Route::plan_linear`: scale, map, convert in linear
     light; a gamma-space downscale setting does not apply to a composite), described with the
-    first display's colour (`composite-mixed-color` in `docs/FEATURES.md`). The canvas size is the
-    capture size, so a switch changes the stream through the existing encoder reopen, keyframe and
+    canvas colour. The canvas size is the capture size, so a switch changes the stream through the existing encoder reopen, keyframe and
     new `StreamFormat` generation. A client's `RequestResolution` (`StreamSize::Requested`) scales whatever picture is
     selected, the composite included (`GpuPipeline::resize` drops the cached composite route as
     well), and with the host's own size the stream follows the selected display's or the canvas's
@@ -138,6 +138,34 @@ paths:
     unchanged. Each frame stays leased while any picture holding it lives: per display the handoff
     slot, the cached latest frame (also the one in the mailbox) and the picture being encoded or
     retained, within the four buffers a stream asks for.
+  - Canvas colour (`canvas.rs`, pure and unit tested): `canvas_color(held, displays)` describes the
+    canvas so that it holds every display and nothing is clipped. Displays with one description give
+    exactly that description. Otherwise it is HDR if any display is, PQ unless the HDR displays all
+    share one HLG description, with the `HdrLevels` of the HDR display with the most headroom
+    (content peak over reference white), so every other display's peak fits. Its primaries are those
+    of the first display whose gamut holds the others (`ColorPrimaries::fits_within`), else Display
+    P3, else BT.2020. Custom primaries are taken only when every display has them, since no encoder
+    can signal them.
+    - It is kept for the life of the pipeline (one session): `GpuPipeline::canvas_color` goes back in as
+      `held`, so the canvas only ever widens. A display that leaves HDR, a game that goes idle or a
+      lower MaxCLL does not reopen the encoder. The next session starts from the displays again.
+    - Light is relative to reference white on every display, so SDR white lands on the canvas's
+      reference white and no luminance gain is ever applied. A second HDR display with another
+      reference white is aligned by white, not by absolute cd/m².
+    - `DisplayConversion::plan` picks the step per display, cached until its primaries or the canvas
+      change: equal primaries take the plain `place` copy (bit-identical, no extra pass or
+      pipeline); a gamut inside the canvas takes `place_converted`, the Bradford matrix of
+      `ColorPlan` in the same single dispatch; a gamut that reaches past it goes through a
+      `ColorMapper` pass first, always perceptual with `color.gamut_mapping.knee` and never the
+      configured mode, because the canvas must reproduce the display rather than render it.
+      Display P3 beside BT.2020 is such a case: its red leaves BT.2020 by 0.1%, and full P3 red moves
+      by about 1% of white while the other tested colours stay within `rgba16float` precision. The
+      gamut volume reaches to the PQ limit (10000 cd/m²) or the HLG peak, so light above the
+      declared content peak passes.
+    - `SourceTraits` of a composite are the canvas colour and the deepest display's depth (10-bit when
+      the canvas is HDR), so an automatic stream depth does not depend on which display is first.
+    - A stream with a configured SDR colour tone maps the finished canvas as a whole, so an SDR
+      display beside an HDR one is tone mapped with it.
   - Cursor stage: it reads every display's cursor handoff (one `Signal` for all, made once on the
     feed when more than one has a cursor) and keeps a state per display (on the feed between
     sessions). For one display it sends that display's cursor in its own capture space; for `All`
@@ -415,7 +443,10 @@ paths:
   fills), a refused index resending the list, a requested resolution scaling the composite while the host's
   own size follows the canvas and then the single display, and a one-display host sending no list. The GPU
   place pass is covered in `src/pipeline/tests.rs` (two displays side by side and swapped, and the
-  black gap of a lower display). A full queue
+  black gap of a lower display) and `src/pipeline/tests/composite.rs` (sRGB beside BT.2020 PQ in both
+  orders and beside Display P3 against an f64 reference, Display P3 beside BT.2020 PQ mapped without
+  clipping, matching displays bit-identical to their linear texture, SDR white coded at the canvas's
+  white, and the canvas kept once a display leaves HDR). A full queue
   drops the frame without consuming a frame number and forces the next frame to be a keyframe,
   because later frames would reference the dropped one.
 - Keyframes: a `RequestKeyframe { frame }` forces the next encode to be a keyframe unless a

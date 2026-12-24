@@ -32,7 +32,9 @@ clips per channel.
   any particular display, because it doesn't know the display. BT.2020 PQ 10-bit stays BT.2020
   PQ 10-bit on the wire. The one exception is a stream configured to a smaller space than the
   source (for example 8-bit BT.709 for a client that asked for it). The host then maps with the
-  same GPU stages the client uses.
+  same GPU stages the client uses. An `All` composite of displays with different descriptions is
+  converted display by display into one canvas description wide enough to hold them all
+  (`canvas.rs`, `host.md`), never narrowed to one of them.
 - **The stream is self-describing.** The colour description and HDR metadata go in the protocol's
   stream description (`ControlMessage::StreamFormat`, `.claude/rules/networking.md`) and in the
   bitstream (H.264/HEVC VUI `colour_primaries`, `transfer_characteristics`,
@@ -68,8 +70,9 @@ The model is `rusplay_core::color` (`color.rs` and `color/`), re-exported from t
 - `Matrix3` (f64) carries the derived matrices: `Chromaticities::rgb_to_xyz` and `xyz_to_rgb`
   come from the chromaticities and the white point, `rgb_to_rgb(target, WhiteAdaptation)`
   composes them with Bradford adaptation (`bradford_adaptation`) or none (absolute
-  colorimetric). No matrix is a hard-coded table; tests check the derived ones against the
-  published BT.709 and BT.2087 values.
+  colorimetric), and `fits_within(target)` is the one gamut containment test (no negative
+  coefficient in the adapted matrix), shared by `ColorPlan` and the host's canvas. No matrix is a
+  hard-coded table; tests check the derived ones against the published BT.709 and BT.2087 values.
 - `TransferFunction`: `Bt709` (BT.709/BT.1886), `Srgb`, `Gamma22`, `Pq` (ST 2084), `Hlg`,
   `Linear`, each with its H.273 code (gamma 2.2 is code 4, BT.470 M). `pq_from_nits` and
   `pq_to_nits` are the f64 PQ pair the CPU side of every stage uses.

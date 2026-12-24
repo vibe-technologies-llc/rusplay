@@ -47,7 +47,7 @@ const UNUSED_BOUNDARY_TABLE: u32 = 2;
 const CHROMA_LIMIT_SAMPLES: u32 = 32;
 const CHROMA_LIMIT_HEADROOM: f64 = 1.2;
 pub(crate) const COMPRESSION_POWER: f64 = 1.2;
-pub(crate) const CONTAINMENT_TOLERANCE: f64 = 1e-6;
+const IDENTITY_TOLERANCE: f64 = 1e-6;
 pub(crate) const HISTOGRAM_BINS: u32 = 256;
 pub(crate) const PEAK_TOLERANCE: f64 = 1e-6;
 const TONE_STATE_WORDS: usize = 12;
@@ -306,11 +306,7 @@ impl ColorPlan {
         let work_to_source =
             source_gamut.xyz_to_rgb() * bradford_adaptation(d65, source_gamut.white().xyz());
         let relative = source_gamut.rgb_to_rgb(&target_gamut, WhiteAdaptation::Bradford);
-        let contained = relative
-            .rows()
-            .iter()
-            .flatten()
-            .all(|value| *value >= -CONTAINMENT_TOLERANCE);
+        let contained = source_gamut.fits_within(&target_gamut);
 
         let tone_stage = ToneStage::plan(source, target, tone);
 
@@ -431,7 +427,7 @@ impl ColorPlan {
         self.path == MappingPath::Matrix
             && self.tone.is_none()
             && (self.gain - 1.0).abs() <= PEAK_TOLERANCE
-            && self.source_to_target.max_difference(&Matrix3::IDENTITY) <= CONTAINMENT_TOLERANCE
+            && self.source_to_target.max_difference(&Matrix3::IDENTITY) <= IDENTITY_TOLERANCE
     }
 
     pub const fn path(&self) -> MappingPath {

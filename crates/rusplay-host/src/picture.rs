@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use rusplay_capture::Frame;
-use rusplay_core::{Resolution, Timestamp};
+use rusplay_core::{ColorSpace, Resolution, Timestamp};
 
-use crate::displays::Layout;
+use crate::{canvas::canvas_color, displays::Layout};
 
 #[derive(Debug)]
 pub(crate) struct PlacedFrame {
@@ -32,8 +32,8 @@ impl Composite {
         }
     }
 
-    fn lead(&self) -> Option<&Frame> {
-        self.frames.first().map(|placed| &*placed.frame)
+    pub(crate) fn color(&self, held: Option<ColorSpace>) -> Option<ColorSpace> {
+        canvas_color(held, self.frames.iter().map(|placed| placed.frame.color))
     }
 }
 
@@ -67,10 +67,21 @@ impl Picture {
         }
     }
 
-    pub(crate) fn lead(&self) -> Option<&Frame> {
+    pub(crate) fn color(&self) -> Option<ColorSpace> {
         match self {
-            Self::Single(frame) => Some(frame),
-            Self::Composite(composite) => composite.lead(),
+            Self::Single(frame) => Some(frame.color),
+            Self::Composite(composite) => composite.color(None),
         }
+    }
+
+    pub(crate) fn frames(&self) -> impl Iterator<Item = &Frame> {
+        let (single, placed) = match self {
+            Self::Single(frame) => (Some(&**frame), &[][..]),
+            Self::Composite(composite) => (None, composite.frames.as_slice()),
+        };
+
+        single
+            .into_iter()
+            .chain(placed.iter().map(|placed| &*placed.frame))
     }
 }

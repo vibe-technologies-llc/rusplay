@@ -52,16 +52,19 @@ pub(crate) struct SourceTraits {
 }
 
 impl SourceTraits {
-    pub(crate) fn of(frame: &Frame) -> Self {
-        let depth = match source_depth(frame.format) {
-            BitDepth::Eight if frame.color.transfer.is_hdr() => BitDepth::Ten,
+    pub(crate) fn of(picture: &Picture) -> Option<Self> {
+        let color = picture.color()?;
+        let deepest = picture
+            .frames()
+            .map(|frame| source_depth(frame.format))
+            .max_by_key(|depth| depth.bits())?;
+
+        let depth = match deepest {
+            BitDepth::Eight if color.transfer.is_hdr() => BitDepth::Ten,
             depth => depth,
         };
 
-        Self {
-            depth,
-            color: frame.color,
-        }
+        Some(Self { depth, color })
     }
 }
 
@@ -171,8 +174,8 @@ impl CaptureFeed {
     pub(crate) fn observe(&self, picture: &Picture) {
         self.set_capture_size(picture.resolution());
 
-        if let Some(frame) = picture.lead() {
-            *self.traits.lock() = Some(SourceTraits::of(frame));
+        if let Some(traits) = SourceTraits::of(picture) {
+            *self.traits.lock() = Some(traits);
         }
 
         let layout = match picture {
@@ -561,4 +564,63 @@ pub fn open_portal_capture(
     _gpu: &crate::Gpu,
 ) -> Result<Arc<CaptureFeed>, crate::HostError> {
     Err(crate::HostError::CaptureNotCompiled)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusplay_capture::{DrmFourcc, FrameBuffer};
+    use rusplay_core::{ColorPrimaries, Timestamp, TransferFunction};
+
+    use super::*;
+    use crate::picture::Composite;
+
+    const SIZE: Resolution = Resolution::new(16, 8);
+
+    fn frame(fourcc: [u8; 4], primaries: ColorPrimaries, transfer: TransferFunction) -> Arc<Frame> {
+        Arc::new(Frame {
+            resolution: SIZE,
+            format: DrmFourcc::from_code(fourcc),
+            color: ColorSpace {
+                primaries,
+                transfer,
+                ..ColorSpace::default()
+            },
+            timestamp: Timestamp::ZERO,
+            buffer: FrameBuffer::Shm {
+                data: Vec::new().into(),
+                stride: 0,
+            },
+        })
+    }
+
+    fn composite(frames: Vec<Arc<Frame>>) -> Picture {
+        let origins = vec![(0, 0); frames.len()];
+
+        Picture::Composite(Composite::new(
+            frames,
+            &Layout {
+                canvas: SIZE,
+                origins,
+            },
+        ))
+    }
+
+    #[test]
+    fn a_composite_is_as_deep_and_as_wide_as_its_widest_display() {
+        let srgb = || frame(*b"XR24", ColorPrimaries::Bt709, TransferFunction::Srgb);
+        let deep = frame(*b"XR30", ColorPrimaries::Bt709, TransferFunction::Srgb);
+        let hdr = frame(*b"XR24", ColorPrimaries::Bt2020, TransferFunction::Pq);
+
+        let single = SourceTraits::of(&Picture::Single(hdr.clone())).unwrap();
+        let plain = SourceTraits::of(&composite(vec![srgb(), srgb()])).unwrap();
+        let deepened = SourceTraits::of(&composite(vec![srgb(), deep])).unwrap();
+        let mixed = SourceTraits::of(&composite(vec![srgb(), hdr.clone()])).unwrap();
+
+        assert_eq!(plain.depth, BitDepth::Eight);
+        assert_eq!(deepened.depth, BitDepth::Ten);
+        assert_eq!(mixed, single);
+        assert_eq!(mixed.depth, BitDepth::Ten);
+        assert_eq!(mixed.color, hdr.color);
+        assert_eq!(SourceTraits::of(&composite(Vec::new())), None);
+    }
 }

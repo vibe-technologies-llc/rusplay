@@ -14,8 +14,8 @@ use rusplay_capture::Plane;
 use rusplay_capture::{Frame, FrameBuffer, OutputRequest, SCRGB_FOURCC, ShmFallback};
 use rusplay_config::{Config, StreamColorMode};
 use rusplay_core::{
-    ChromaSiting, Codec, CodecFormat, ColorSpace, EncodedFrame, FormatSet, FrameRate, PixelFormat,
-    Resolution, Timestamp,
+    ChromaSiting, Codec, CodecFormat, ColorPrimaries, ColorSpace, EncodedFrame, FormatSet,
+    FrameRate, PixelFormat, Resolution, Timestamp,
 };
 use rusplay_encode::{OutputIndex, Recovery, VideoEncoder, input::fourcc_for};
 use rusplay_protocol::StreamDescription;
@@ -31,9 +31,10 @@ use rusplay_scale::{
     DmaBuf, DmaBufImporter, DmaBufPlane, GpuFenceWait, GpuFenceWaiter, WriteFence, wait_for_writes,
 };
 
-use self::place::{Canvas, Placer};
+use self::place::{Canvas, PlaceConversion, Placement, Placer};
 use crate::{
     Gpu, HostError,
+    canvas::DisplayConversion,
     encode::PipelineFactory,
     handoff::{HANDOFF_ROW_ALIGNMENT, Handoff},
     picture::Composite,
@@ -175,6 +176,26 @@ struct Linear {
     view: wgpu::TextureView,
 }
 
+#[derive(Default)]
+struct DisplayStages {
+    preparer: Option<Lineariser>,
+    linear: Option<Linear>,
+    canvas_stage: Option<CanvasStage>,
+    mapped: Option<Linear>,
+}
+
+struct CanvasStage {
+    display: ColorPrimaries,
+    canvas: ColorSpace,
+    step: CanvasStep,
+}
+
+enum CanvasStep {
+    Copy,
+    Convert(PlaceConversion),
+    Map(Box<ColorMapper>),
+}
+
 struct Readback {
     output: YuvFrame,
     buffer: wgpu::Buffer,
@@ -251,9 +272,9 @@ pub(crate) struct GpuPipeline {
     uploads: Vec<Option<Upload>>,
     route: Option<(RouteKey, Route)>,
     composite_route: Option<(RouteKey, Route)>,
-    display_preparers: Vec<Option<Lineariser>>,
-    display_linear: Vec<Option<Linear>>,
+    display_stages: Vec<DisplayStages>,
     canvas: Option<Canvas>,
+    canvas_color: Option<ColorSpace>,
     placer: Option<Placer>,
     prepared: Option<Linear>,
     scaled: Option<Linear>,
@@ -368,9 +389,9 @@ impl GpuPipeline {
             uploads: Vec::new(),
             route: None,
             composite_route: None,
-            display_preparers: Vec::new(),
-            display_linear: Vec::new(),
+            display_stages: Vec::new(),
             canvas: None,
+            canvas_color: None,
             placer: None,
             prepared: None,
             scaled: None,
@@ -756,11 +777,11 @@ impl GpuPipeline {
         Ok(None)
     }
 
-    fn follow_source_color(&mut self, frame: &Frame) {
+    fn follow_source_color(&mut self, color: ColorSpace) {
         if self.config.video.color_mode == StreamColorMode::Source
-            && self.config.video.color != frame.color
+            && self.config.video.color != color
         {
-            self.config.video.color = frame.color;
+            self.config.video.color = color;
             self.route = None;
         }
     }
@@ -1201,7 +1222,7 @@ impl GpuPipeline {
         self.gpu.check_extent(frame.resolution)?;
         self.gpu
             .check_extent(self.config.video.resolution.unwrap_or(frame.resolution))?;
-        self.follow_source_color(frame);
+        self.follow_source_color(frame.color);
 
         let Some(source) = self.upload(0, frame)? else {
             return Ok(None);
@@ -1224,7 +1245,19 @@ impl GpuPipeline {
         self.encode_read_back(timestamp, keyframe)
     }
 
-    fn compose(&mut self, composite: &Composite) -> Result<Option<Source>, HostError> {
+    fn hold_canvas_color(&mut self, composite: &Composite) -> ColorSpace {
+        let color = composite
+            .color(self.canvas_color)
+            .unwrap_or(self.config.video.color);
+
+        *self.canvas_color.insert(color)
+    }
+
+    fn compose(
+        &mut self,
+        composite: &Composite,
+        color: ColorSpace,
+    ) -> Result<Option<Source>, HostError> {
         let mut sources = Vec::with_capacity(composite.frames.len());
 
         for (display, placed) in composite.frames.iter().enumerate() {
@@ -1235,11 +1268,9 @@ impl GpuPipeline {
             sources.push(source);
         }
 
-        let count = sources.len();
-
-        if self.display_preparers.len() < count {
-            self.display_preparers.resize_with(count, || None);
-            self.display_linear.resize_with(count, || None);
+        if self.display_stages.len() < sources.len() {
+            self.display_stages
+                .resize_with(sources.len(), DisplayStages::default);
         }
 
         let device = &self.gpu.device;
@@ -1261,41 +1292,63 @@ impl GpuPipeline {
 
         canvas.clear_if_moved(&mut encoder, &origins);
 
+        let knee = f64::from(self.config.color.gamut_mapping.knee);
+
         for (display, (source, placed)) in sources.iter().zip(&composite.frames).enumerate() {
+            let stages = &mut self.display_stages[display];
             let size = placed.frame.resolution;
             let lineariser = ensure_lineariser(
                 &self.pipelines,
                 device,
-                &mut self.display_preparers[display],
+                &mut stages.preparer,
                 linearise_settings(&source.key),
             )?;
-            let target = ensure_linear(
-                device,
-                &mut self.display_linear[display],
-                size,
-                "rusplay-host-display",
-            );
 
-            lineariser.encode(device, &mut encoder, &source.view, &target.view)?;
+            let linear = ensure_linear(device, &mut stages.linear, size, "rusplay-host-display");
+
+            lineariser.encode(device, &mut encoder, &source.view, &linear.view)?;
+
+            let step = ensure_canvas_step(
+                &self.pipelines,
+                device,
+                placer,
+                &mut stages.canvas_stage,
+                source.key.color.primaries,
+                &color,
+                knee,
+            )?;
+
+            let (view, conversion) = match step {
+                CanvasStep::Copy => (&linear.view, None),
+                CanvasStep::Convert(conversion) => (&linear.view, Some(&*conversion)),
+
+                CanvasStep::Map(mapper) => {
+                    let in_gamut =
+                        ensure_linear(device, &mut stages.mapped, size, "rusplay-host-in-gamut");
+
+                    mapper.encode(device, &mut encoder, &linear.view, &in_gamut.view);
+                    (&in_gamut.view, None)
+                }
+            };
+
             placer.encode(
                 device,
                 queue,
                 &mut encoder,
-                display,
-                &target.view,
                 &canvas.view,
-                placed.origin,
-                size,
+                &Placement {
+                    display,
+                    source: view,
+                    origin: placed.origin,
+                    size,
+                    conversion,
+                },
             );
         }
 
         queue.submit([encoder.finish()]);
 
         let fenced_upstream = sources.iter().any(|source| source.fence.is_some());
-        let color = composite
-            .frames
-            .first()
-            .map_or(self.config.video.color, |placed| placed.frame.color);
 
         drop(sources);
 
@@ -1322,9 +1375,9 @@ impl GpuPipeline {
         self.gpu
             .check_extent(self.config.video.resolution.unwrap_or(composite.canvas))?;
 
-        if let Some(lead) = composite.frames.first() {
-            self.follow_source_color(&lead.frame);
-        }
+        let color = self.hold_canvas_color(composite);
+
+        self.follow_source_color(color);
 
         let timestamp = composite
             .frames
@@ -1332,7 +1385,7 @@ impl GpuPipeline {
             .map(|placed| placed.frame.timestamp)
             .max()
             .unwrap_or(Timestamp::ZERO);
-        let Some(source) = self.compose(composite)? else {
+        let Some(source) = self.compose(composite, color)? else {
             return Ok(None);
         };
 
@@ -1675,6 +1728,38 @@ fn ensure_mapper<'a>(
     };
 
     Ok(slot.insert(mapper))
+}
+
+fn ensure_canvas_step<'a>(
+    pipelines: &ScalePipelines,
+    device: &wgpu::Device,
+    placer: &mut Placer,
+    slot: &'a mut Option<CanvasStage>,
+    display: ColorPrimaries,
+    canvas: &ColorSpace,
+    knee: f64,
+) -> Result<&'a mut CanvasStep, HostError> {
+    let stage = match slot.take() {
+        Some(stage) if stage.display == display && stage.canvas == *canvas => stage,
+
+        _ => CanvasStage {
+            display,
+            canvas: *canvas,
+            step: match DisplayConversion::plan(display, canvas, knee)? {
+                DisplayConversion::Unchanged => CanvasStep::Copy,
+
+                DisplayConversion::Matrix(matrix) => {
+                    CanvasStep::Convert(placer.conversion(device, &matrix))
+                }
+
+                DisplayConversion::GamutMapped(settings) => {
+                    CanvasStep::Map(Box::new(ColorMapper::new(pipelines, device, settings)?))
+                }
+            },
+        },
+    };
+
+    Ok(&mut slot.insert(stage).step)
 }
 
 fn ensure_conversion<'a>(

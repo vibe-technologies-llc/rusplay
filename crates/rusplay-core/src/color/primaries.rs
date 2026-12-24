@@ -101,6 +101,8 @@ struct ChromaticityFields {
 }
 
 impl Chromaticities {
+    const CONTAINMENT_TOLERANCE: f64 = 1e-6;
+
     pub const BT709: Self = Self::named(
         Chromaticity::units(32_000, 16_500),
         Chromaticity::units(15_000, 30_000),
@@ -239,6 +241,14 @@ impl Chromaticities {
 
         target.xyz_to_rgb() * xyz
     }
+
+    pub fn fits_within(&self, target: &Self) -> bool {
+        self.rgb_to_rgb(target, WhiteAdaptation::Bradford)
+            .rows()
+            .iter()
+            .flatten()
+            .all(|value| *value >= -Self::CONTAINMENT_TOLERANCE)
+    }
 }
 
 impl TryFrom<ChromaticityFields> for Chromaticities {
@@ -336,6 +346,10 @@ impl ColorPrimaries {
         self.chromaticities()
             .rgb_to_rgb(&target.chromaticities(), adaptation)
     }
+
+    pub fn fits_within(self, target: Self) -> bool {
+        self.chromaticities().fits_within(&target.chromaticities())
+    }
 }
 
 impl fmt::Display for ColorPrimaries {
@@ -414,6 +428,21 @@ mod tests {
         for channel in matrix.apply([1.0; 3]) {
             assert!((channel - 1.0).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn a_gamut_fits_within_itself_and_within_a_wider_one_only() {
+        let bt709 = ColorPrimaries::Bt709;
+        let p3 = ColorPrimaries::DisplayP3;
+        let bt2020 = ColorPrimaries::Bt2020;
+
+        for primaries in ColorPrimaries::NAMED {
+            assert!(primaries.fits_within(primaries), "{primaries}");
+        }
+
+        assert!(bt709.fits_within(p3) && bt709.fits_within(bt2020));
+        assert!(!p3.fits_within(bt709) && !bt2020.fits_within(p3));
+        assert!(!p3.fits_within(bt2020));
     }
 
     #[test]

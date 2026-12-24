@@ -1,3 +1,4 @@
+mod composite;
 #[cfg(target_os = "linux")]
 mod dmabuf;
 #[cfg(target_os = "linux")]
@@ -89,6 +90,10 @@ fn luma_row(pipeline: &mut GpuPipeline, frame: &Frame) -> Vec<u32> {
     pipeline.convert(&mut source).unwrap();
     pipeline.read_back(frame.timestamp).unwrap();
 
+    first_row(pipeline)
+}
+
+fn first_row(pipeline: &GpuPipeline) -> Vec<u32> {
     let input = pipeline.input.as_ref().unwrap();
     let FrameBuffer::Shm { data, .. } = &input.buffer else {
         unreachable!("the encoder input is always shared memory");
@@ -105,18 +110,6 @@ fn luma_row(pipeline: &mut GpuPipeline, frame: &Frame) -> Vec<u32> {
             [low, high] => u32::from(u16::from_le_bytes([*low, *high])),
             _ => unreachable!("samples are one or two bytes"),
         })
-        .collect()
-}
-
-fn first_row(pipeline: &GpuPipeline) -> Vec<u32> {
-    let input = pipeline.input.as_ref().unwrap();
-    let FrameBuffer::Shm { data, .. } = &input.buffer else {
-        unreachable!("the encoder input is always shared memory");
-    };
-
-    data.iter()
-        .take(input.resolution.width as usize)
-        .map(|code| u32::from(*code))
         .collect()
 }
 
@@ -141,7 +134,8 @@ fn composite_row(
         &layout,
     );
 
-    let mut source = pipeline.compose(&composite).unwrap().unwrap();
+    let color = pipeline.hold_canvas_color(&composite);
+    let mut source = pipeline.compose(&composite, color).unwrap().unwrap();
 
     pipeline.convert(&mut source).unwrap();
     pipeline.read_back(Timestamp::ZERO).unwrap();
@@ -198,11 +192,11 @@ fn a_stream_that_follows_its_source_takes_each_new_description_and_replans() {
         ..ColorSpace::default()
     };
 
-    pipeline.follow_source_color(&frame(*b"XR30", pq, |_| 0));
+    pipeline.follow_source_color(pq);
 
     let after_pq = pipeline.config.video.color;
 
-    pipeline.follow_source_color(&frame(*b"XR24", ColorSpace::default(), |_| 0));
+    pipeline.follow_source_color(ColorSpace::default());
 
     let after_sdr = pipeline.config.video.color;
 
@@ -221,7 +215,7 @@ fn a_configured_stream_colour_is_kept_whatever_the_source_says() {
         ..ColorSpace::default()
     };
 
-    pipeline.follow_source_color(&frame(*b"XR30", pq, |_| 0));
+    pipeline.follow_source_color(pq);
 
     assert_eq!(pipeline.config.video.color, ColorSpace::default());
 }

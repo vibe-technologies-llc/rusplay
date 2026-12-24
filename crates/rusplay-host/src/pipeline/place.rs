@@ -1,10 +1,12 @@
-use rusplay_core::Resolution;
+use rusplay_core::{Matrix3, Resolution};
+use wgpu::util::DeviceExt;
 
 use super::LINEAR_FORMAT;
 
 const SHADER: &str = include_str!("place.wgsl");
 const WORKGROUP_SIDE: u32 = 8;
 const PARAMS_BYTES: u64 = 16;
+const CONVERSION_BYTES: u64 = 48;
 
 pub(crate) struct Canvas {
     pub resolution: Resolution,
@@ -68,8 +70,27 @@ impl Canvas {
     }
 }
 
-pub(crate) struct Placer {
+pub(crate) struct Placement<'a> {
+    pub display: usize,
+    pub source: &'a wgpu::TextureView,
+    pub origin: (u32, u32),
+    pub size: Resolution,
+    pub conversion: Option<&'a PlaceConversion>,
+}
+
+pub(crate) struct PlaceConversion {
+    group: wgpu::BindGroup,
+}
+
+struct ConvertingPipeline {
     pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
+pub(crate) struct Placer {
+    module: wgpu::ShaderModule,
+    pipeline: wgpu::ComputePipeline,
+    converting: Option<ConvertingPipeline>,
     layout: wgpu::BindGroupLayout,
     params: Vec<wgpu::Buffer>,
 }
@@ -103,52 +124,76 @@ impl Placer {
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(PARAMS_BYTES),
-                    },
-                    count: None,
-                },
+                uniform_entry(2, PARAMS_BYTES),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("rusplay-host-place"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
 
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("rusplay-host-place"),
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: Some("place"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
+        let pipeline = create_pipeline(device, &module, "place", &[Some(&layout)]);
 
         Self {
+            module,
             pipeline,
+            converting: None,
             layout,
             params: Vec::new(),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn conversion(
+        &mut self,
+        device: &wgpu::Device,
+        matrix: &Matrix3,
+    ) -> PlaceConversion {
+        let converting = self.converting.get_or_insert_with(|| {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("rusplay-host-place-conversion"),
+                entries: &[uniform_entry(0, CONVERSION_BYTES)],
+            });
+
+            ConvertingPipeline {
+                pipeline: create_pipeline(
+                    device,
+                    &self.module,
+                    "place_converted",
+                    &[Some(&self.layout), Some(&layout)],
+                ),
+                layout,
+            }
+        });
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rusplay-host-place-conversion"),
+            contents: &matrix_bytes(matrix),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+
+        PlaceConversion {
+            group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rusplay-host-place-conversion"),
+                layout: &converting.layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            }),
+        }
+    }
+
     pub(crate) fn encode(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        display: usize,
-        source: &wgpu::TextureView,
         canvas: &wgpu::TextureView,
-        origin: (u32, u32),
-        size: Resolution,
+        placement: &Placement<'_>,
     ) {
+        let Placement {
+            display,
+            source,
+            origin,
+            size,
+            conversion,
+        } = *placement;
+
         while self.params.len() <= display {
             self.params
                 .push(device.create_buffer(&wgpu::BufferDescriptor {
@@ -188,7 +233,15 @@ impl Placer {
             timestamp_writes: None,
         });
 
-        pass.set_pipeline(&self.pipeline);
+        match conversion.zip(self.converting.as_ref()) {
+            Some((conversion, converting)) => {
+                pass.set_pipeline(&converting.pipeline);
+                pass.set_bind_group(1, &conversion.group, &[]);
+            }
+
+            None => pass.set_pipeline(&self.pipeline),
+        }
+
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(
             size.width.div_ceil(WORKGROUP_SIDE),
@@ -196,4 +249,52 @@ impl Placer {
             1,
         );
     }
+}
+
+fn uniform_entry(binding: u32, bytes: u64) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(bytes),
+        },
+        count: None,
+    }
+}
+
+fn create_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    entry_point: &str,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+) -> wgpu::ComputePipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("rusplay-host-place"),
+        bind_group_layouts: layouts,
+        immediate_size: 0,
+    });
+
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("rusplay-host-place"),
+        layout: Some(&layout),
+        module,
+        entry_point: Some(entry_point),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    })
+}
+
+fn matrix_bytes(matrix: &Matrix3) -> Vec<u8> {
+    matrix
+        .rows()
+        .iter()
+        .flat_map(|[red, green, blue]| [*red, *green, *blue, 0.0])
+        .flat_map(|value| {
+            #[allow(clippy::cast_possible_truncation)]
+            let narrowed = value as f32;
+            narrowed.to_ne_bytes()
+        })
+        .collect()
 }

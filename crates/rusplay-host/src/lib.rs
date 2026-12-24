@@ -2,6 +2,7 @@
 
 mod accept;
 mod audio;
+mod canvas;
 mod capture;
 mod clipboard;
 mod clock;

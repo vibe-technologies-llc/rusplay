@@ -5,7 +5,6 @@
 
 # Colour
 - [S] `capture-hdr-metadata`: take mastering display and content light levels from the capture once PipeWire or the portal carries them (PipeWire 1.6 has no such metadata, so `HdrLevels::mastering` and `content_light` stay unset)
-- [M] `composite-mixed-color`: the All composite is described with the first display's colour and every display is linearised with its own description, so outputs with different primaries, or one HDR and one SDR output, are placed side by side with no gamut or tone conversion between them. Convert each display into the canvas description in the place pass (a primaries matrix, light relative to reference white) before trusting All on mixed outputs
 
 # Session
 - [M] `capture-virtual-refresh-kwin`: KWin's virtual output stays at 60 Hz whatever the offer (its format advertises a variable `framerate` with `maxFramerate` at the output's refresh), so a client at 120 or 144 Hz gets a 60 Hz stream. The portal has no way to raise it; KWin's `kde_output_management_v2` can set a mode on the output, which the capture rules keep out until the portal path is complete. Decide whether a compositor-specific mode request is worth it for the virtual source, or whether the host should say so at the handshake

@@ -107,7 +107,8 @@ always wins over detection, and a pinned axis always outranks an automatic one.
   `VideoEncoderConfig::is_hardware` of the resolved encoder) and the Settings outlook (with the
   probed backend). An automatic depth targets the source: 10-bit when the latest captured frame is
   a 10-bit fourcc or carries PQ/HLG, 8-bit otherwise or before any frame (`SourceTraits` on the
-  `CaptureFeed`, updated by the capture stage on every frame, so it survives sessions). With an
+  `CaptureFeed`, updated by the capture stage on every frame, so it survives sessions; an `All`
+  composite counts as its canvas colour and its deepest display, `host.md`). With an
   automatic depth the capture offers its 10-bit formats first.
 - An 8-bit source is deepened to `video.pixel_format.eight_bit_source` (`EightBitSourceDepth`:
   `auto` default, `eight`, `ten`); `auto` is 10-bit on a hardware encoder (VAAPI, NVENC, Media
