@@ -50,7 +50,7 @@ paths:
 | Module | Role |
 |---|---|
 | `cli` | `lexopt` argument parsing for `rusplay` (`Launch`), pure and unit tested |
-| `app` | Root view: titlebar (brand, page tabs, window controls), page content, status bar, global focus and quit actions |
+| `app` | Root view: the sidebar and page while browsing, the stream bar and picture while streaming, the notice toast, global focus and quit actions |
 | `chrome` | Client-side window decorations: the resize frame, resize-edge hit testing and the minimize/maximize/close controls |
 | `hosts` | `HostList` model (address parsing, selection, remembered pairings, discovery merge, no UI types), `link_test.rs` (the link test state and its lines, no gpui types) and `HostsView`, which scans, runs the link test and emits `ConnectRequested` and `ClientBitrateSaved` |
 | `session` | Loads the client config, attaches the `StreamWindow` and connects, runs the link test and saves its bitrate; the only place the app calls into `ClientSession` and `LinkTest` |
@@ -58,9 +58,10 @@ paths:
 | `host_page` | `HostModel` (phase, pairing window, connected client, rates; no gpui types) and `HostPageView`, the Host this PC page |
 | `stream` | `StreamView`: the stream page, owning the `ClientStream` and `StreamWindow` from connect to teardown; `stream/readout.rs` builds the details panel's content (no gpui types) |
 | `stats` | `TimingSink` (wraps the window's sink and records `PresentedFrame` timings), `StatsSampler`, `StreamRates` and `stats/history.rs` (`StatsHistory`, the sparkline samples, and `headline_latency`); no gpui types |
-| `notice` | `Notice` and the `NoticeRaised` event views emit; the root renders the latest one in the status bar |
-| `widgets` | `TextField` (single-line input with IME, selection, clipboard) and stateless controls (buttons, underline tabs, segments, panels and their headings, state text, status dots, keycaps, value rows, dropdown parts) |
-| `theme` | The palette as role functions, radii, tabular figures and the window shadow; the visual rules are in `ui-design.md` |
+| `notice` | `Notice` and the `NoticeRaised` event views emit; the root shows the latest one as a toast |
+| `widgets` | `TextField` (single-line input with IME, selection, clipboard) and stateless controls (buttons, navigation rows, underline tabs, segments, the page column and title, panels and their headings, state text, status dots, keycaps, value rows, dropdown parts) |
+| `theme` | The palette as role functions, the bundled font, radii, tabular figures and the window shadow; the visual rules are in `ui-design.md` |
+| `gallery` | Tests only, Linux: every scene of the app drawn headless (see Gallery) |
 
 - Arguments (`cli.rs`): `--connect <NAME|ADDRESS>` looks the host up in the host book
   (`HostList::find`: a case-insensitive unique name first, then an address, with the configured
@@ -90,19 +91,30 @@ paths:
   stream window (`platform-win32.md`).
 - On Linux the window asks for client-side decorations (`WindowDecorations::Client`; Windows and
   macOS use native decorations through `WINDOW_DECORATIONS` in `main.rs`, so `Frame::is_client`
-  is false there and the window controls do not show) and draws its own titlebar: brand on the left, the page tabs in the middle (hidden while a stream exists), window
-  controls on the right. Dragging the bar moves the window (`start_window_move` on the first mouse
-  move after a press, so clicks still reach the tabs, which `occlude` the bar), a double click
+  is false there and the window controls do not show) and draws its own window controls at
+  the top right. Every 44px top strip (`render_drag_strip`: the sidebar's, the page's, the stream
+  bar) moves the window when dragged (`start_window_move` on the first mouse
+  move after a press; control groups inside a strip `occlude` it), a double click
   maximizes and a right click opens the compositor's window menu. `chrome::frame` pads the root by
   `RESIZE_INSET` on every untiled side, starts a resize from that band and rounds the corners
-  while the window floats. A compositor that insists on server-side decorations gets the same bar
-  without controls or dragging.
-- Views never write to the status bar directly: they emit `NoticeRaised` and the root subscribes.
+  while the window floats. With server-side decorations the page
+  strip is left out and the other strips neither drag nor carry controls.
+- While no stream exists the window is a 232px sidebar and one page. The sidebar holds the wordmark,
+  the host list itself (`HostsView::render_sidebar`: name and state word per host, `Refresh` or
+  `Scanning…`, then `Add host…`) and, pinned below, `Host this PC` with its state word
+  (`HostPageView::summary`) and `Settings`. A click on a host or on `Add host…` emits `HostOpened`,
+  which makes the root show the Hosts page. The window has a minimum size of 820×560.
+- Views never show a notice themselves: they emit `NoticeRaised` and the root's `raise` keeps the
+  latest one. It shows as a toast at the bottom right with `Dismiss`; an info notice goes away after
+  5 s, a failure stays until dismissed or replaced. The picture is a surface above gpui's, so a toast
+  must never lie over it: while streaming it is as wide as the details panel allows and sits on that
+  panel, and with the panel hidden the notice takes the hint's place in the stream bar
+  (`toast_hides`).
 - The client config is `client.toml` under `$XDG_CONFIG_HOME/rusplay/`, or `$HOME/.config/rusplay/`
   when the XDG file does not exist, resolved by `ConfigEnvironment` in `rusplay-config` (the same
   resolver `rusplay-hostd` uses for `host.toml`). It is read again on every connect so a save
   from the settings page takes effect without a restart. A missing file means defaults; a malformed
-  one is reported in the status bar and defaults are used.
+  one is reported in a notice and defaults are used.
 - Discovery: `HostsView::refresh` runs `session::discover` on gpui's background executor (the
   scan blocks for `network.discovery_scan_ms`) when the app starts, on each switch to the Hosts
   page and from the Refresh button, one scan at a time. The options come from the client config
@@ -115,34 +127,34 @@ paths:
   saved entries that have no id yet (a book from before ids, or a host that announces none).
   It keeps a saved entry's own name, adds the rest as `HostOrigin::Discovered` entries carrying
   the announced id, and drops them again when a later scan misses them. Each scan also sets
-  `HostEntry::busy` from the announce (cleared for hosts not seen), which shows as a `Busy`
-  badge, a warning-coloured dot and "busy in a session" on the row. The announce is
+  `HostEntry::busy` from the announce (cleared for hosts not seen), which shows as the state
+  word `Busy` and, in the heading, "in a session with another client". The announce is
   unauthenticated, so the id is a hint; pairing authenticates the host. Learning an id is a
-  change to `saved_hosts`, so the scan is persisted. `Change address` clears the entry's id: the
+  change to `saved_hosts`, so the scan is persisted. Changing the address clears the entry's id: the
   next scan learns whichever host answers at the new address. Selection is kept by entry id.
 - Saved hosts live in the client host book (`rusplay_client::HostBook`, `client.md`), opened once
   at startup from the config's `peers` section; a change to `peers.client_file` applies at the
   next start. `HostList` maps between entries and `SavedHost`s: `from_saved` at startup and
   `saved_hosts` (the `HostOrigin::Added` entries) after every change, and `HostsView::persist`
   saves the book after each add, remove, rename, address change, forget and pairing, and after a
-  scan that moved a saved host. A failed save is a status-bar notice and the in-memory list stays
+  scan that moved a saved host. A failed save is a failure notice and the in-memory list stays
   usable. If the book cannot be opened (unreadable or corrupt) the app starts with an empty list
-  and no book, says so in the status bar, and never overwrites the file.
-- Link test (`client.md`): the selected host's card has `Test link` beside `Forget pairing`, on
+  and no book, says so in a notice, and never overwrites the file.
+- Link test (`client.md`): the selected host's heading has `Test link` beside `Connect`, on
   paired hosts only, enabled while no test runs and this app streams from no host (the root
   hands `HostsView::set_streamed` the hosts of its stream and of any abandoned connect, and a
   stream that starts cancels a running test, since the two would share the link).
   `session::test_link` reads `client.toml` afresh and runs `LinkTest` with the entry's
   `Credentials::Peer` on the background executor; `progress` writes the latest
   `LinkTestProgress` into a shared slot that a 100 ms poller copies into the view. While it runs,
-  the card shows a `Link test` section under `Connect` with the step rate (`Testing 160.0
+  the page shows a `Link test` panel under the heading with the step rate (`Testing 160.0
   Mbit/s`) and where the plan is (`Step 4 of at most 11, ramping up · clean so far 80.0
   Mbit/s`), and a `Cancel` that raises the test's flag (the section says it is cancelling until
   the run returns); `Connect` for that host is disabled and its row's state word is `Testing
-  link`. When it is done the same section, rows unchanged, shows `Clean up to 640.0 Mbit/s ·
+  link`. When it is done the same panel, rows unchanged, shows `Clean up to 640.0 Mbit/s ·
   suggested 512.0 Mbit/s` (with `the test maximum` for `Ceiling`, and `Lossy from the first
   step` with the goodput for `BelowStart`), the step count and round trip, a primary `Use 512.0
-  Mbit/s` and `Dismiss`; while the result is shown `Connect` drops to secondary, so the card has
+  Mbit/s` and `Dismiss`; while the result is shown `Connect` drops to secondary, so the page has
   one accent. `Use` loads `client.toml` (a malformed file is a failure notice and is not
   overwritten), sets `video.bitrate_kbps`, saves it with `Config::save` and says so in a notice,
   and emits `ClientBitrateSaved`, which the root hands to `SettingsView::note_client_bitrate` so
@@ -153,9 +165,9 @@ paths:
   that build the lines are unit tested in `hosts/link_test.rs`, the save in `session.rs`.
 - Per-host client overrides (`HostProfile`, `client.md`) belong to the saved host: the Hosts page
   shows, for the selected host, one row per overridable option (`hosts/profile.rs`, no gpui
-  types) with a `Global` button plus one per value (the decoder row starts with `Auto`), the effective value and whether it comes from
-  the override or the global `client.toml`. Choosing a value or `Global` changes that one field;
-  `Reset all to global` clears the profile. `HostsView` keeps the client config it last read
+  types) as one segmented control: `Global · <value>`, which names what `client.toml` gives, then one
+  segment per value. An overridden row carries the accent `selection_bar`. Choosing a value or `Global` changes that one field;
+  `Reset all to global`, shown while anything is overridden, clears the profile. `HostsView` keeps the client config it last read
   (at start and on every refresh) as the global side, rejects a choice whose merged config fails
   `Config::validate` with a notice, and saves the book on every change. Setting a profile on a
   discovered host saves the host. At connect the root merges the selected host's profile over the
@@ -170,16 +182,21 @@ paths:
   the pairing silently. Disconnecting while the connect still runs emits `StreamEvent::Abandoned`:
   the window is stopped at once but the root keeps the view in `abandoned` until the connect
   returns, so a pairing the host already stored is still reported (`Paired`) before the new
-  stream is stopped and the view ends. `Rename`, `Change address` (both read the Name and
-  Address fields; the pairing is kept, it is keyed by the secret and not the address) and
-  `Forget pairing` act on the selected entry; renaming or re-addressing a discovered entry saves
+  stream is stopped and the view ends. The `Name and address` panel holds the selected
+  entry's values and one `Save changes` for whichever differ (the pairing is kept, it is keyed by the
+  secret and not the address), with `Forget pairing` and `Remove`. `HostsView::settle` runs after
+  every change of the list or the selection: it selects the first host when none is, clears the PIN
+  when the host changed and reloads the two fields unless the user has edited them, so a scan never
+  overwrites typing. Adding a host is its own form with its own fields (`Add host…`), and it is also
+  what an empty list shows; renaming or re-addressing a discovered entry saves
   it. Names follow `MAX_PEER_NAME_BYTES` and carry no control characters, since they are written
   to the book and become the `PeerRecord` name.
 
 ## Stream page
 
-- While a stream exists the root shows only `StreamView` and the status bar: a header with the
-  state and `Disconnect`, and below it a black area holding a `canvas`. The canvas's prepaint
+- While a stream exists the root shows only the stream bar, the window's one 44px top bar
+  (`StreamView::render_header` with the window controls after it), and below it `StreamView`: a black
+  area holding a `canvas`, and the details panel. The canvas's prepaint
   turns its bounds and `Window::scale_factor` into `WindowLayout::letterbox` against the
   stream description's resolution, calls `ClientStream::set_target` with the device size and
   `StreamWindow::set_layout` with the rectangle, and `ClientStream::announce_display` with the
@@ -202,17 +219,18 @@ paths:
 - Input: once connected, `StreamView` calls `StreamWindow::capture_input` with the config's
   `input` section; a failure there is reported as a notice and the stream continues without
   input. A click on the picture or the release chord engages, the chord releases again; the
-  header (state dot, host name, address, then a state word in the dot's tone, `Connecting…`,
+  header (state dot, host name, a state word in the dot's tone, `Connecting…`,
   `Streaming`, `Input captured` or `Session ended`, and a muted hint) shows which, the hint naming
-  the chord (`chord_label`). The header's right side is grouped by dividers: the stream's own
-  controls (pointer button, display picker) when there are any, then `Details`, `Settings` and
-  `Fullscreen`, then `Disconnect`. While connecting, the picture area shows one muted line
-  `Connecting to <host> at <address>…` in its top-left corner, which the subsurface covers once the
-  picture is mapped. The pointer button names the active pointer
-  (`Pointer: auto (relative)`) and cycles `input.pointer_mode` for the session on click. When the
+  the ways out while engaged (`chord_label`). The header's right side is the display picker when
+  there is one, then `Details`, `Settings` and `Fullscreen`, then `Disconnect`. While engaged the
+  picker is left out to give the hint room, since the pointer cannot reach it; below 1000px the
+  picker loses its label and the idle hint is dropped. While connecting, the picture area shows one
+  muted line `Connecting to <host> at <address>…` in its top-left corner, which the subsurface covers
+  once the picture is mapped. The pointer mode is a segmented control in the Stream settings block
+  (`StreamWindow::set_pointer_mode`, for this session), with the pointer in use under it. When the
   host captures several displays (`ClientStream::displays` has more than one), a faint `Display`
   label and a segmented control (`1`, `2`, ..., `All`; `display_segments`, unit tested) sit
-  next to the header's `Settings` button, and the same control is the first row of the details
+  in the header, and the same control is the first row of the details
   panel's Stream settings block, the host's active selection shown as the selected segment in
   both; a click calls
   `ClientStream::select_display`, and the segment moves only when the host's next `DisplayList`
@@ -228,7 +246,7 @@ paths:
   client hotkeys (`input.md`) are the way to act on the client from there.
 - Fullscreen: the header's `Fullscreen` button, `F11` while not engaged (root action
   `ToggleFullscreen`) and the fullscreen hotkey all call gpui's `Window::toggle_fullscreen`. The
-  stream view omits its header and the root omits the titlebar and status bar while the window is
+  root omits the stream bar while the window is
   fullscreen and a stream exists, so notices are invisible then; the stats toggle and the disconnect hotkey
   are the controls that remain. Holding Esc (`input.md`) leaves fullscreen, and while input is engaged also
   releases it, (`ClientAction::ExitFullscreen`, a toggle only when the window is fullscreen:
@@ -256,7 +274,7 @@ paths:
   presenter or a layout update failed, and re-renders when a newer stream description arrives so
   the letterbox follows the stream's aspect, and when the engaged state changes. Teardown stops the window's input capture first (`StreamWindow::stop_input`, so its key
   and button releases still reach the client input stage), then the stream, then the window, and
-  emits `StreamEvent::Ended` with the notice for the status bar.
+  emits `StreamEvent::Ended` with the notice.
 - Statistics: the same poll feeds `StatsSampler` with `ClientStream::stats()` and the
   `FrameTimings` that `TimingSink` fills from each `PresentedFrame`. Every 500 ms it turns the
   counter deltas into per-second rates and the timing deltas into average and peak client latency
@@ -295,13 +313,13 @@ paths:
   `×`; empty means Native), then Preferred bitrate, a text field applied on Enter and parsed by
   `units::parse_bitrate_kbps` (written back with `bitrate_input_text`), and under it a `Host
   limit` line that reads `waiting` until the host's ceiling arrives, so the open block never
-  changes height. They call `ClientStream::request_resolution` and `set_preferred_bitrate` (`client.md`);
+  changes height, then the pointer mode. They call `ClientStream::request_resolution` and `set_preferred_bitrate` (`client.md`);
   a value set while still connecting is applied when the stream arrives. A bad entry marks the
   field invalid and raises a notice; a host `ResolutionRejected` raises a failure notice naming
   the size and puts the choice back to what the client asked for before.
 - Settings during a stream: the header's `Settings` button releases input, unmaps the picture
   (`StreamWindow::set_layout(None)`) and emits `StreamEvent::OpenSettings`; `RusplayApp` then
-  shows the settings page under a bar with `Back to stream` (`ActiveStream::settings_open`) while
+  shows the settings page, without the sidebar, under a bar with `Back to stream` (`ActiveStream::settings_open`) while
   the session, its poll and the window keep running. Back to stream renders the stream view
   again and its canvas prepaint maps the picture at the same layout. A client save emits
   `ClientSettingsSaved { previous, saved }`, which `RusplayApp` forwards to
@@ -343,7 +361,9 @@ paths:
 
 ## Host page
 
-- The Host this PC tab is `HostPageView`. `Start hosting` runs `hosting::start` on gpui's
+- The Host this PC page is `HostPageView`, one column: the heading with its state and buttons, one
+  panel for the session (what starting does, the PIN, or the connected client), the launch toggle
+  and the paired clients. `Start hosting` runs `hosting::start` on gpui's
   background executor: it reads `host.toml` through `ConfigEnvironment` (`ConfigRole::Host`, the
   resolver `rusplay-hostd` and the Host settings use, so all three read the same file; a missing
   file means defaults, a malformed one is a notice and nothing starts), opens the peer store and
@@ -371,7 +391,7 @@ paths:
   negotiated format, from which `HostModel::observe` derives per-second rates over 500 ms
   windows. The countdown is computed from the window length and the time the event was seen.
   `HostModel` has no gpui types and is unit tested; the view only renders it.
-- Under the status line, `Start hosting when the app opens` writes `peers.host_on_launch` in
+- `Start hosting when the app opens` writes `peers.host_on_launch` in
   `host.toml` at once. The app reads that flag when it opens and starts the host
   (`HostPageView::start_if_requested`). The headless daemon ignores the flag. Saving host settings
   reloads the toggle. The same flag is the Hosting row in Host settings, and a change on this page
@@ -379,8 +399,8 @@ paths:
 - The page shows the PIN in groups of three while a pairing window is open, with a bar and the
   seconds left (`HostModel::remaining_fraction` and `seconds_left`, from the window length the
   event carried) and `New PIN` (`HostService::renew_pin`, which ends the open window so the loop issues the next
-  PIN at once); no PIN is shown while a client streams. The connected client card shows its name,
-  address, whether it just paired or reconnected, the stream format (and that it is a fallback when
+  PIN at once); no PIN is shown while a client streams. The connected client takes the PIN's place: its name,
+  whether it just paired or reconnected, the stream format (and that it is a fallback when
   it is) and the rates (sent and encoded frame rate, round trip, dropped frames, lost packets,
   keyframes, bitrate target) and a `Disconnect` button (`HostService::disconnect`), which ends the
   streaming client without stopping the host, so the loop opens the next pairing window. The paired clients card lists the host peer store with `Revoke`.
@@ -389,7 +409,7 @@ paths:
   at its next reconnect; a client already streaming stays until it leaves, and the notice says so.
   While stopped the page opens its own handle on the same file. The list is re-read on every poll
   when the file changed, so a pairing made while hosting appears at once, and again on each switch
-  to the tab while stopped (a changed `peers.host_file` applies then).
+  to the page while stopped (a changed `peers.host_file` applies then).
 - `Stop hosting`, `Quit` and closing the window stop the service (`HostService::stop` joins the
   stages and the responder, so the button does it on the background executor and the window
   closes synchronously). A service that ends by itself (a capture or encoder failure, which
@@ -414,11 +434,11 @@ paths:
   display's reported value for an unset colour target), chips for multi-choices, `TextField` for
   numbers and text, and an editable list for `params`. Choice text comes from `choice_label` in
   `settings/labels.rs`, a readable name; the value stored in the form stays the serde name. The
-  sidebar search field filters every visible row by its label, group, path, unit, section and
+  search field filters every visible row by its label, group, path, unit, section and
   choice name, and lists matches from every section until the search is cleared or a section is
-  chosen. A section with a field error carries a mark, and the footer names how many settings
+  chosen. The sections are tabs across the top. A section with a field error carries a mark, and the footer names how many settings
   need attention.
-- `Reset to defaults` beside the section title puts every row of that section the active role
+- `Reset to defaults` at the top of a section puts every row of that section the active role
   owns back to the config crate's defaults, the rows a backend or rate-control choice currently
   hides included (`FormModel::adopt_section` from `FormModel::defaults(role)`, which the view
   keeps per role). It is an edit like any other: nothing is written until `Save`, `Revert`
@@ -439,11 +459,14 @@ paths:
   the largest binary unit that is exact (`8 MiB`, `1536 KiB`), else bytes. A field's
   `zero_reads` word (`off` for `network.pacing_max_mbps`, `kernel default` for
   `network.socket_buffer_bytes`) is what a stored 0 shows and is accepted back, as is `0`.
-  These rows show no separate unit label, since the text carries it; the placeholder gives the
+  These rows show no unit beside the label, since the text carries it; the placeholder gives the
   grammar. Each failure has its own `FieldError` (`NotABitrate(UnitError)`,
   `BitrateOutOfRange`, `BitrateNotWholeMbit`, `NotASize(UnitError)`, `SizeOutOfRange`) whose
   text says what to type instead.
-- A row's `note` is a sentence under its control, `text_xs` in `text_muted`, used only where the
+- A row is its label (with the unit and any live tag) and note at the left, its control at the right.
+  Chips, parameter lists, custom primaries and long segmented controls go below the label
+  (`stacks_control`).
+- A row's `note` is a sentence under its label, `text_xs` in `text_muted`, used only where the
   label alone is ambiguous: which end a value belongs to, what an empty value or 0 means, a
   setting named after an encoder or kernel term. `labels::tests` checks that notes are
   sentences.
@@ -477,8 +500,9 @@ paths:
   `no_role_writes_a_path_twice` keys rows on path and role: two rows on one path may both be
   visible to a role only if their `when` conditions exclude each other. A row the role does not show is left out of the
   saved file, so it returns to its default there; the other role's own file is untouched. A
-  section with no rows for the role disappears from the sidebar.
-- The band above the footer says what this machine will actually use. The probe first resolves an
+  section with no rows for the role has no tab.
+- The lines at the top of the Video section say what this machine will actually use; one that needs
+  attention shows in every section. The probe first resolves an
   `auto` backend (`rusplay_host::resolve_encoder`, `rusplay_client::resolve_decoder`) and names the
   detected backend and device. For the host it probes `encoder_formats` and names the format
   `FormatOffer::best_for` would send (saying so when it packs 4:4:4 into 4:2:0, which counts only while
@@ -497,7 +521,7 @@ paths:
   `Config::validate`, whose `ConfigError::field()` names the row to mark. A rejected save clears
   the search, jumps to the section of the first marked row and scrolls that row's group to the
   top. Changing section, role or the search text also returns the list to the top.
-- The page edits one config role at a time, chosen by the `Editing` tabs above the fields
+- The page edits one config role at a time, chosen by the `Client` and `Host` segments beside the page title
   (`settings/role.rs`): `client.toml`, which the app itself loads, or `host.toml`, which
   `rusplay-hostd` discovers. Each role has its own baseline: the first visit to the host tab reads
   `host.toml` (defaults when it is missing, an error notice and no switch when it is malformed),
@@ -513,11 +537,24 @@ paths:
   show the compositor's display, queried once when the page is created, as their empty choice and
   their number placeholder, labelled `(display)`.
   While a stream is connected (`RusplayApp` calls `SettingsView::set_streaming` when its stream
-  starts, ends or is abandoned), every row on the Client tab carries a faint `text_xs` tag at the
-  right end of its control line (`labels::live_tag`): `applies now` on the rows marked `live`
+  starts, ends or is abandoned), every row on the Client tab carries a `text_xs` tag beside its
+  label (`labels::live_tag`): `applies now` on the rows marked `live`
   (the preferred bitrate and the requested resolution), `next connect` on the others. The tag
   sits inside the existing line, so rows do not change height when a stream starts. The stored value stays unset, so a save does not
   pin it and the client keeps following the display. A compositor that reports nothing leaves those
   fields unset.
 - gpui's own transitive dependencies are C-backed on Linux (`xkbcommon`, `freetype` and
   `fontconfig` through `zed-font-kit`); that is accepted for gpui, see `dependencies.md`.
+
+## Gallery
+
+- `gallery.rs` (tests, Linux) opens the real `RusplayApp` in gpui's `HeadlessAppContext`, with the
+  real text system and no compositor, on a temporary config directory, and puts it in each `Scene`.
+  gpui's test dispatcher never runs the background tasks, so there is no scan, probe or session:
+  the state comes from `stage_*` methods in the `stage.rs` module of each view, and a stream's from
+  `Live::staged`, which `Live::observed` returns in place of a running stream's numbers.
+- `every_scene_draws` lays out every scene in the normal test run, without a GPU.
+  `capture_every_scene` is ignored there; `cargo xtask gallery [DIR]` runs it, renders each scene at
+  scale 2 through gpui's headless wgpu renderer and writes `<scene>.png`. `WAYLAND_DISPLAY` is
+  removed first so the display's colour defaults are not queried and pictures do not depend on the
+  machine; only the temporary path in the settings footer changes between runs.

@@ -88,6 +88,8 @@ the `decode` bitstream parsers (through its `fuzzing` feature).
 | Cross-lint the portable crates | `cargo clippy --target x86_64-pc-windows-msvc` or `--target aarch64-apple-darwin` with the excludes and features of `xtask/src/platform.rs` |
 | Arch package of the working tree | `makepkg -si` in `dist/arch`; the 32-bit game capture layer in `dist/arch/lib32` (multilib) |
 | Install the game capture Vulkan layer for this user | `cargo xtask install-vk-layer` (the 32-bit one too where the i686 target links) |
+| Draw every app page and state offscreen to PNG files | `cargo xtask gallery [DIR]` (`target/gallery` by default; the `ui-gallery` skill) |
+| Regenerate the app's bundled UI font | `cargo xtask app-fonts` (needs fontTools and the Arch `inter-font` package) |
 | Regenerate the overlay fonts | `cargo xtask overlay-fonts` (needs fontTools and the Arch `inter-font` and `ttf-jetbrains-mono` packages) |
 
 `cargo xtask` runs from the repository root. CI (`.github/workflows/ci.yml`) runs the format
@@ -157,4 +159,4 @@ that implements it. The format is in `.claude/rules/roadmap.md`.
 ## Skills
 
 `check` (full pre-commit run), `commit`, `add-dependency`, `add-crate`, `add-config-option`,
-`xpsnr-reference`, `release-windows`.
+`xpsnr-reference`, `release-windows`, `ui-gallery`.

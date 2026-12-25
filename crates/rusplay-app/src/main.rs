@@ -4,6 +4,8 @@ mod app;
 mod chrome;
 mod cli;
 mod clipboard;
+#[cfg(all(test, target_os = "linux"))]
+mod gallery;
 #[cfg(any(target_os = "linux", windows))]
 mod host_page;
 #[cfg(any(target_os = "linux", windows))]
@@ -31,6 +33,8 @@ use crate::{
 
 const WINDOW_WIDTH: f32 = 1100.0;
 const WINDOW_HEIGHT: f32 = 760.0;
+const WINDOW_MIN_WIDTH: f32 = 820.0;
+const WINDOW_MIN_HEIGHT: f32 = 560.0;
 const WINDOW_TITLE: &str = "Rusplay";
 
 const USAGE_EXIT_CODE: u8 = 2;
@@ -84,6 +88,7 @@ fn run(launch: Launch) {
     let_child_windows_draw_above_gpui();
 
     application().run(move |cx: &mut App| {
+        theme::load_fonts(cx);
         app::bind_keys(cx);
         widgets::text_field::bind_keys(cx);
 
@@ -94,6 +99,7 @@ fn run(launch: Launch) {
                 title: Some(WINDOW_TITLE.into()),
                 ..gpui::TitlebarOptions::default()
             }),
+            window_min_size: Some(size(px(WINDOW_MIN_WIDTH), px(WINDOW_MIN_HEIGHT))),
             app_id: Some("rusplay".to_owned()),
             window_decorations: Some(WINDOW_DECORATIONS),
             ..WindowOptions::default()

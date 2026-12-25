@@ -4,9 +4,14 @@ use gpui::{
 
 use crate::theme;
 
-const BUTTON_HEIGHT: f32 = 30.0;
+pub const CONTENT_WIDTH: f32 = 820.0;
+pub const PAGE_PADDING: f32 = 24.0;
+pub const PANEL_PADDING: f32 = 16.0;
+const BUTTON_HEIGHT: f32 = 32.0;
+const PANEL_HEADING_GAP: f32 = 12.0;
 const OPTION_HEIGHT: f32 = 26.0;
-const TAB_HEIGHT: f32 = 39.0;
+const TAB_HEIGHT: f32 = 40.0;
+const NAV_HEIGHT: f32 = 36.0;
 const DISABLED_OPACITY: f32 = 0.4;
 const TOGGLE_WIDTH: f32 = 34.0;
 const TOGGLE_HEIGHT: f32 = 20.0;
@@ -85,8 +90,8 @@ pub fn button(
         ButtonStyle::Quiet => base.text_color(theme::text_muted()).when(enabled, |this| {
             this.hover(|style| style.bg(theme::raised()).text_color(theme::text()))
         }),
-        ButtonStyle::Danger => base.text_color(theme::danger()).when(enabled, |this| {
-            this.hover(|style| style.bg(theme::danger_quiet()))
+        ButtonStyle::Danger => base.text_color(theme::text_muted()).when(enabled, |this| {
+            this.hover(|style| style.bg(theme::danger_quiet()).text_color(theme::danger()))
         }),
     };
 
@@ -177,6 +182,69 @@ pub fn tab(
                     .hover(|style| style.text_color(theme::text()))
             }
         })
+}
+
+pub fn nav_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2p5()
+        .h(px(NAV_HEIGHT))
+        .px_3()
+        .rounded(theme::radius_control())
+        .text_sm()
+        .cursor_pointer()
+        .map(|this| {
+            if selected {
+                this.bg(theme::raised())
+                    .text_color(theme::text())
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(selection_bar())
+            } else {
+                this.text_color(theme::text_muted())
+                    .hover(|style| style.bg(theme::surface()).text_color(theme::text()))
+            }
+        })
+}
+
+pub fn page_column() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_5()
+        .w_full()
+        .max_w(px(CONTENT_WIDTH + 2.0 * PAGE_PADDING))
+        .px(px(PAGE_PADDING))
+        .pt_2()
+        .pb_6()
+}
+
+pub fn page_title(title: impl Into<SharedString>) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_xl()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::text())
+        .child(title.into())
+}
+
+pub fn labelled(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text_muted())
+                .child(label.into()),
+        )
+        .child(control)
 }
 
 pub fn segmented(segments: impl IntoIterator<Item = Stateful<Div>>) -> Div {
@@ -330,7 +398,7 @@ pub fn panel() -> Div {
     div()
         .flex()
         .flex_col()
-        .p_4()
+        .p(px(PANEL_PADDING))
         .rounded(theme::radius_panel())
         .border_1()
         .border_color(theme::rule())
@@ -343,8 +411,8 @@ pub fn panel_heading(title: impl Into<SharedString>, action: Option<AnyElement>)
         .items_center()
         .justify_between()
         .gap_3()
-        .min_h(px(BUTTON_HEIGHT))
-        .pb_3()
+        .min_h(px(BUTTON_HEIGHT + PANEL_HEADING_GAP))
+        .pb(px(PANEL_HEADING_GAP))
         .child(
             div()
                 .min_w_0()

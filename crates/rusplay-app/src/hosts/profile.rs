@@ -25,15 +25,6 @@ pub enum Source {
     Override,
 }
 
-impl Source {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Global => "global",
-            Self::Override => "override",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileChoice {
     pub label: &'static str,
@@ -45,7 +36,7 @@ pub struct ProfileChoice {
 pub struct ProfileRow {
     pub label: &'static str,
     pub source: Source,
-    pub effective: &'static str,
+    pub global: &'static str,
     pub choices: Vec<ProfileChoice>,
 }
 
@@ -112,7 +103,6 @@ fn row<T: Copy + PartialEq>(
     current: fn(&HostProfile) -> Option<T>,
 ) -> ProfileRow {
     let overridden = current(profile);
-    let effective = overridden.unwrap_or(global);
 
     let mut choices = vec![ProfileChoice {
         label: "Global",
@@ -129,14 +119,13 @@ fn row<T: Copy + PartialEq>(
     ProfileRow {
         label,
         source: source_of(overridden.is_some()),
-        effective: label_of(values, &effective),
+        global: label_of(values, &global),
         choices,
     }
 }
 
 fn decoder_row(profile: &HostProfile, global: &Config) -> ProfileRow {
     let global_decoder = &global.video.decoder;
-    let effective = profile.decoder.as_ref().unwrap_or(global_decoder);
 
     let mut choices = vec![ProfileChoice {
         label: "Global",
@@ -166,7 +155,7 @@ fn decoder_row(profile: &HostProfile, global: &Config) -> ProfileRow {
     ProfileRow {
         label: "Decoder",
         source: source_of(profile.decoder.is_some()),
-        effective: backend_name(effective),
+        global: backend_name(global_decoder),
         choices,
     }
 }
@@ -247,6 +236,17 @@ mod tests {
             .unwrap()
     }
 
+    fn effective(row: &ProfileRow) -> &'static str {
+        match row.source {
+            Source::Global => row.global,
+            Source::Override => row
+                .choices
+                .iter()
+                .find(|choice| choice.selected)
+                .map_or(UNLISTED_VALUE, |choice| choice.label),
+        }
+    }
+
     #[test]
     fn an_empty_profile_shows_every_row_as_global() {
         let global = Config::default();
@@ -256,9 +256,9 @@ mod tests {
         assert_eq!(rows.len(), 7);
         assert!(rows.iter().all(|row| row.source == Source::Global));
         assert!(rows.iter().all(|row| row.choices[0].selected));
-        assert_eq!(find(&rows, "Present mode").effective, "Mailbox");
-        assert_eq!(find(&rows, "Keyboard").effective, "On");
-        assert_eq!(find(&rows, "Decoder").effective, "Auto");
+        assert_eq!(effective(find(&rows, "Present mode")), "Mailbox");
+        assert_eq!(effective(find(&rows, "Keyboard")), "On");
+        assert_eq!(effective(find(&rows, "Decoder")), "Auto");
     }
 
     #[test]
@@ -278,10 +278,10 @@ mod tests {
         let present = find(&rows, "Present mode");
 
         assert_eq!(present.source, Source::Override);
-        assert_eq!(present.effective, "Fifo");
+        assert_eq!(effective(present), "Fifo");
         assert!(pick(present, "Fifo").selected);
         assert!(!pick(present, "Global").selected);
-        assert_eq!(find(&rows, "Gamepads").effective, "Off");
+        assert_eq!(effective(find(&rows, "Gamepads")), "Off");
         assert_eq!(find(&rows, "Keyboard").source, Source::Global);
     }
 
@@ -293,7 +293,7 @@ mod tests {
 
         let rows = rows(&HostProfile::default(), &global);
 
-        assert_eq!(find(&rows, "Keyboard").effective, "Off");
+        assert_eq!(effective(find(&rows, "Keyboard")), "Off");
     }
 
     #[test]
@@ -365,7 +365,7 @@ mod tests {
         let decoder = find(&rows, "Decoder");
 
         assert_eq!(decoder.source, Source::Override);
-        assert_eq!(decoder.effective, "Software");
+        assert_eq!(effective(decoder), "Software");
         assert!(pick(decoder, "Software").selected);
         assert!(!pick(decoder, "VAAPI").selected);
     }

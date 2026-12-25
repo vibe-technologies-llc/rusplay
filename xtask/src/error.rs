@@ -82,6 +82,8 @@ pub enum XtaskError {
     ShaderNotCompiled { path: PathBuf },
     #[error("neither XDG_DATA_HOME nor HOME names an absolute directory to install the layer in")]
     DataHomeMissing,
+    #[error("the working directory is not readable")]
+    WorkingDirectory(#[source] io::Error),
     #[error("could not create a scratch file")]
     ScratchFile(#[source] io::Error),
     #[error("{count} comment(s) found, and comments are banned (.claude/rules/style.md)")]

@@ -1,4 +1,9 @@
-use std::{ffi::OsString, fs, path::PathBuf};
+use std::{
+    env,
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use tempfile::NamedTempFile;
 
@@ -9,6 +14,7 @@ use crate::{
     process::{at_root, root, run, step},
 };
 
+const GALLERY_DIRECTORY: &str = "target/gallery";
 const RELEASE_ARITHMETIC_FUZZ_PREFIX: &str = "decode_";
 
 pub fn check() -> Result<(), XtaskError> {
@@ -97,6 +103,24 @@ pub fn nested() -> Result<(), XtaskError> {
     .map(OsString::from);
 
     nextest_run(&args, false)
+}
+
+pub fn gallery(directory: Option<&Path>) -> Result<(), XtaskError> {
+    let directory = match directory {
+        Some(directory) => env::current_dir()
+            .map_err(XtaskError::WorkingDirectory)?
+            .join(directory),
+        None => root().join(GALLERY_DIRECTORY),
+    };
+
+    run(at_root("cargo")
+        .args(["nextest", "run", "-p", "rusplay-app"])
+        .args(["--run-ignored", "only", "gallery::capture_every_scene"])
+        .env("RUSPLAY_GALLERY_DIR", &directory)
+        .env_remove("WAYLAND_DISPLAY"))?;
+
+    println!("{}", directory.display());
+    Ok(())
 }
 
 pub fn fuzz(target: &str, fuzzer: &[OsString]) -> Result<(), XtaskError> {

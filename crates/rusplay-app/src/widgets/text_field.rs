@@ -12,7 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::theme;
 
 const CONTEXT: &str = "TextField";
-const HEIGHT: f32 = 30.0;
+const HEIGHT: f32 = 32.0;
 const LINE_HEIGHT: f32 = 20.0;
 const TEXT_SIZE: f32 = 14.0;
 const CURSOR_WIDTH: f32 = 1.5;

@@ -1,6 +1,8 @@
 mod details;
 mod live;
 mod readout;
+#[cfg(all(test, target_os = "linux"))]
+mod stage;
 
 use std::{
     cell::RefCell,
@@ -13,15 +15,15 @@ use std::{
 };
 
 use gpui::{
-    Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    Pixels, Subscription, Task, Window, canvas, div, prelude::*, px,
+    AnyElement, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, Pixels, Subscription, Task, Window, canvas, div, prelude::*, px,
 };
 use parking_lot::{Condvar, Mutex};
 use rusplay_client::{
-    ActivePointer, BackendKind, ClientAction, ClientDisplay, ClientError, ClientStream,
-    ClipboardState, Credentials, DisplaySelection, EscapeHold, FocusClipboardHandle, HoldEffect,
-    HoldIndicator, HoldLabel, HostDisplays, LogicalArea, OverlayText, PeerRecord, StreamWindow,
-    WindowLayout, announced_display,
+    ActivePointer, BackendKind, ClientAction, ClientDisplay, ClientError, ClientStats,
+    ClientStream, ClipboardState, Credentials, DisplaySelection, EscapeHold, FocusClipboardHandle,
+    HoldEffect, HoldIndicator, HoldLabel, HostDisplays, LogicalArea, OverlayText, PeerRecord,
+    StreamDescription, StreamWindow, WindowLayout, announced_display,
 };
 use rusplay_config::{
     Config, FrameRateChoice, InputConfig, PointerMode, ReleaseChord, UNDETECTED_FRAME_RATE,
@@ -29,6 +31,7 @@ use rusplay_config::{
 };
 use rusplay_core::{FrameRate, Resolution};
 
+pub use self::details::DETAILS_WIDTH;
 use self::{
     details::Disclosure,
     live::{ResolutionChoice, Running, live_changes, parse_resolution, resolution_input_text},
@@ -50,8 +53,8 @@ use crate::{
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const BITRATE_PLACEHOLDER: &str = "80 Mbit/s";
 const RESOLUTION_PLACEHOLDER: &str = "Custom, e.g. 3440×1440";
+const ROOMY_WIDTH: f32 = 1000.0;
 const DIVIDER_HEIGHT: f32 = 16.0;
-const HEADER_HEIGHT: f32 = 40.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StreamEvent {
@@ -81,6 +84,8 @@ struct Live {
     refresh: FrameRateChoice,
     announced: Option<(Resolution, FrameRate)>,
     connect: CanvasConnect,
+    #[cfg(all(test, target_os = "linux"))]
+    staged: Option<Observed>,
 }
 
 impl Live {
@@ -139,6 +144,21 @@ impl Live {
         }
     }
 
+    fn observed(&self) -> Observed {
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(staged) = self.staged {
+            return staged;
+        }
+
+        self.stream
+            .as_ref()
+            .map_or_else(Observed::default, |stream| Observed {
+                stats: Some(stream.stats()),
+                format: stream.stream_format(),
+                measuring: stream.quality_metrics(),
+            })
+    }
+
     fn has_ended(&self) -> bool {
         self.failure.is_some()
             || self.stream.as_ref().is_some_and(ClientStream::is_finished)
@@ -160,6 +180,13 @@ impl Live {
             None => stream.and(input).and(window),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Observed {
+    stats: Option<ClientStats>,
+    format: Option<StreamDescription>,
+    measuring: bool,
 }
 
 pub struct StreamView {
@@ -264,6 +291,8 @@ impl StreamView {
                 refresh,
                 announced: None,
                 connect,
+                #[cfg(all(test, target_os = "linux"))]
+                staged: None,
             })),
             format_generation: None,
             input,
@@ -483,10 +512,14 @@ impl StreamView {
         }
     }
 
-    fn cycle_pointer_mode(&mut self) {
+    fn set_pointer_mode(&mut self, mode: PointerMode) {
         if let Some(window) = &self.live.borrow().window {
-            window.cycle_pointer_mode();
+            window.set_pointer_mode(mode);
         }
+    }
+
+    pub const fn shows_details(&self) -> bool {
+        self.show_stats
     }
 
     fn select_display(&mut self, selection: DisplaySelection) {
@@ -901,14 +934,11 @@ impl StreamView {
     fn status_hint(&self) -> Option<String> {
         match self.phase {
             Phase::Streaming if self.engaged => Some(format!(
-                "{}{} releases",
+                "{}{} releases input",
                 chord_label(self.input.release_chord),
                 escape_hint(&self.input)
             )),
-            Phase::Streaming => Some(format!(
-                "Click the picture or press {} to capture input",
-                chord_label(self.input.release_chord)
-            )),
+            Phase::Streaming => Some("Click to capture input".to_owned()),
             Phase::Connecting | Phase::Abandoned | Phase::Ended => None,
         }
     }
@@ -1180,15 +1210,18 @@ fn hold_indicator(hold: Option<EscapeHold>, fullscreen: bool) -> Option<HoldIndi
     })
 }
 
-fn pointer_label(mode: PointerMode, active: ActivePointer) -> String {
-    let active = match active {
+const fn pointer_mode_label(mode: PointerMode) -> &'static str {
+    match mode {
+        PointerMode::Absolute => "Absolute",
+        PointerMode::Relative => "Relative",
+        PointerMode::Auto => "Auto",
+    }
+}
+
+const fn active_pointer_label(active: ActivePointer) -> &'static str {
+    match active {
         ActivePointer::Absolute => "absolute",
         ActivePointer::Relative => "relative",
-    };
-
-    match mode {
-        PointerMode::Absolute | PointerMode::Relative => format!("Pointer: {active}"),
-        PointerMode::Auto => format!("Pointer: auto ({active})"),
     }
 }
 
@@ -1208,7 +1241,11 @@ impl Focusable for StreamView {
 }
 
 impl StreamView {
-    fn render_display_picker(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn render_display_picker(
+        &self,
+        labelled: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let segments = display_segments(self.displays);
 
         if segments.is_empty() {
@@ -1230,99 +1267,84 @@ impl StreamView {
                 .flex_none()
                 .items_center()
                 .gap_2()
-                .px_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme::text_faint())
-                        .child("Display"),
-                )
+                .when(labelled, |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme::text_faint())
+                            .child("Display"),
+                    )
+                })
                 .child(segmented(buttons)),
         )
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let picker = self.render_display_picker(cx);
-        let pointer = self.pointer.map(|(mode, active)| {
-            button(
-                "pointer-mode",
-                pointer_label(mode, active),
-                ButtonStyle::Quiet,
-                true,
-            )
-            .on_click(cx.listener(|this, _, _, _| this.cycle_pointer_mode()))
-        });
-
-        let has_stream_controls = picker.is_some() || pointer.is_some();
-        let hint = self.status_hint().map(|hint| {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_sm()
-                .text_color(theme::text_muted())
-                .child(hint)
-        });
+    pub fn render_header(
+        &self,
+        notice: Option<&Notice>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let roomy = window.viewport_size().width >= px(ROOMY_WIDTH);
+        let picker = (!self.engaged)
+            .then(|| self.render_display_picker(roomy, cx))
+            .flatten();
+        let hint = match notice {
+            Some(Notice::Failure(text)) => Some((text.clone(), theme::danger())),
+            Some(Notice::Info(text)) => Some((text.clone(), theme::text())),
+            None => self
+                .status_hint()
+                .filter(|_| roomy || self.engaged)
+                .map(|hint| (hint, theme::text_muted())),
+        };
 
         div()
             .flex()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .items_center()
-            .justify_between()
             .gap_4()
-            .h(px(HEADER_HEIGHT))
-            .pl_4()
-            .pr_2()
-            .border_b_1()
-            .border_color(theme::rule())
-            .bg(theme::chrome())
             .child(
                 div()
                     .flex()
+                    .flex_1()
+                    .min_w_0()
                     .items_center()
                     .gap_2p5()
-                    .min_w_0()
+                    .text_sm()
                     .child(status_dot(self.tone()))
                     .child(
                         div()
-                            .flex()
-                            .flex_none()
-                            .items_baseline()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child(self.host.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_features(theme::tabular())
-                                    .text_color(theme::text_faint())
-                                    .child(self.host.address.to_string()),
-                            ),
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(self.host.name.clone()),
                     )
-                    .child(divider())
                     .child(
                         div()
                             .flex_none()
-                            .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(self.tone().color())
                             .child(self.state_word()),
                     )
-                    .children(hint),
+                    .children(hint.map(|(text, color)| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(color)
+                            .child(text)
+                    })),
             )
             .child(
                 div()
                     .flex()
                     .flex_none()
+                    .occlude()
                     .items_center()
                     .gap_1()
-                    .children(pointer)
-                    .children(picker)
-                    .when(has_stream_controls, |this| this.child(divider()))
+                    .when_some(picker, |this, picker| this.child(picker).child(divider()))
                     .child(
                         button_toggled("stats", "Details", self.show_stats)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_stats(cx))),
@@ -1341,6 +1363,7 @@ impl StreamView {
                             .on_click(cx.listener(|this, _, _, cx| this.disconnect(cx))),
                     ),
             )
+            .into_any_element()
     }
 
     fn render_connecting(&self) -> Option<impl IntoElement + use<>> {
@@ -1385,7 +1408,6 @@ impl Render for StreamView {
         )
         .size_full();
 
-        let header = self.render_header(cx);
         let connecting = self.render_connecting();
 
         div()
@@ -1394,7 +1416,6 @@ impl Render for StreamView {
             .flex()
             .flex_col()
             .size_full()
-            .children((!window.is_fullscreen()).then_some(header))
             .child(
                 div()
                     .flex()
@@ -1531,18 +1552,6 @@ mod tests {
 
         assert_eq!(thread.join().unwrap(), None);
         assert!(!gate.offer(Resolution::new(640, 360)));
-    }
-
-    #[test]
-    fn the_pointer_label_names_the_active_pointer_and_whether_auto_chose_it() {
-        assert_eq!(
-            pointer_label(PointerMode::Relative, ActivePointer::Relative),
-            "Pointer: relative"
-        );
-        assert_eq!(
-            pointer_label(PointerMode::Auto, ActivePointer::Absolute),
-            "Pointer: auto (absolute)"
-        );
     }
 
     #[test]

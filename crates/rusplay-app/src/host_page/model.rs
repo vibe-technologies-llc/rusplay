@@ -376,9 +376,9 @@ pub fn grouped_pin(pin: &str) -> String {
 
 pub fn client_summary(clients: &[PairedClient]) -> String {
     match clients.len() {
-        0 => "No paired clients".to_owned(),
-        1 => "1 paired client".to_owned(),
-        count => format!("{count} paired clients"),
+        0 => "None yet".to_owned(),
+        1 => "1 client".to_owned(),
+        count => format!("{count} clients"),
     }
 }
 
@@ -803,11 +803,8 @@ mod tests {
             name: "a".to_owned(),
         };
 
-        assert_eq!(client_summary(&[]), "No paired clients");
-        assert_eq!(
-            client_summary(std::slice::from_ref(&one)),
-            "1 paired client"
-        );
-        assert_eq!(client_summary(&[one.clone(), one]), "2 paired clients");
+        assert_eq!(client_summary(&[]), "None yet");
+        assert_eq!(client_summary(std::slice::from_ref(&one)), "1 client");
+        assert_eq!(client_summary(&[one.clone(), one]), "2 clients");
     }
 }

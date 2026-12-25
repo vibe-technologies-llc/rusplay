@@ -22,6 +22,9 @@ Commands:
   fuzz <TARGET> [-- LIBFUZZER_ARGS...]
                          cargo +nightly fuzz run in fuzz/, with -O for the decode_* targets
   xpsnr-reference <DIR>  Write the XPSNR reference sequences to DIR and print FFmpeg's scores
+  gallery [DIR]          Draw every page and state of the app offscreen and write one PNG per scene
+                         to DIR (target/gallery by default)
+  app-fonts              Regenerate the app's bundled UI font from Inter with fontTools
   overlay-fonts          Regenerate the stream overlay's font subsets with fontTools
   package-windows        Build rusplay.exe and rusplay-hostd.exe for x86_64-pc-windows-msvc
                          (through cargo-xwin off Windows, which needs GPUI_SHADERS_DIR) and
@@ -54,6 +57,10 @@ pub enum Command {
     XpsnrReference {
         directory: PathBuf,
     },
+    Gallery {
+        directory: Option<PathBuf>,
+    },
+    AppFonts,
     OverlayFonts,
     PackageWindows,
     InstallVkLayer,
@@ -79,6 +86,7 @@ where
         "check" => Command::Check,
         "lint" => Command::Lint,
         "nested" => Command::Nested,
+        "app-fonts" => Command::AppFonts,
         "overlay-fonts" => Command::OverlayFonts,
         "package-windows" => Command::PackageWindows,
         "install-vk-layer" => Command::InstallVkLayer,
@@ -91,6 +99,9 @@ where
         },
         "test" => parse_test(&mut parser)?,
         "fuzz" => parse_fuzz(&mut parser)?,
+        "gallery" => Command::Gallery {
+            directory: at_most_one(&mut parser)?.map(PathBuf::from),
+        },
         "xpsnr-reference" => parse_xpsnr_reference(&mut parser)?,
         _ => return Err(XtaskError::UnknownCommand(name)),
     };
@@ -101,6 +112,7 @@ where
             | Command::Check
             | Command::Lint
             | Command::Nested
+            | Command::AppFonts
             | Command::OverlayFonts
             | Command::PackageWindows
             | Command::InstallVkLayer
@@ -155,19 +167,25 @@ fn parse_fuzz(parser: &mut Parser) -> Result<Command, XtaskError> {
 }
 
 fn parse_xpsnr_reference(parser: &mut Parser) -> Result<Command, XtaskError> {
-    let mut values = values(parser)?.into_iter();
-
-    let directory = values.next().ok_or(XtaskError::FixtureDirectoryMissing)?;
-
-    if let Some(extra) = values.next() {
-        return Err(XtaskError::UnexpectedArgument(
-            extra.to_string_lossy().into_owned(),
-        ));
-    }
+    let directory = at_most_one(parser)?.ok_or(XtaskError::FixtureDirectoryMissing)?;
 
     Ok(Command::XpsnrReference {
         directory: directory.into(),
     })
+}
+
+fn at_most_one(parser: &mut Parser) -> Result<Option<OsString>, XtaskError> {
+    let mut values = values(parser)?.into_iter();
+
+    let first = values.next();
+
+    match values.next() {
+        None => Ok(first),
+
+        Some(extra) => Err(XtaskError::UnexpectedArgument(
+            extra.to_string_lossy().into_owned(),
+        )),
+    }
 }
 
 fn values(parser: &mut Parser) -> Result<Vec<OsString>, XtaskError> {
@@ -237,6 +255,24 @@ mod tests {
                 fuzzer: vec!["-max_total_time=60".into()],
             }
         );
+    }
+
+    #[test]
+    fn gallery_takes_an_optional_directory() {
+        assert_eq!(
+            parsed(&["gallery"]).unwrap(),
+            Command::Gallery { directory: None }
+        );
+        assert_eq!(
+            parsed(&["gallery", "shots"]).unwrap(),
+            Command::Gallery {
+                directory: Some("shots".into())
+            }
+        );
+        assert!(matches!(
+            parsed(&["gallery", "a", "b"]),
+            Err(XtaskError::UnexpectedArgument(extra)) if extra == "b"
+        ));
     }
 
     #[test]

@@ -2,10 +2,11 @@ use gpui::{
     AnyElement, Context, Div, FontWeight, IntoElement, SharedString, Stateful, div, prelude::*, px,
     relative,
 };
-use rusplay_client::{ClientStats, ClientStream};
+use rusplay_client::ClientStats;
+use rusplay_config::PointerMode;
 
 use super::{
-    StreamView,
+    Observed, StreamView,
     live::{NATIVE_LABEL, RESOLUTION_PRESETS, ResolutionChoice, preset_label, resolution_summary},
     readout::{
         Figure, Reading, Row, Section, SectionKind, Sources, Stage, StageKind, host_limit_text,
@@ -18,10 +19,11 @@ use crate::{
     widgets::controls::{ButtonStyle, button, keycap, segment, segmented},
 };
 
-const PANEL_WIDTH: f32 = 320.0;
+pub const DETAILS_WIDTH: f32 = 320.0;
 const HEADING_HEIGHT: f32 = 28.0;
 const HERO_SPARKLINE_HEIGHT: f32 = 32.0;
 const CELL_SPARKLINE_HEIGHT: f32 = 18.0;
+const UNIT_LIFT: f32 = 3.0;
 const SPARKLINE_GAP: f32 = 1.0;
 const MIN_BAR_FRACTION: f32 = 0.04;
 const STAGE_BAR_HEIGHT: f32 = 8.0;
@@ -33,6 +35,11 @@ const STAGE_KINDS: [StageKind; 4] = [
     StageKind::Decode,
     StageKind::Present,
     StageKind::Display,
+];
+const POINTER_MODES: [PointerMode; 3] = [
+    PointerMode::Absolute,
+    PointerMode::Relative,
+    PointerMode::Auto,
 ];
 const CHEVRON_WIDTH: f32 = 10.0;
 const CHEVRON_OPEN: &str = "\u{25be}";
@@ -58,12 +65,11 @@ impl Disclosure {
 
 impl StreamView {
     pub(super) fn render_details(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let live = self.live.borrow();
-        let stats = live.stream.as_ref().map(ClientStream::stats);
-        let measuring = live
-            .stream
-            .as_ref()
-            .is_some_and(ClientStream::quality_metrics);
+        let Observed {
+            stats,
+            format,
+            measuring,
+        } = self.live.borrow().observed();
 
         let readout = Sources {
             host: &self.host.name,
@@ -71,13 +77,11 @@ impl StreamView {
             decoder: &self.decoder,
             preferred_bitrate_kbps: self.preferred_bitrate_kbps,
             input: &self.input,
-            format: live.stream.as_ref().and_then(ClientStream::stream_format),
+            format,
             stats: stats.as_ref(),
             rates: self.rates.as_ref(),
         }
         .readout();
-
-        drop(live);
 
         let controls = self.render_stream_controls(stats.as_ref(), cx);
         let [headline, presented, round_trip] = readout.figures;
@@ -113,7 +117,7 @@ impl StreamView {
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(PANEL_WIDTH))
+            .w(px(DETAILS_WIDTH))
             .h_full()
             .border_l_1()
             .border_color(theme::rule())
@@ -231,6 +235,19 @@ impl StreamView {
             ))
             .on_click(cx.listener(move |this, _, _, cx| this.choose_resolution(resolution, cx)))
         });
+        let (pointer_mode, active_pointer) = self
+            .pointer
+            .map_or((self.input.pointer_mode, None), |(mode, active)| {
+                (mode, Some(active))
+            });
+        let pointer_modes = POINTER_MODES.into_iter().map(|mode| {
+            filled(segment(
+                super::pointer_mode_label(mode),
+                super::pointer_mode_label(mode),
+                pointer_mode == mode,
+            ))
+            .on_click(cx.listener(move |this, _, _, _| this.set_pointer_mode(mode)))
+        });
         let host_limit = stats.and_then(|stats| stats.host_limit_kbps);
         let displays = super::display_segments(self.displays);
         let display_group =
@@ -261,31 +278,43 @@ impl StreamView {
             .child(
                 control_group("Preferred bitrate")
                     .child(self.bitrate_field.clone())
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .justify_between()
-                            .gap_3()
-                            .pt_0p5()
-                            .text_xs()
-                            .child(div().text_color(theme::text_muted()).child("Host limit"))
-                            .child(
-                                div()
-                                    .font_features(theme::tabular())
-                                    .text_color(if host_limit.is_some() {
-                                        theme::text()
-                                    } else {
-                                        theme::text_faint()
-                                    })
-                                    .child(
-                                        host_limit
-                                            .map_or_else(|| WAITING.to_owned(), host_limit_text),
-                                    ),
-                            ),
-                    ),
+                    .child(control_reading(
+                        "Host limit",
+                        host_limit.map(host_limit_text),
+                    )),
+            )
+            .child(
+                control_group("Pointer")
+                    .child(segmented(pointer_modes).w_full().flex_nowrap())
+                    .child(control_reading(
+                        "In use",
+                        active_pointer.map(|active| super::active_pointer_label(active).to_owned()),
+                    )),
             )
     }
+}
+
+fn control_reading(label: &'static str, value: Option<String>) -> Div {
+    let color = if value.is_some() {
+        theme::text()
+    } else {
+        theme::text_faint()
+    };
+
+    div()
+        .flex()
+        .items_baseline()
+        .justify_between()
+        .gap_3()
+        .pt_0p5()
+        .text_xs()
+        .child(div().text_color(theme::text_muted()).child(label))
+        .child(
+            div()
+                .font_features(theme::tabular())
+                .text_color(color)
+                .child(value.unwrap_or_else(|| WAITING.to_owned())),
+        )
 }
 
 fn filled(segment: Stateful<Div>) -> Stateful<Div> {
@@ -364,6 +393,7 @@ fn render_headline(figure: Figure, history: &StatsHistory) -> impl IntoElement {
                 .when(known, |this| {
                     this.child(
                         div()
+                            .pb(px(UNIT_LIFT))
                             .text_sm()
                             .text_color(theme::text_faint())
                             .child(figure.unit),
@@ -412,6 +442,7 @@ fn render_cell(figure: Figure, history: &StatsHistory) -> impl IntoElement {
                 .when(known, |this| {
                     this.child(
                         div()
+                            .pb(px(UNIT_LIFT))
                             .text_xs()
                             .text_color(theme::text_faint())
                             .child(figure.unit),

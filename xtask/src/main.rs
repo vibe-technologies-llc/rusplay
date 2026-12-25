@@ -45,6 +45,8 @@ fn run() -> Result<(), XtaskError> {
         Command::Nested => tasks::nested(),
         Command::Fuzz { target, fuzzer } => tasks::fuzz(&target, &fuzzer),
         Command::XpsnrReference { directory } => xpsnr::reference(&directory),
+        Command::Gallery { directory } => tasks::gallery(directory.as_deref()),
+        Command::AppFonts => fonts::app_fonts(),
         Command::OverlayFonts => fonts::overlay_fonts(),
         Command::PackageWindows => package::package_windows(),
         Command::InstallVkLayer => vklayer::install(),

@@ -1,6 +1,8 @@
+use std::time::Duration;
+
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    MouseButton, Subscription, Window, actions, div, prelude::*, px,
+    MouseButton, Stateful, Subscription, Task, Window, actions, div, prelude::*, px,
 };
 use rusplay_client::HostBook;
 use rusplay_config::{Config, ConfigEnvironment, ConfigRole};
@@ -8,26 +10,33 @@ use rusplay_config::{Config, ConfigEnvironment, ConfigRole};
 use crate::{
     chrome::{self, Frame},
     cli::Launch,
-    hosts::{ClientBitrateSaved, ConnectRequested, HostsView},
+    hosts::{ClientBitrateSaved, ConnectRequested, HostOpened, HostsView},
     notice::{Notice, NoticeRaised, error_chain},
     session,
     settings::{ClientSettingsSaved, FormModel, SettingsView},
-    stream::{StreamEvent, StreamView},
+    stream::{DETAILS_WIDTH, StreamEvent, StreamView},
     theme,
-    widgets::controls::{ButtonStyle, button, tab, tab_strip},
+    widgets::controls::{ButtonStyle, button, nav_row},
 };
 #[cfg(any(target_os = "linux", windows))]
 use crate::{
     host_page::{HostLaunchPreference, HostPageView},
     settings::HostSettingsSaved,
+    widgets::controls::state_text,
 };
 
-const TITLEBAR_HEIGHT: f32 = 40.0;
-const STREAM_SETTINGS_BAR_HEIGHT: f32 = 40.0;
+#[cfg(all(test, target_os = "linux"))]
+mod stage;
+
+const TITLEBAR_HEIGHT: f32 = 44.0;
+const SIDEBAR_WIDTH: f32 = 232.0;
+const TOAST_WIDTH: f32 = 380.0;
+const TOAST_MARGIN: f32 = 16.0;
+const TOAST_BAR: f32 = 3.0;
+const TOAST_BAR_HEIGHT: f32 = 20.0;
+const INFO_NOTICE_LIFETIME: Duration = Duration::from_secs(5);
 const STREAM_SETTINGS_NOTE: &str =
-    "The stream keeps running. Saving client settings applies bitrate and resolution now.";
-const STATUS_HEIGHT: f32 = 28.0;
-const KEY_HINTS: &str = "Tab to move \u{00b7} F11 fullscreen \u{00b7} Ctrl+Q quit";
+    "The stream keeps running. Saved bitrate and resolution apply now.";
 
 actions!(rusplay, [FocusNext, FocusPrevious, Quit, ToggleFullscreen]);
 
@@ -48,22 +57,6 @@ enum Page {
     Settings,
 }
 
-impl Page {
-    #[cfg(any(target_os = "linux", windows))]
-    const ALL: [Self; 3] = [Self::Hosts, Self::Hosting, Self::Settings];
-    #[cfg(not(any(target_os = "linux", windows)))]
-    const ALL: [Self; 2] = [Self::Hosts, Self::Settings];
-
-    const fn title(self) -> &'static str {
-        match self {
-            Self::Hosts => "Hosts",
-            #[cfg(any(target_os = "linux", windows))]
-            Self::Hosting => "Host this PC",
-            Self::Settings => "Settings",
-        }
-    }
-}
-
 struct ActiveStream {
     view: Entity<StreamView>,
     settings_open: bool,
@@ -81,6 +74,7 @@ pub struct RusplayApp {
     hosting: Entity<HostPageView>,
     settings: Option<Entity<SettingsView>>,
     notice: Option<Notice>,
+    notice_expiry: Option<Task<()>>,
     titlebar_drag: bool,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -165,7 +159,7 @@ impl RusplayApp {
         #[cfg(any(target_os = "linux", windows))]
         hosting.update(cx, HostPageView::start_if_requested);
 
-        let app = Self {
+        let mut app = Self {
             page: Page::Hosts,
             environment,
             stream: None,
@@ -175,11 +169,16 @@ impl RusplayApp {
             #[cfg(any(target_os = "linux", windows))]
             hosting,
             settings,
-            notice,
+            notice: None,
+            notice_expiry: None,
             titlebar_drag: false,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
+
+        if let Some(notice) = notice {
+            app.raise(notice, cx);
+        }
 
         if let Some(target) = launch.connect {
             cx.defer_in(window, move |this, _, cx| {
@@ -189,6 +188,38 @@ impl RusplayApp {
         }
 
         app
+    }
+
+    fn raise(&mut self, notice: Notice, cx: &mut Context<Self>) {
+        self.notice_expiry = matches!(notice, Notice::Info(_)).then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(INFO_NOTICE_LIFETIME).await;
+
+                this.update(cx, Self::dismiss_notice).ok();
+            })
+        });
+        self.notice = Some(notice);
+        cx.notify();
+    }
+
+    fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn open_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        let arriving = self.page != page;
+
+        self.page = page;
+
+        match page {
+            Page::Hosts if arriving => self.hosts.update(cx, HostsView::refresh),
+            #[cfg(any(target_os = "linux", windows))]
+            Page::Hosting => self.hosting.update(cx, HostPageView::refresh),
+            Page::Hosts | Page::Settings => {}
+        }
+
+        cx.notify();
     }
 
     fn start_stream(
@@ -218,13 +249,11 @@ impl RusplayApp {
                     cx.quit();
                 }
 
-                self.notice = Some(Notice::Failure(message));
-                cx.notify();
+                self.raise(Notice::Failure(message), cx);
                 return;
             }
         };
 
-        let host_name = request.host.name.clone();
         let stream = cx.new(|cx| {
             StreamView::new(
                 request.host,
@@ -251,7 +280,7 @@ impl RusplayApp {
             _events: events,
         });
         self.sync_settings_streaming(cx);
-        self.notice = Some(Notice::Info(format!("Connecting to {host_name}")));
+        self.notice = None;
         self.sync_streamed(cx);
         cx.notify();
     }
@@ -289,13 +318,13 @@ impl RusplayApp {
                     .update(cx, |hosts, cx| hosts.remember_peer(host, peer, cx));
 
                 if !remembered {
-                    self.notice = Some(Notice::Failure(format!(
+                    self.raise(Notice::Failure(format!(
                         "Paired with {name}, but it is no longer in the host list, so the pairing was not saved"
-                    )));
+                    )), cx);
                 }
             }
 
-            StreamEvent::Notice(notice) => self.notice = Some(notice.clone()),
+            StreamEvent::Notice(notice) => self.raise(notice.clone(), cx),
             StreamEvent::OpenSettings if current => self.open_stream_settings(window, cx),
             StreamEvent::OpenSettings => {}
 
@@ -306,7 +335,7 @@ impl RusplayApp {
             }
 
             StreamEvent::Ended(notice) if current => {
-                self.notice = Some(notice.clone());
+                self.raise(notice.clone(), cx);
                 self.stream = None;
                 self.sync_settings_streaming(cx);
                 window.focus(&self.focus_handle, cx);
@@ -350,54 +379,6 @@ impl RusplayApp {
         cx.notify();
     }
 
-    fn render_stream_settings(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let settings = self.settings.clone()?;
-
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .size_full()
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_between()
-                        .gap_4()
-                        .h(px(STREAM_SETTINGS_BAR_HEIGHT))
-                        .pl_4()
-                        .pr_2()
-                        .border_b_1()
-                        .border_color(theme::rule())
-                        .bg(theme::chrome())
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_sm()
-                                .text_color(theme::text_muted())
-                                .child(STREAM_SETTINGS_NOTE),
-                        )
-                        .child(
-                            button(
-                                "back-to-stream",
-                                "Back to stream",
-                                ButtonStyle::Primary,
-                                true,
-                            )
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.back_to_stream(window, cx);
-                                },
-                            )),
-                        ),
-                )
-                .child(div().flex_1().min_h_0().child(settings))
-                .into_any_element(),
-        )
-    }
-
     fn sync_settings_streaming(&self, cx: &mut Context<Self>) {
         let streaming = self.stream.is_some();
 
@@ -423,84 +404,20 @@ impl RusplayApp {
         self.hosting.update(cx, |hosting, _| hosting.shutdown());
     }
 
-    fn render_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let mut tabs = Vec::with_capacity(Page::ALL.len());
-
-        for (position, page) in Page::ALL.into_iter().enumerate() {
-            tabs.push(
-                tab(("page", position), page.title(), self.page == page).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.page = page;
-
-                        match page {
-                            Page::Hosts => this.hosts.update(cx, HostsView::refresh),
-                            #[cfg(any(target_os = "linux", windows))]
-                            Page::Hosting => this.hosting.update(cx, HostPageView::refresh),
-                            Page::Settings => {}
-                        }
-
-                        cx.notify();
-                    },
-                )),
-            );
-        }
-
-        div().occlude().child(tab_strip(tabs))
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.end_stream(cx);
+        #[cfg(any(target_os = "linux", windows))]
+        self.end_hosting(cx);
+        cx.quit();
     }
 
-    fn render_titlebar(
-        &self,
-        frame: Frame,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let tabs = self.stream.is_none().then(|| self.render_tabs(cx));
-
-        let brand = div()
-            .flex()
-            .flex_1()
-            .flex_basis(px(0.0))
-            .items_center()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme::text())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Rusplay"),
-            );
-
-        let controls = div()
-            .flex()
-            .flex_1()
-            .flex_basis(px(0.0))
-            .justify_end()
-            .when(frame.is_client(), |this| {
-                this.child(chrome::window_controls(
-                    window,
-                    cx.listener(|this, _, _, cx| {
-                        this.end_stream(cx);
-                        #[cfg(any(target_os = "linux", windows))]
-                        this.end_hosting(cx);
-                        cx.quit();
-                    }),
-                ))
-            });
-
+    fn render_drag_strip(id: &'static str, frame: Frame, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
-            .id("titlebar")
+            .id(id)
             .flex()
             .flex_none()
             .items_center()
-            .gap_4()
-            .pl_4()
-            .pr_1()
             .h(px(TITLEBAR_HEIGHT))
-            .border_b_1()
-            .border_color(theme::rule())
-            .bg(theme::chrome())
-            .when(frame.rounded(), |this| {
-                this.rounded_t(chrome::corner_radius())
-            })
             .when(frame.is_client(), |this| {
                 this.on_mouse_down(
                     MouseButton::Left,
@@ -525,9 +442,76 @@ impl RusplayApp {
                     window.show_window_menu(event.position);
                 })
             })
-            .child(brand)
-            .children(tabs)
-            .child(controls)
+    }
+
+    fn render_window_controls(
+        frame: Frame,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        frame
+            .is_client()
+            .then(|| chrome::window_controls(window, cx.listener(|this, _, _, cx| this.close(cx))))
+    }
+
+    fn render_sidebar(&self, frame: Frame, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let on_hosts = self.page == Page::Hosts;
+        let hosts = self
+            .hosts
+            .update(cx, |hosts, cx| hosts.render_sidebar(on_hosts, cx));
+        #[cfg(any(target_os = "linux", windows))]
+        let hosting = Some(self.render_hosting_row(cx));
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let hosting = None::<Div>;
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(SIDEBAR_WIDTH))
+            .h_full()
+            .border_r_1()
+            .border_color(theme::rule())
+            .bg(theme::chrome())
+            .when(frame.rounded(), |this| {
+                this.rounded_l(chrome::corner_radius())
+            })
+            .child(
+                Self::render_drag_strip("sidebar-strip", frame, cx)
+                    .px_5()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Rusplay"),
+            )
+            .child(div().flex().flex_col().flex_1().min_h_0().child(hosts))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap_0p5()
+                    .p_2()
+                    .border_t_1()
+                    .border_color(theme::rule())
+                    .children(hosting)
+                    .child(
+                        nav_row("nav-settings", self.page == Page::Settings)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_page(Page::Settings, cx);
+                            }))
+                            .child("Settings"),
+                    ),
+            )
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn render_hosting_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (state, tone) = self.hosting.read(cx).summary();
+
+        nav_row("nav-hosting", self.page == Page::Hosting)
+            .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Hosting, cx)))
+            .child(div().flex_1().child("Host this PC"))
+            .child(state_text(state, tone))
     }
 
     fn render_page(&self) -> AnyElement {
@@ -544,36 +528,175 @@ impl RusplayApp {
         }
     }
 
-    fn render_status(&self, frame: Frame) -> impl IntoElement + use<> {
-        let (color, text) = match &self.notice {
-            Some(Notice::Info(text)) => (theme::text_muted(), text.clone()),
-            Some(Notice::Failure(text)) => (theme::danger(), text.clone()),
-            None => (theme::text_muted(), String::new()),
-        };
+    fn render_browsing(&self, frame: Frame, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let controls = Self::render_window_controls(frame, window, cx);
 
         div()
-            .id("status")
             .flex()
-            .flex_none()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .px_4()
-            .min_h(px(STATUS_HEIGHT))
-            .border_t_1()
-            .border_color(theme::rule())
-            .bg(theme::chrome())
-            .when(frame.rounded(), |this| {
-                this.rounded_b(chrome::corner_radius())
-            })
-            .text_xs()
-            .child(div().min_w_0().truncate().text_color(color).child(text))
+            .size_full()
+            .child(self.render_sidebar(frame, cx))
             .child(
                 div()
-                    .flex_none()
-                    .text_color(theme::text_faint())
-                    .child(KEY_HINTS),
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .children(controls.map(|controls| {
+                        Self::render_drag_strip("page-strip", frame, cx)
+                            .justify_end()
+                            .pr_1()
+                            .child(controls)
+                    }))
+                    .child(div().flex_1().min_h_0().child(self.render_page())),
             )
+            .into_any_element()
+    }
+
+    fn render_streaming(
+        &self,
+        stream: &ActiveStream,
+        frame: Frame,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let settings = self.settings.clone().filter(|_| stream.settings_open);
+        let bar = (!window.is_fullscreen()).then(|| {
+            let content = if settings.is_some() {
+                Self::render_stream_settings_bar(cx)
+            } else {
+                let notice = self
+                    .notice
+                    .as_ref()
+                    .filter(|_| self.toast_hides(window, cx));
+
+                stream
+                    .view
+                    .update(cx, |view, cx| view.render_header(notice, window, cx))
+            };
+
+            Self::render_drag_strip("stream-strip", frame, cx)
+                .gap_2()
+                .pl_4()
+                .pr_1()
+                .border_b_1()
+                .border_color(theme::rule())
+                .bg(theme::chrome())
+                .when(frame.rounded(), |this| {
+                    this.rounded_t(chrome::corner_radius())
+                })
+                .child(content)
+                .children(Self::render_window_controls(frame, window, cx))
+        });
+        let content = settings.map_or_else(
+            || stream.view.clone().into_any_element(),
+            IntoElement::into_any_element,
+        );
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .children(bar)
+            .child(div().flex_1().min_h_0().child(content))
+            .into_any_element()
+    }
+
+    fn render_stream_settings_bar(cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_4()
+            .child(
+                div().occlude().child(
+                    button(
+                        "back-to-stream",
+                        "Back to stream",
+                        ButtonStyle::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.back_to_stream(window, cx);
+                    })),
+                ),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(theme::text_muted())
+                    .child(STREAM_SETTINGS_NOTE),
+            )
+            .into_any_element()
+    }
+
+    fn toast_hides(&self, window: &Window, cx: &App) -> bool {
+        self.stream.as_ref().is_some_and(|stream| {
+            !stream.settings_open
+                && (window.is_fullscreen() || !stream.view.read(cx).shows_details())
+        })
+    }
+
+    fn render_toast(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.toast_hides(window, cx) {
+            return None;
+        }
+
+        let (text, bar) = match self.notice.as_ref()? {
+            Notice::Info(text) => (text.clone(), theme::text_faint()),
+            Notice::Failure(text) => (text.clone(), theme::danger()),
+        };
+        let beside_picture = self
+            .stream
+            .as_ref()
+            .is_some_and(|stream| !stream.settings_open);
+        let width = if beside_picture {
+            DETAILS_WIDTH - 2.0 * TOAST_MARGIN
+        } else {
+            TOAST_WIDTH
+        };
+
+        Some(
+            div()
+                .id("notice")
+                .absolute()
+                .right(px(TOAST_MARGIN))
+                .bottom(px(TOAST_MARGIN))
+                .w(px(width))
+                .occlude()
+                .flex()
+                .items_start()
+                .gap_3()
+                .p_3()
+                .rounded(theme::radius_panel())
+                .border_1()
+                .border_color(theme::rule_strong())
+                .bg(theme::raised())
+                .shadow(theme::floating_shadow())
+                .text_sm()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(TOAST_BAR))
+                        .h(px(TOAST_BAR_HEIGHT))
+                        .rounded_full()
+                        .bg(bar),
+                )
+                .child(div().flex_1().min_w_0().child(text))
+                .child(
+                    div()
+                        .id("dismiss-notice")
+                        .flex_none()
+                        .cursor_pointer()
+                        .text_color(theme::text_muted())
+                        .hover(|style| style.text_color(theme::text()))
+                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_notice(cx)))
+                        .child("Dismiss"),
+                ),
+        )
     }
 }
 
@@ -583,9 +706,11 @@ fn hosts_subscriptions(
     cx: &mut Context<RusplayApp>,
 ) -> Vec<Subscription> {
     vec![
+        cx.subscribe(hosts, |this, _, _: &HostOpened, cx| {
+            this.open_page(Page::Hosts, cx);
+        }),
         cx.subscribe(hosts, |this, _, event: &NoticeRaised, cx| {
-            this.notice = Some(event.0.clone());
-            cx.notify();
+            this.raise(event.0.clone(), cx);
         }),
         cx.subscribe_in(
             hosts,
@@ -614,8 +739,7 @@ fn settings_subscriptions(
     #[cfg_attr(not(any(target_os = "linux", windows)), expect(unused_mut))]
     let mut subscriptions = vec![
         cx.subscribe(settings, |this, _, event: &NoticeRaised, cx| {
-            this.notice = Some(event.0.clone());
-            cx.notify();
+            this.raise(event.0.clone(), cx);
         }),
         cx.subscribe(settings, |this, _, event: &ClientSettingsSaved, cx| {
             if let Some(stream) = &this.stream {
@@ -643,8 +767,7 @@ fn host_subscriptions(
 ) -> Vec<Subscription> {
     vec![
         cx.subscribe(hosting, |this, _, event: &NoticeRaised, cx| {
-            this.notice = Some(event.0.clone());
-            cx.notify();
+            this.raise(event.0.clone(), cx);
         }),
         cx.subscribe(hosting, |this, _, event: &HostLaunchPreference, cx| {
             let HostLaunchPreference(enabled) = *event;
@@ -667,14 +790,9 @@ impl Focusable for RusplayApp {
 impl Render for RusplayApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = Frame::of(window);
-        let immersive = window.is_fullscreen() && self.stream.is_some();
-
         let content = match &self.stream {
-            Some(stream) if stream.settings_open => self
-                .render_stream_settings(cx)
-                .unwrap_or_else(|| stream.view.clone().into_any_element()),
-            Some(stream) => stream.view.clone().into_any_element(),
-            None => self.render_page(),
+            Some(stream) => self.render_streaming(stream, frame, window, cx),
+            None => self.render_browsing(frame, window, cx),
         };
 
         let body = div()
@@ -700,18 +818,14 @@ impl Render for RusplayApp {
                     return;
                 }
 
-                this.end_stream(cx);
-                #[cfg(any(target_os = "linux", windows))]
-                this.end_hosting(cx);
-                cx.quit();
+                this.close(cx);
             }))
-            .flex()
-            .flex_col()
+            .relative()
+            .font_family(theme::FONT_FAMILY)
             .bg(theme::canvas())
             .text_color(theme::text())
-            .children((!immersive).then(|| self.render_titlebar(frame, window, cx)))
-            .child(div().flex_1().min_h_0().child(content))
-            .children((!immersive).then(|| self.render_status(frame)));
+            .child(content)
+            .children(self.render_toast(window, cx));
 
         chrome::frame(window, body)
     }

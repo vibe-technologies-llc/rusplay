@@ -1,13 +1,28 @@
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
-use gpui::{BoxShadow, FontFeatures, Pixels, Rgba, point, px};
+use gpui::{App, BoxShadow, FontFeatures, Pixels, Rgba, point, px};
 
-pub const RADIUS_CONTROL: f32 = 4.0;
-pub const RADIUS_PANEL: f32 = 6.0;
+pub const FONT_FAMILY: &str = "Rusplay UI";
+pub const RADIUS_CONTROL: f32 = 6.0;
+pub const RADIUS_PANEL: f32 = 8.0;
 pub const SELECTION_BAR: f32 = 2.0;
 
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../assets/fonts/RusplayUI-Regular.ttf"),
+    include_bytes!("../assets/fonts/RusplayUI-Medium.ttf"),
+    include_bytes!("../assets/fonts/RusplayUI-SemiBold.ttf"),
+];
 const QUIET_ALPHA: u8 = 0x24;
 const SELECTION_ALPHA: u8 = 0x59;
+
+pub fn load_fonts(cx: &App) {
+    if let Err(error) = cx
+        .text_system()
+        .add_fonts(FONTS.into_iter().map(Cow::Borrowed).collect())
+    {
+        eprintln!("rusplay: could not load the bundled font: {error:#}");
+    }
+}
 
 fn rgb8(red: u8, green: u8, blue: u8) -> Rgba {
     rgba8(red, green, blue, 0xff)
@@ -38,7 +53,7 @@ pub fn radius_panel() -> Pixels {
 }
 
 pub fn canvas() -> Rgba {
-    rgb8(0x16, 0x16, 0x18)
+    rgb8(0x13, 0x13, 0x16)
 }
 
 pub fn backdrop() -> Rgba {
@@ -46,31 +61,31 @@ pub fn backdrop() -> Rgba {
 }
 
 pub fn chrome() -> Rgba {
-    rgb8(0x1b, 0x1b, 0x1d)
+    rgb8(0x0e, 0x0e, 0x10)
 }
 
 pub fn surface() -> Rgba {
-    rgb8(0x20, 0x20, 0x22)
+    rgb8(0x1a, 0x1a, 0x1e)
 }
 
 pub fn raised() -> Rgba {
-    rgb8(0x2a, 0x2a, 0x2d)
+    rgb8(0x25, 0x25, 0x2a)
 }
 
 pub fn raised_hover() -> Rgba {
-    rgb8(0x33, 0x33, 0x37)
+    rgb8(0x2f, 0x2f, 0x35)
 }
 
 pub fn inset() -> Rgba {
-    rgb8(0x11, 0x11, 0x13)
+    rgb8(0x0c, 0x0c, 0x0e)
 }
 
 pub fn rule() -> Rgba {
-    rgb8(0x2f, 0x2f, 0x33)
+    rgb8(0x26, 0x26, 0x2b)
 }
 
 pub fn rule_strong() -> Rgba {
-    rgb8(0x3d, 0x3d, 0x42)
+    rgb8(0x3a, 0x3a, 0x41)
 }
 
 pub fn meter() -> Rgba {
@@ -87,15 +102,15 @@ pub fn meter_ramp() -> [Rgba; 4] {
 }
 
 pub fn text() -> Rgba {
-    rgb8(0xe6, 0xe6, 0xe8)
+    rgb8(0xf0, 0xf0, 0xf2)
 }
 
 pub fn text_muted() -> Rgba {
-    rgb8(0xa3, 0xa3, 0xa8)
+    rgb8(0xa6, 0xa6, 0xad)
 }
 
 pub fn text_faint() -> Rgba {
-    rgb8(0x88, 0x88, 0x8d)
+    rgb8(0x85, 0x85, 0x8c)
 }
 
 pub fn accent() -> Rgba {
@@ -136,6 +151,16 @@ pub fn danger_quiet() -> Rgba {
 
 pub fn tabular() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]))
+}
+
+pub fn floating_shadow() -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: rgba8(0x00, 0x00, 0x00, 0x73).into(),
+        offset: point(px(0.0), px(6.0)),
+        blur_radius: px(20.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
 }
 
 pub fn window_shadow() -> Vec<BoxShadow> {

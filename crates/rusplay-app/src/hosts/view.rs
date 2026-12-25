@@ -7,8 +7,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div,
-    prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, Subscription, Task,
+    Window, div, prelude::*, px,
 };
 use parking_lot::Mutex;
 use rusplay_client::{
@@ -20,7 +20,7 @@ use rusplay_config::{Config, ConfigEnvironment, HostProfile};
 use crate::{
     hosts::{
         link_test::{self, LinkTestLines, LinkTestState},
-        model::{HostEntry, HostId, HostList, HostOrigin},
+        model::{HostEntry, HostId, HostList},
         profile::{self, ProfileRow, Source},
     },
     notice::{Notice, NoticeRaised, error_chain},
@@ -29,15 +29,19 @@ use crate::{
     theme,
     widgets::{
         controls::{
-            ButtonStyle, Tone, button, option_button, panel, panel_heading, selection_bar,
-            state_text,
+            ButtonStyle, PANEL_PADDING, Tone, button, labelled, nav_row, page_column, page_title,
+            panel, panel_heading, segment, segmented, selection_bar, state_text, status_dot,
         },
         text_field::{TextField, TextFieldEvent},
     },
 };
 
-const SIDE_PANEL_WIDTH: f32 = 320.0;
+#[cfg(all(test, target_os = "linux"))]
+mod stage;
+
 const PROFILE_LABEL_WIDTH: f32 = 130.0;
+const PIN_WIDTH: f32 = 200.0;
+const CHOICES_PER_ROW: usize = 16;
 const LINK_TEST_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
@@ -48,6 +52,26 @@ pub struct ConnectRequested {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientBitrateSaved(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostOpened;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Loaded {
+    id: HostId,
+    name: String,
+    address: String,
+}
+
+impl Loaded {
+    fn of(host: &HostEntry) -> Self {
+        Self {
+            id: host.id,
+            name: host.name.clone(),
+            address: host.address.to_string(),
+        }
+    }
+}
 
 struct RunningTest {
     progress: Arc<Mutex<Option<LinkTestProgress>>>,
@@ -70,7 +94,11 @@ pub struct HostsView {
     scan: Option<Task<()>>,
     name_input: Entity<TextField>,
     address_input: Entity<TextField>,
+    new_name_input: Entity<TextField>,
+    new_address_input: Entity<TextField>,
     pin_input: Entity<TextField>,
+    adding: bool,
+    loaded: Option<Loaded>,
     link_test: Option<LinkTestState>,
     running_test: Option<RunningTest>,
     streamed: Vec<HostId>,
@@ -79,6 +107,7 @@ pub struct HostsView {
 
 impl EventEmitter<NoticeRaised> for HostsView {}
 impl EventEmitter<ConnectRequested> for HostsView {}
+impl EventEmitter<HostOpened> for HostsView {}
 impl EventEmitter<ClientBitrateSaved> for HostsView {}
 
 impl HostsView {
@@ -89,23 +118,31 @@ impl HostsView {
         book: Option<HostBook>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let name_input = cx.new(|cx| TextField::new("", "Name (optional)", cx));
-        let address_input = cx.new(|cx| TextField::new("", "Address, e.g. 192.168.1.20", cx));
-        let pin_input = cx.new(|cx| TextField::new("", "PIN shown by the host", cx));
+        let name_input = cx.new(|cx| TextField::new("", "Name", cx));
+        let address_input = cx.new(|cx| TextField::new("", "192.168.1.20", cx));
+        let new_name_input = cx.new(|cx| TextField::new("", "Optional", cx));
+        let new_address_input = cx.new(|cx| TextField::new("", "192.168.1.20", cx));
+        let pin_input = cx.new(|cx| TextField::new("", "PIN", cx));
 
-        let submit = cx.subscribe(&address_input, |this, _, event, cx| {
-            if *event == TextFieldEvent::Submitted {
-                this.add_host(cx);
-            }
+        let submissions = [
+            (
+                &name_input,
+                Self::save_changes as fn(&mut Self, &mut Context<Self>),
+            ),
+            (&address_input, Self::save_changes),
+            (&new_name_input, Self::add_host),
+            (&new_address_input, Self::add_host),
+            (&pin_input, Self::connect),
+        ]
+        .map(|(input, submit)| {
+            cx.subscribe(input, move |this, _, event, cx| {
+                if *event == TextFieldEvent::Submitted {
+                    submit(this, cx);
+                }
+            })
         });
 
-        let connect = cx.subscribe(&pin_input, |this, _, event, cx| {
-            if *event == TextFieldEvent::Submitted {
-                this.connect(cx);
-            }
-        });
-
-        Self {
+        let mut view = Self {
             hosts: book.as_ref().map_or_else(
                 || HostList::new(default_port),
                 |book| HostList::from_saved(default_port, book.hosts()),
@@ -116,12 +153,73 @@ impl HostsView {
             scan: None,
             name_input,
             address_input,
+            new_name_input,
+            new_address_input,
             pin_input,
+            adding: false,
+            loaded: None,
             link_test: None,
             running_test: None,
             streamed: Vec::new(),
-            _subscriptions: vec![submit, connect],
+            _subscriptions: submissions.into(),
+        };
+
+        view.settle(cx);
+        view
+    }
+
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        if self.hosts.selected().is_none() {
+            self.adding |= !self.new_address_input.read(cx).text().is_empty();
+            self.hosts.select(0);
         }
+
+        let current = self.hosts.selected().map(Loaded::of);
+        let switched =
+            current.as_ref().map(|host| host.id) != self.loaded.as_ref().map(|host| host.id);
+
+        if switched {
+            set_text(&self.pin_input, "", cx);
+        }
+
+        let (name, address) = current
+            .as_ref()
+            .map_or(("", ""), |host| (&host.name, &host.address));
+        let (loaded_name, loaded_address) = self
+            .loaded
+            .as_ref()
+            .map_or(("", ""), |host| (&host.name, &host.address));
+
+        if switched || self.name_input.read(cx).text() == loaded_name {
+            set_text(&self.name_input, name, cx);
+        }
+
+        if switched || self.address_input.read(cx).text() == loaded_address {
+            set_text(&self.address_input, address, cx);
+        }
+
+        self.loaded = current;
+        cx.notify();
+    }
+
+    fn open_host(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.hosts.select(index);
+        self.adding = false;
+        self.settle(cx);
+        cx.emit(HostOpened);
+    }
+
+    fn open_adding(&mut self, cx: &mut Context<Self>) {
+        self.adding = true;
+        cx.emit(HostOpened);
+        cx.notify();
+    }
+
+    fn cancel_adding(&mut self, cx: &mut Context<Self>) {
+        self.adding = false;
+        set_text(&self.new_name_input, "", cx);
+        set_text(&self.new_address_input, "", cx);
+        cx.notify();
     }
 
     pub fn set_streamed(&mut self, hosts: Vec<HostId>, cx: &mut Context<Self>) {
@@ -317,8 +415,7 @@ impl HostsView {
 
         if remembered {
             self.persist(cx);
-            self.pin_input
-                .update(cx, |input, cx| input.set_text("", cx));
+            set_text(&self.pin_input, "", cx);
             cx.notify();
         }
 
@@ -328,9 +425,8 @@ impl HostsView {
     pub fn request_connection(&mut self, target: &str, cx: &mut Context<Self>) {
         match self.hosts.find(target) {
             Ok(index) => {
-                self.hosts.select(index);
+                self.open_host(index, cx);
                 self.connect(cx);
-                cx.notify();
             }
 
             Err(error) => notify(Notice::Failure(error.to_string()), cx),
@@ -413,7 +509,7 @@ impl HostsView {
             ),
         }
 
-        cx.notify();
+        self.settle(cx);
     }
 
     fn persist(&mut self, cx: &mut Context<Self>) {
@@ -432,52 +528,74 @@ impl HostsView {
         }
     }
 
-    fn rename_selected(&mut self, cx: &mut Context<Self>) {
+    fn edits(&self, cx: &Context<Self>) -> Edits {
+        let changed = |input: &Entity<TextField>, loaded: fn(&Loaded) -> &str| {
+            self.loaded
+                .as_ref()
+                .is_some_and(|host| input.read(cx).text() != loaded(host))
+        };
+
+        Edits {
+            name: changed(&self.name_input, |host| &host.name),
+            address: changed(&self.address_input, |host| &host.address),
+        }
+    }
+
+    fn save_changes(&mut self, cx: &mut Context<Self>) {
         let Some(index) = self.hosts.selected_index() else {
             return;
         };
+        let edits = self.edits(cx);
         let name = self.name_input.read(cx).text().to_owned();
+        let address = self.address_input.read(cx).text().to_owned();
 
-        let result = self.hosts.rename(index, &name);
+        let renamed = if edits.name {
+            self.hosts.rename(index, &name)
+        } else {
+            Ok(())
+        };
+        let moved = if edits.address {
+            self.hosts.set_address(index, &address)
+        } else {
+            Ok(())
+        };
 
         self.name_input
-            .update(cx, |input, cx| input.set_invalid(result.is_err(), cx));
+            .update(cx, |input, cx| input.set_invalid(renamed.is_err(), cx));
+        self.address_input
+            .update(cx, |input, cx| input.set_invalid(moved.is_err(), cx));
 
-        match result {
-            Ok(()) => {
-                self.name_input
-                    .update(cx, |input, cx| input.set_text("", cx));
-                self.persist(cx);
-            }
+        if (edits.name && renamed.is_ok()) || (edits.address && moved.is_ok()) {
+            self.persist(cx);
+        }
 
-            Err(error) => notify(Notice::Failure(error.to_string()), cx),
+        if renamed.is_ok() {
+            self.reload_name(cx);
+        }
+
+        if moved.is_ok() {
+            self.reload_address(cx);
+        }
+
+        if let Err(error) = renamed.and(moved) {
+            notify(Notice::Failure(error.to_string()), cx);
         }
 
         cx.notify();
     }
 
-    fn change_selected_address(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.hosts.selected_index() else {
-            return;
-        };
-        let address = self.address_input.read(cx).text().to_owned();
-
-        let result = self.hosts.set_address(index, &address);
-
-        self.address_input
-            .update(cx, |input, cx| input.set_invalid(result.is_err(), cx));
-
-        match result {
-            Ok(()) => {
-                self.address_input
-                    .update(cx, |input, cx| input.set_text("", cx));
-                self.persist(cx);
-            }
-
-            Err(error) => notify(Notice::Failure(error.to_string()), cx),
+    fn reload_name(&mut self, cx: &mut Context<Self>) {
+        if let (Some(host), Some(loaded)) = (self.hosts.selected(), &mut self.loaded) {
+            loaded.name.clone_from(&host.name);
+            set_text(&self.name_input, &host.name, cx);
         }
+    }
 
-        cx.notify();
+    fn reload_address(&mut self, cx: &mut Context<Self>) {
+        if let (Some(host), Some(loaded)) = (self.hosts.selected(), &mut self.loaded) {
+            loaded.address = host.address.to_string();
+            set_text(&self.address_input, &loaded.address, cx);
+        }
     }
 
     fn forget_selected_pairing(&mut self, cx: &mut Context<Self>) {
@@ -496,28 +614,23 @@ impl HostsView {
     }
 
     fn add_host(&mut self, cx: &mut Context<Self>) {
-        let name = self.name_input.read(cx).text().to_owned();
-        let address = self.address_input.read(cx).text().to_owned();
+        let name = self.new_name_input.read(cx).text().to_owned();
+        let address = self.new_address_input.read(cx).text().to_owned();
 
         let result = self.hosts.add(&name, &address);
 
-        self.address_input
+        self.new_address_input
             .update(cx, |input, cx| input.set_invalid(result.is_err(), cx));
 
         match result {
             Ok(_) => {
-                self.name_input
-                    .update(cx, |input, cx| input.set_text("", cx));
-                self.address_input
-                    .update(cx, |input, cx| input.set_text("", cx));
+                self.cancel_adding(cx);
                 self.persist(cx);
-                notify(Notice::Info(format!("Added {address}")), cx);
+                self.settle(cx);
             }
 
             Err(error) => notify(Notice::Failure(error.to_string()), cx),
         }
-
-        cx.notify();
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
@@ -566,119 +679,284 @@ impl HostsView {
 
         self.hosts.remove(index);
         self.persist(cx);
-        cx.notify();
+        self.settle(cx);
+    }
+
+    pub fn render_sidebar(&self, active: bool, cx: &mut Context<Self>) -> Div {
+        let scanning = self.scan.is_some();
+        let refresh = div()
+            .id("refresh-hosts")
+            .flex_none()
+            .text_xs()
+            .text_color(theme::text_faint())
+            .map(|this| {
+                if scanning {
+                    this.child("Scanning\u{2026}")
+                } else {
+                    this.cursor_pointer()
+                        .hover(|style| style.text_color(theme::text()))
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
+                        .child("Refresh")
+                }
+            });
+        let rows: Vec<_> = self
+            .hosts
+            .entries()
+            .iter()
+            .enumerate()
+            .map(|(index, host)| self.render_host(index, host, active, cx))
+            .collect();
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_between()
+                    .px_5()
+                    .pt_2()
+                    .pb_1p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::text_faint())
+                            .child("Hosts"),
+                    )
+                    .child(refresh),
+            )
+            .child(
+                div()
+                    .id("host-list")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_0p5()
+                    .px_2()
+                    .pb_2()
+                    .overflow_y_scroll()
+                    .children(rows)
+                    .child(
+                        nav_row("add-host-row", active && self.shows_adding())
+                            .on_click(cx.listener(|this, _, _, cx| this.open_adding(cx)))
+                            .child("Add host\u{2026}"),
+                    ),
+            )
+    }
+
+    fn shows_adding(&self) -> bool {
+        self.adding || self.hosts.selected().is_none()
     }
 
     fn render_host(
         &self,
         index: usize,
         host: &HostEntry,
+        active: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let selected = self.hosts.selected_index() == Some(index);
-        let (state, tone) = if self.testing(host.id) {
+        let selected = active && !self.shows_adding() && self.hosts.selected_index() == Some(index);
+        let (state, tone) = self.state_of(host);
+
+        nav_row(("host", index), selected)
+            .on_click(cx.listener(move |this, _, _, cx| this.open_host(index, cx)))
+            .child(div().flex_1().min_w_0().truncate().child(host.name.clone()))
+            .child(state_text(state, tone))
+    }
+
+    fn state_of(&self, host: &HostEntry) -> (&'static str, Tone) {
+        if self.testing(host.id) {
             ("Testing link", Tone::Neutral)
         } else {
             host_state(host)
+        }
+    }
+
+    fn render_adding(&self, cx: &mut Context<Self>) -> Div {
+        let known = !self.hosts.entries().is_empty();
+
+        page_column()
+            .child(page_title("Add host"))
+            .when(!known, |this| {
+                this.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme::text_muted())
+                        .child("No host has been found on this network. Hosts that are running appear in the list on their own."),
+                )
+            })
+            .child(
+                panel()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .gap_4()
+                            .child(
+                                labelled("Address", self.new_address_input.clone())
+                                    .flex_1()
+                                    .min_w_0(),
+                            )
+                            .child(
+                                labelled("Name", self.new_name_input.clone())
+                                    .flex_1()
+                                    .min_w_0(),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                button("add-host", "Add host", ButtonStyle::Primary, true)
+                                    .on_click(cx.listener(|this, _, _, cx| this.add_host(cx))),
+                            )
+                            .when(known, |this| {
+                                this.child(
+                                    button("cancel-add", "Cancel", ButtonStyle::Quiet, true)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.cancel_adding(cx)),
+                                        ),
+                                )
+                            }),
+                    ),
+            )
+    }
+
+    fn render_detail(&self, host: &HostEntry, cx: &mut Context<Self>) -> Div {
+        let link_test = self
+            .link_test
+            .as_ref()
+            .filter(|state| state.host() == host.id);
+
+        page_column()
+            .child(self.render_heading(host, cx))
+            .children(host.peer.is_none().then(|| self.render_pairing(host, cx)))
+            .children(link_test.map(|state| self.render_link_test(state, cx)))
+            .child(self.render_profile(host, cx))
+            .child(self.render_editor(host, cx))
+    }
+
+    fn render_heading(&self, host: &HostEntry, cx: &mut Context<Self>) -> Div {
+        let testing = self.testing(host.id);
+        let can_test = self.running_test.is_none() && !self.streamed.contains(&host.id);
+        let showing_result = self
+            .link_test
+            .as_ref()
+            .is_some_and(|state| state.host() == host.id && !state.is_running());
+        let connect_style = if showing_result {
+            ButtonStyle::Secondary
+        } else {
+            ButtonStyle::Primary
+        };
+        let (state, tone) = self.state_of(host);
+        let detail = if host.busy {
+            format!("{} \u{b7} in a session with another client", host.address)
+        } else {
+            host.address.to_string()
         };
 
         div()
-            .id(("host", index))
-            .relative()
             .flex()
-            .items_center()
-            .gap_3()
-            .px_4()
-            .py_2p5()
-            .cursor_pointer()
-            .when(index > 0, |this| {
-                this.border_t_1().border_color(theme::rule())
-            })
-            .map(|this| {
-                if selected {
-                    this.bg(theme::raised()).child(selection_bar())
-                } else {
-                    this.hover(|style| style.bg(theme::raised()))
-                }
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.hosts.select(index);
-                cx.notify();
-            }))
+            .items_start()
+            .justify_between()
+            .gap_4()
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
+                    .child(page_title(host.name.clone()))
                     .child(
                         div()
-                            .min_w_0()
-                            .truncate()
+                            .flex()
+                            .items_center()
+                            .gap_2()
                             .text_sm()
-                            .text_color(theme::text())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(host.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
                             .font_features(theme::tabular())
-                            .text_color(theme::text_faint())
-                            .child(host.address.to_string()),
+                            .text_color(theme::text_muted())
+                            .child(status_dot(tone))
+                            .child(div().flex_none().text_color(tone.color()).child(state))
+                            .child(div().min_w_0().truncate().child(detail)),
                     ),
+            )
+            .when(host.peer.is_some(), |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            button("test-link", "Test link", ButtonStyle::Secondary, can_test)
+                                .on_click(cx.listener(|this, _, _, cx| this.test_link(cx))),
+                        )
+                        .child(
+                            button("connect", "Connect", connect_style, !testing)
+                                .px_5()
+                                .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
+                        ),
+                )
+            })
+    }
+
+    fn render_pairing(&self, host: &HostEntry, cx: &mut Context<Self>) -> Div {
+        panel()
+            .child(panel_heading("Pair", None))
+            .child(
+                div()
+                    .pb_3()
+                    .text_sm()
+                    .text_color(theme::text_muted())
+                    .child(format!(
+                        "Start hosting on {} and enter the PIN it shows. Later connects need no PIN.",
+                        host.name
+                    )),
             )
             .child(
                 div()
                     .flex()
-                    .flex_none()
                     .items_center()
                     .gap_2()
-                    .when(host.origin == HostOrigin::Discovered, |this| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme::text_faint())
-                                .child("on network"),
-                        )
-                    })
-                    .child(state_text(state, tone)),
+                    .child(div().w(px(PIN_WIDTH)).child(self.pin_input.clone()))
+                    .child(
+                        button("connect", "Pair and connect", ButtonStyle::Primary, true)
+                            .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
+                    ),
             )
     }
 
-    fn render_profile(&self, host: &HostEntry, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_profile(&self, host: &HostEntry, cx: &mut Context<Self>) -> Div {
         let rows: Vec<_> = profile::rows(&host.profile, &self.global)
             .into_iter()
             .enumerate()
             .map(|(position, row)| Self::render_profile_row(position, row, cx))
             .collect();
         let overridden = !host.profile.is_empty();
+        let reset = overridden.then(|| {
+            button(
+                "clear-profile",
+                "Reset all to global",
+                ButtonStyle::Quiet,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.set_selected_profile(HostProfile::default(), cx);
+            }))
+            .into_any_element()
+        });
 
         panel()
-            .child(panel_heading(
-                format!("Overrides for {}", host.name),
-                Some(
-                    button(
-                        "clear-profile",
-                        "Reset all to global",
-                        ButtonStyle::Quiet,
-                        overridden,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.set_selected_profile(HostProfile::default(), cx);
-                    }))
-                    .into_any_element(),
-                ),
-            ))
-            .child(
-                div()
-                    .pb_2()
-                    .text_xs()
-                    .text_color(theme::text_muted())
-                    .child("Global follows client.toml; a choice overrides it for this host only."),
-            )
-            .child(div().flex().flex_col().children(rows))
+            .pb_1()
+            .child(panel_heading("Settings for this host", reset))
+            .children(rows)
     }
 
     fn render_profile_row(
@@ -686,19 +964,25 @@ impl HostsView {
         row: ProfileRow,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let source_color = match row.source {
-            Source::Override => theme::accent(),
-            Source::Global => theme::text_faint(),
-        };
+        let global = row.global;
         let choices: Vec<_> = row
             .choices
             .into_iter()
             .enumerate()
             .map(|(choice_position, choice)| {
                 let result = choice.result;
-                option_button(
-                    ("profile-choice", position * 16 + choice_position),
-                    choice.label,
+                let label = if choice_position == 0 {
+                    format!("{} \u{b7} {global}", choice.label)
+                } else {
+                    choice.label.to_owned()
+                };
+
+                segment(
+                    (
+                        "profile-choice",
+                        position * CHOICES_PER_ROW + choice_position,
+                    ),
+                    label,
                     choice.selected,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -708,12 +992,19 @@ impl HostsView {
             .collect();
 
         div()
+            .relative()
             .flex()
             .items_center()
+            .justify_between()
             .gap_4()
+            .mx(px(-PANEL_PADDING))
+            .px(px(PANEL_PADDING))
             .py_2()
             .border_t_1()
             .border_color(theme::rule())
+            .when(row.source == Source::Override, |this| {
+                this.child(selection_bar())
+            })
             .child(
                 div()
                     .w(px(PROFILE_LABEL_WIDTH))
@@ -722,161 +1013,7 @@ impl HostsView {
                     .text_color(theme::text())
                     .child(row.label),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .children(choices),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_baseline()
-                    .gap_1p5()
-                    .text_xs()
-                    .child(
-                        div()
-                            .font_features(theme::tabular())
-                            .text_color(theme::text())
-                            .child(row.effective),
-                    )
-                    .child(div().text_color(source_color).child(row.source.label())),
-            )
-    }
-
-    fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let entries: Vec<_> = self.hosts.entries().to_vec();
-
-        if entries.is_empty() {
-            return panel()
-                .text_sm()
-                .text_color(theme::text_muted())
-                .child("No hosts found. Add one by address, or Refresh to scan again.");
-        }
-
-        let mut rows = Vec::with_capacity(entries.len());
-
-        for (index, host) in entries.iter().enumerate() {
-            rows.push(self.render_host(index, host, cx));
-        }
-
-        panel().p_0().overflow_hidden().children(rows)
-    }
-
-    fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let Some(host) = self.hosts.selected() else {
-            return panel().child(
-                div()
-                    .text_sm()
-                    .text_color(theme::text_muted())
-                    .child("Select a host to connect."),
-            );
-        };
-        let paired = host.peer.is_some();
-        let testing = self.testing(host.id);
-        let link_test = self
-            .link_test
-            .as_ref()
-            .filter(|state| state.host() == host.id);
-        let showing_result = link_test.is_some_and(|state| !state.is_running());
-        let connect_style = if showing_result {
-            ButtonStyle::Secondary
-        } else {
-            ButtonStyle::Primary
-        };
-        let link_panel = link_test.map(|state| self.render_link_test(state, cx));
-
-        let credentials = if paired {
-            div()
-                .text_sm()
-                .text_color(theme::text_muted())
-                .child("Paired. Connects without a PIN.")
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .child(field_label("PIN"))
-                .child(self.pin_input.clone())
-                .into_any_element()
-        };
-
-        panel()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .pb_4()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_color(theme::text())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(host.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_features(theme::tabular())
-                            .text_color(theme::text_faint())
-                            .child(host.address.to_string()),
-                    )
-                    .when(host.busy, |this| {
-                        this.child(
-                            div()
-                                .pt_1()
-                                .text_xs()
-                                .text_color(theme::warning())
-                                .child("Busy in another session"),
-                        )
-                    }),
-            )
-            .child(credentials)
-            .child(
-                div().pt_4().child(
-                    button("connect", "Connect", connect_style, !testing)
-                        .w_full()
-                        .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
-                ),
-            )
-            .children(link_panel)
-            .child(self.render_host_actions(host, cx))
-    }
-
-    fn render_host_actions(
-        &self,
-        host: &HostEntry,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let paired = host.peer.is_some();
-        let can_test = paired && self.running_test.is_none() && !self.streamed.contains(&host.id);
-
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .pt_2()
-            .when(paired, |this| {
-                this.child(
-                    button("test-link", "Test link", ButtonStyle::Secondary, can_test)
-                        .on_click(cx.listener(|this, _, _, cx| this.test_link(cx))),
-                )
-                .child(
-                    button("forget-pairing", "Forget pairing", ButtonStyle::Quiet, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.forget_selected_pairing(cx))),
-                )
-            })
-            .child(
-                button("remove-host", "Remove", ButtonStyle::Danger, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.remove_selected(cx))),
-            )
+            .child(segmented(choices).min_w_0())
     }
 
     fn render_link_test(&self, state: &LinkTestState, cx: &mut Context<Self>) -> AnyElement {
@@ -924,15 +1061,8 @@ impl HostsView {
             }
         };
 
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .mt_4()
-            .pt_3()
-            .border_t_1()
-            .border_color(theme::rule())
-            .child(field_label("Link test"))
+        panel()
+            .child(panel_heading("Link test", None))
             .child(
                 div()
                     .text_sm()
@@ -942,6 +1072,7 @@ impl HostsView {
             )
             .child(
                 div()
+                    .pt_1()
                     .text_xs()
                     .font_features(theme::tabular())
                     .text_color(theme::text_muted())
@@ -952,63 +1083,66 @@ impl HostsView {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap_1()
-                    .pt_2()
+                    .gap_2()
+                    .pt_4()
                     .children(actions),
             )
             .into_any_element()
     }
 
-    fn render_editor(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let can_edit = self.hosts.selected().is_some();
+    fn render_editor(&self, host: &HostEntry, cx: &mut Context<Self>) -> Div {
+        let edited = self.edits(cx).any();
+        let paired = host.peer.is_some();
 
         panel()
-            .child(panel_heading("Add or edit", None))
+            .child(panel_heading("Name and address", None))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_3()
+                    .gap_4()
+                    .child(labelled("Name", self.name_input.clone()).flex_1().min_w_0())
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .child(field_label("Name"))
-                            .child(self.name_input.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .child(field_label("Address"))
-                            .child(self.address_input.clone()),
+                        labelled("Address", self.address_input.clone())
+                            .flex_1()
+                            .min_w_0(),
                     ),
             )
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
                     .items_center()
-                    .gap_1()
+                    .justify_between()
+                    .gap_2()
                     .pt_4()
                     .child(
-                        button("add-host", "Add", ButtonStyle::Secondary, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.add_host(cx))),
+                        button("save-host", "Save changes", ButtonStyle::Secondary, edited)
+                            .on_click(cx.listener(|this, _, _, cx| this.save_changes(cx))),
                     )
                     .child(
-                        button("rename-host", "Rename", ButtonStyle::Quiet, can_edit)
-                            .on_click(cx.listener(|this, _, _, cx| this.rename_selected(cx))),
-                    )
-                    .child(
-                        button(
-                            "change-address",
-                            "Change address",
-                            ButtonStyle::Quiet,
-                            can_edit,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.change_selected_address(cx))),
+                        div()
+                            .flex()
+                            .gap_1()
+                            .when(paired, |this| {
+                                this.child(
+                                    button(
+                                        "forget-pairing",
+                                        "Forget pairing",
+                                        ButtonStyle::Danger,
+                                        true,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| this.forget_selected_pairing(cx),
+                                    )),
+                                )
+                            })
+                            .child(
+                                button("remove-host", "Remove", ButtonStyle::Danger, true)
+                                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                        if event.click_count() == 1 {
+                                            this.remove_selected(cx);
+                                        }
+                                    })),
+                            ),
                     ),
             )
     }
@@ -1016,100 +1150,36 @@ impl HostsView {
 
 impl Render for HostsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let profile_panel = self
-            .hosts
-            .selected()
-            .cloned()
-            .map(|host| self.render_profile(&host, cx));
-        let scanning = self.scan.is_some();
-        let count = self.hosts.entries().len();
-        let summary = match (count, scanning) {
-            (_, true) => "scanning\u{2026}".to_owned(),
-            (1, false) => "1 host".to_owned(),
-            (count, false) => format!("{count} hosts"),
+        let content = match self.hosts.selected().filter(|_| !self.adding) {
+            Some(host) => self.render_detail(host, cx),
+            None => self.render_adding(cx),
         };
 
         div()
             .id("hosts-page")
             .size_full()
             .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .p_6()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_baseline()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_lg()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme::text())
-                                            .child("Hosts"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_features(theme::tabular())
-                                            .text_color(theme::text_faint())
-                                            .child(summary),
-                                    ),
-                            )
-                            .child(
-                                button(
-                                    "refresh-hosts",
-                                    "Refresh",
-                                    ButtonStyle::Secondary,
-                                    !scanning,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_4()
-                                    .child(self.render_list(cx))
-                                    .children(profile_panel),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_none()
-                                    .w(px(SIDE_PANEL_WIDTH))
-                                    .gap_4()
-                                    .child(self.render_detail(cx))
-                                    .child(self.render_editor(cx)),
-                            ),
-                    ),
-            )
+            .child(content)
     }
 }
 
-fn field_label(label: &'static str) -> impl IntoElement + use<> {
-    div()
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme::text_muted())
-        .child(label)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Edits {
+    name: bool,
+    address: bool,
+}
+
+impl Edits {
+    const fn any(self) -> bool {
+        self.name || self.address
+    }
+}
+
+fn set_text(input: &Entity<TextField>, text: &str, cx: &mut Context<HostsView>) {
+    input.update(cx, |input, cx| {
+        input.set_text(text, cx);
+        input.set_invalid(false, cx);
+    });
 }
 
 const fn host_state(host: &HostEntry) -> (&'static str, Tone) {

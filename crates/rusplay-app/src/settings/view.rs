@@ -4,8 +4,8 @@ use std::{
 };
 
 use gpui::{
-    Anchor, AnyElement, Context, Entity, EventEmitter, FontWeight, ScrollHandle, Subscription,
-    Task, Window, anchored, deferred, div, point, prelude::*, px,
+    Anchor, AnyElement, Context, Div, Entity, EventEmitter, FontWeight, Rgba, ScrollHandle,
+    Subscription, Task, Window, anchored, deferred, div, point, prelude::*, px,
 };
 use rusplay_config::{
     Config, ConfigEnvironment, ConfigRole, VideoDecoderConfig, VideoEncoderConfig,
@@ -26,28 +26,33 @@ use crate::{
     theme,
     widgets::{
         controls::{
-            ButtonStyle, Tone, button, group_heading, menu_row, option_button, panel, segment,
-            segmented, select_trigger, selection_bar, state_text, toggle,
+            ButtonStyle, CONTENT_WIDTH, PAGE_PADDING, Tone, button, group_heading, menu_row,
+            option_button, page_title, panel, segment, segmented, select_trigger, state_text, tab,
+            tab_strip, toggle,
         },
         text_field::{TextField, TextFieldEvent},
     },
 };
 
+#[cfg(all(test, target_os = "linux"))]
+mod stage;
+
 #[cfg(not(any(target_os = "linux", windows)))]
 const HOSTING_UNAVAILABLE: &str = "hosting is not available on this platform yet";
-const LABEL_WIDTH: f32 = 200.0;
-const INPUT_WIDTH: f32 = 280.0;
-const PRIMARIES_INPUT_WIDTH: f32 = 320.0;
-const NOTE_WIDTH: f32 = 520.0;
-const SIDEBAR_WIDTH: f32 = 216.0;
-const SIDEBAR_ITEM_HEIGHT: f32 = 30.0;
+const CONTROL_WIDTH: f32 = 280.0;
+const PRIMARIES_INPUT_WIDTH: f32 = 340.0;
+const NOTE_WIDTH: f32 = 560.0;
+const SEARCH_WIDTH: f32 = 180.0;
+const CONTROL_HEIGHT: f32 = 32.0;
 const LABEL_TOP: f32 = 6.0;
+const TAB_INSET: f32 = 10.0;
 const MARK_SIZE: f32 = 6.0;
-const DROPDOWN_WIDTH: f32 = 240.0;
+const INLINE_CHOICE_CHARS: usize = 34;
+const DROPDOWN_WIDTH: f32 = CONTROL_WIDTH;
 const DROPDOWN_MAX_HEIGHT: f32 = 340.0;
 const DROPDOWN_OFFSET: f32 = 4.0;
 const UNSET_LABEL: &str = "(none)";
-const SEARCH_PLACEHOLDER: &str = "Search";
+const SEARCH_PLACEHOLDER: &str = "Search settings";
 
 struct PairInputs {
     key: Entity<TextField>,
@@ -650,96 +655,42 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut items = Vec::with_capacity(Section::ALL.len());
-
+    fn render_tabs(&self, cx: &mut Context<Self>) -> Div {
         let searching = self.searching();
+        let tabs = Section::ALL
+            .into_iter()
+            .enumerate()
+            .filter(|(_, section)| !self.form.visible_fields(*section).is_empty())
+            .map(|(position, section)| {
+                let matches = self.section_match_count(section);
 
-        for (position, section) in Section::ALL.into_iter().enumerate() {
-            if self.form.visible_fields(section).is_empty() {
-                continue;
-            }
-
-            let selected = !searching && self.section == section;
-            let matches = self.section_match_count(section);
-            let errored = self.section_has_error(section);
-
-            items.push(
-                div()
-                    .id(("section", position))
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(SIDEBAR_ITEM_HEIGHT))
-                    .pl_3()
-                    .pr_2()
-                    .rounded(theme::radius_control())
-                    .cursor_pointer()
-                    .text_sm()
-                    .map(|this| {
-                        if selected {
-                            this.bg(theme::raised())
-                                .text_color(theme::text())
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(selection_bar())
-                        } else {
-                            this.text_color(theme::text_muted())
-                                .hover(|style| style.bg(theme::raised()).text_color(theme::text()))
-                        }
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_section(section, cx)))
-                    .child(div().flex_1().min_w_0().truncate().child(section.title()))
-                    .when(searching && matches > 0, |this| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .font_features(theme::tabular())
-                                .text_color(theme::text_faint())
-                                .child(matches.to_string()),
-                        )
-                    })
-                    .when(errored, |this| {
-                        this.child(
-                            div()
-                                .size(px(MARK_SIZE))
-                                .flex_none()
-                                .rounded_full()
-                                .bg(theme::danger()),
-                        )
-                    }),
-            );
-        }
+                tab(
+                    ("section", position),
+                    section.title(),
+                    !searching && self.section == section,
+                )
+                .gap_1p5()
+                .on_click(cx.listener(move |this, _, _, cx| this.show_section(section, cx)))
+                .when(searching && matches > 0, |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .font_features(theme::tabular())
+                            .text_color(theme::text_faint())
+                            .child(matches.to_string()),
+                    )
+                })
+                .when(self.section_has_error(section), |this| {
+                    this.child(mark(theme::danger()))
+                })
+            });
 
         div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .w(px(SIDEBAR_WIDTH))
             .flex_none()
-            .p_3()
-            .border_r_1()
+            .px(px(PAGE_PADDING - TAB_INSET))
+            .border_b_1()
             .border_color(theme::rule())
-            .bg(theme::chrome())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .px_1()
-                    .pt_1()
-                    .pb_3()
-                    .child(
-                        div()
-                            .px_2()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child("Settings"),
-                    )
-                    .child(div().w_full().child(self.search.clone())),
-            )
-            .children(items)
+            .child(tab_strip(tabs))
     }
 
     fn render_control(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -781,7 +732,7 @@ impl SettingsView {
 
         input.update(cx, |input, cx| input.set_invalid(invalid, cx));
 
-        div().w(px(INPUT_WIDTH)).child(input).into_any_element()
+        div().w(px(CONTROL_WIDTH)).child(input).into_any_element()
     }
 
     fn unset_label(&self, index: usize) -> String {
@@ -1016,159 +967,158 @@ impl SettingsView {
             .into_any_element()
     }
 
+    fn stacks_control(&self, index: usize) -> bool {
+        let field = &FIELDS[index];
+
+        match field.kind {
+            Kind::MultiChoice(_) | Kind::Pairs => true,
+            Kind::Primaries => primaries::is_custom(self.form.text(index)),
+
+            Kind::Choice(options) if segmented_choice(field.optional, options) => {
+                options
+                    .iter()
+                    .map(|option| choice_label(option).chars().count())
+                    .sum::<usize>()
+                    > INLINE_CHOICE_CHARS
+            }
+
+            _ => false,
+        }
+    }
+
     fn render_field(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let field = &FIELDS[index];
+        let stacked = self.stacks_control(index);
         let control = self.render_control(index, cx);
         let error = self.errors.get(&index).cloned();
         let tag = live_tag(field, self.role, self.streaming);
+        let faint = |text: &'static str| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(theme::text_muted())
+                .child(text)
+        };
 
-        div()
+        let description = div()
             .flex()
             .flex_col()
             .gap_1()
-            .px_4()
-            .py_3()
+            .min_w_0()
+            .when(!stacked, |this| this.flex_1().py(px(LABEL_TOP)))
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_4()
+                    .items_baseline()
+                    .gap_2()
+                    .text_sm()
                     .child(
                         div()
-                            .w(px(LABEL_WIDTH))
-                            .flex_none()
-                            .pt(px(LABEL_TOP))
-                            .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child(field.label),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(control)
-                                    .when(!field.unit.is_empty(), |this| {
-                                        this.child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(theme::text_faint())
-                                                .child(field.unit),
-                                        )
-                                    })
-                                    .when_some(tag, |this, tag| {
-                                        this.child(
-                                            div()
-                                                .ml_auto()
-                                                .text_xs()
-                                                .text_color(theme::text_faint())
-                                                .child(tag),
-                                        )
-                                    }),
-                            )
-                            .when(!field.note.is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .max_w(px(NOTE_WIDTH))
-                                        .text_xs()
-                                        .text_color(theme::text_muted())
-                                        .child(field.note),
-                                )
-                            })
-                            .when_some(error, |this, error| {
-                                this.child(div().text_xs().text_color(theme::danger()).child(error))
-                            }),
-                    ),
+                    .when(!field.unit.is_empty(), |this| this.child(faint(field.unit)))
+                    .when_some(tag, |this, tag| this.child(faint(tag))),
+            )
+            .when(!field.note.is_empty(), |this| {
+                this.child(
+                    div()
+                        .max_w(px(NOTE_WIDTH))
+                        .text_xs()
+                        .text_color(theme::text_muted())
+                        .child(field.note),
+                )
+            })
+            .when_some(error, |this, error| {
+                this.child(div().text_xs().text_color(theme::danger()).child(error))
+            });
+
+        div()
+            .flex()
+            .px_4()
+            .py_2()
+            .map(|this| {
+                if stacked {
+                    this.flex_col().gap_2().py_3()
+                } else {
+                    this.items_start().justify_between().gap_6()
+                }
+            })
+            .child(description)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .min_h(px(CONTROL_HEIGHT))
+                    .child(control),
             )
             .into_any_element()
     }
 
-    fn render_section_title(
-        &self,
-        title: &'static str,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn render_lead(&self, match_count: usize, cx: &mut Context<Self>) -> AnyElement {
         let searching = self.searching();
-
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme::text())
-                    .child(title),
-            )
-            .when(searching, |this| {
-                this.child(
-                    button("settings-search-clear", "Clear", ButtonStyle::Quiet, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.clear_search(cx))),
-                )
-            })
-            .when(!searching, |this| {
-                this.child(
-                    button(
-                        "settings-section-reset",
-                        "Reset to defaults",
-                        ButtonStyle::Quiet,
-                        !self.section_is_default(),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.reset_section(cx))),
-                )
-            })
-    }
-
-    fn render_roles(&self, match_count: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut tabs = Vec::with_capacity(ROLES.len());
-        let searching = self.searching();
-        let title = if searching {
-            "Results"
-        } else {
-            self.section.title()
-        };
-        let detail = if searching {
-            match match_count {
+        let (summary, action) = if searching {
+            let summary = match match_count {
                 0 => "Nothing matches this search".to_owned(),
                 1 => "1 setting".to_owned(),
                 count => format!("{count} settings"),
-            }
+            };
+            let clear = button(
+                "settings-search-clear",
+                "Clear search",
+                ButtonStyle::Quiet,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.clear_search(cx)));
+
+            (summary, clear)
         } else {
-            section_summary(self.section, self.role).to_owned()
+            let reset = button(
+                "settings-section-reset",
+                "Reset to defaults",
+                ButtonStyle::Quiet,
+                !self.section_is_default(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.reset_section(cx)));
+
+            (section_summary(self.section, self.role).to_owned(), reset)
         };
 
-        for (position, role) in ROLES.into_iter().enumerate() {
+        div()
+            .flex()
+            .flex_col()
+            .max_w(px(CONTENT_WIDTH))
+            .pt_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .text_sm()
+                    .text_color(theme::text_muted())
+                    .child(div().min_w_0().child(summary))
+                    .child(action),
+            )
+            .when(!searching, |this| this.children(self.render_outlook()))
+            .into_any_element()
+    }
+
+    fn render_header(&self, cx: &mut Context<Self>) -> Div {
+        let roles = ROLES.into_iter().enumerate().map(|(position, role)| {
             let unsaved = if role == self.role {
                 self.dirty
             } else {
                 self.parked.as_ref().is_some_and(|state| state.dirty)
             };
 
-            tabs.push(
-                segment(("role", position), role_label(role), role == self.role)
-                    .gap_1p5()
-                    .when(unsaved, |this| {
-                        this.child(
-                            div()
-                                .size(px(MARK_SIZE))
-                                .rounded_full()
-                                .bg(theme::warning()),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.switch_role(role, cx))),
-            );
-        }
+            segment(("role", position), role_label(role), role == self.role)
+                .gap_1p5()
+                .when(unsaved, |this| this.child(mark(theme::warning())))
+                .on_click(cx.listener(move |this, _, _, cx| this.switch_role(role, cx)))
+        });
 
         div()
             .flex()
@@ -1176,38 +1126,18 @@ impl SettingsView {
             .items_center()
             .justify_between()
             .gap_4()
-            .px_6()
-            .py_3()
-            .border_b_1()
-            .border_color(theme::rule())
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(self.render_section_title(title, cx))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme::text_muted())
-                            .child(detail),
-                    ),
-            )
+            .px(px(PAGE_PADDING))
+            .pt_2()
+            .pb_2()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme::text_faint())
-                            .child("Editing"),
-                    )
-                    .child(segmented(tabs)),
+                    .gap_4()
+                    .child(page_title("Settings"))
+                    .child(segmented(roles)),
             )
+            .child(div().w(px(SEARCH_WIDTH)).child(self.search.clone()))
     }
 
     pub fn set_streaming(&mut self, streaming: bool, cx: &mut Context<Self>) {
@@ -1401,39 +1331,35 @@ impl SettingsView {
         lines
     }
 
-    fn render_outlook(&self) -> AnyElement {
-        let lines = self.outlook_lines();
+    fn render_outlook(&self) -> Option<Div> {
+        let lines: Vec<_> = self
+            .outlook_lines()
+            .into_iter()
+            .filter(|line| line.attention || self.section == Section::Video)
+            .collect();
 
-        if lines.is_empty() {
-            return div().into_any_element();
-        }
+        (!lines.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .mt_2()
+                .children(lines.into_iter().map(|line| {
+                    let (bar, color) = if line.attention {
+                        (theme::warning(), theme::text())
+                    } else {
+                        (theme::rule_strong(), theme::text_muted())
+                    };
 
-        div()
-            .flex()
-            .flex_none()
-            .flex_col()
-            .gap_1()
-            .px_6()
-            .py_2p5()
-            .border_t_1()
-            .border_color(theme::rule())
-            .bg(theme::chrome())
-            .children(lines.into_iter().map(|line| {
-                div()
-                    .text_xs()
-                    .map(|this| {
-                        if line.attention {
-                            this.pl_2()
-                                .border_l_2()
-                                .border_color(theme::warning())
-                                .text_color(theme::text())
-                        } else {
-                            this.text_color(theme::text_muted())
-                        }
-                    })
-                    .child(line.text)
-            }))
-            .into_any_element()
+                    div()
+                        .pl_3()
+                        .border_l_2()
+                        .border_color(bar)
+                        .text_sm()
+                        .text_color(color)
+                        .child(line.text)
+                }))
+        })
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1533,8 +1459,11 @@ impl Render for SettingsView {
             }
         }
 
-        let mut children = Vec::with_capacity(groups.len() * 2);
+        let nothing_listed = groups.is_empty();
+        let mut children = Vec::with_capacity(groups.len() * 2 + 1);
         let mut anchor_child = None;
+
+        children.push(self.render_lead(match_count, cx));
 
         for (heading, rows, anchored) in groups {
             if anchored && anchor_child.is_none() {
@@ -1542,44 +1471,39 @@ impl Render for SettingsView {
             }
 
             children.push(group_heading(heading).into_any_element());
-            children.push(panel().p_0().py_1().children(rows).into_any_element());
+            children.push(
+                panel()
+                    .p_0()
+                    .py_1()
+                    .max_w(px(CONTENT_WIDTH))
+                    .children(rows)
+                    .into_any_element(),
+            );
         }
 
         self.apply_scroll(anchor.as_ref(), anchor_child);
 
-        let mut fields = div()
+        let fields = div()
             .id("settings-fields")
             .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .flex_1()
             .overflow_y_scroll()
-            .px_6()
-            .pb_8();
+            .min_h_0()
+            .px(px(PAGE_PADDING))
+            .pb_8()
+            .children(children)
+            .when(nothing_listed, |this| this.child(empty_results(searching)));
 
-        fields = if children.is_empty() {
-            fields.child(empty_results(searching))
-        } else {
-            fields.children(children)
-        };
-
-        let sidebar = self.render_sidebar(cx);
-        let outlook = self.render_outlook();
-        let footer = self.render_footer(cx);
-        let roles = self.render_roles(match_count, cx);
-
-        div().flex().size_full().child(sidebar).child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .child(roles)
-                .child(fields)
-                .child(outlook)
-                .child(footer),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.render_header(cx))
+            .child(self.render_tabs(cx))
+            .child(fields)
+            .child(self.render_footer(cx))
     }
 }
 
@@ -1614,6 +1538,14 @@ fn checking_line(role: ConfigRole) -> OutlookLine {
         },
         attention: false,
     }
+}
+
+fn mark(color: Rgba) -> Div {
+    div()
+        .flex_none()
+        .size(px(MARK_SIZE))
+        .rounded_full()
+        .bg(color)
 }
 
 fn divider() -> impl IntoElement {
