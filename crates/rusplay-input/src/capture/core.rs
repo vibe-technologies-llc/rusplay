@@ -605,10 +605,10 @@ impl CaptureCore {
         }
 
         if pressed && self.completes_chord(keycode) {
-            return if self.engaged {
-                self.release(out)
-            } else {
-                self.engage()
+            return match (self.engaged, self.region) {
+                (true, _) => self.release(out),
+                (false, Some(_)) => self.engage(),
+                (false, None) => Transition::Unchanged,
             };
         }
 
@@ -653,6 +653,24 @@ impl CaptureCore {
         }
 
         Transition::Unchanged
+    }
+
+    pub fn pointer_button_at(
+        &mut self,
+        (x, y): (f64, f64),
+        button: u32,
+        pressed: bool,
+        out: &mut Vec<InputEvent>,
+    ) -> Transition {
+        let on_picture = self
+            .region
+            .is_some_and(|region| region.normalise_inside(x, y).is_some());
+
+        if !self.engaged && !on_picture {
+            return Transition::Unchanged;
+        }
+
+        self.pointer_button(button, pressed, out)
     }
 
     pub fn pointer_button(
@@ -1084,6 +1102,55 @@ mod tests {
     }
 
     #[test]
+    fn a_click_engages_only_on_the_picture() {
+        let mut core = with_region(options());
+        let mut out = Vec::new();
+
+        let beside = core.pointer_button_at((10.0, 10.0), BTN_LEFT, true, &mut out);
+        let on_picture = core.pointer_button_at((150.0, 100.0), BTN_LEFT, true, &mut out);
+
+        assert_eq!(beside, Transition::Unchanged);
+        assert_eq!(on_picture, Transition::Engaged);
+        assert_eq!(out, Vec::new());
+    }
+
+    #[test]
+    fn neither_a_click_nor_the_chord_engages_while_the_picture_is_hidden() {
+        let mut core = with_region(options());
+        let mut out = Vec::new();
+
+        core.set_region(None);
+
+        let click = core.pointer_button_at((150.0, 100.0), BTN_LEFT, true, &mut out);
+
+        core.key(KEY_LEFT_CTRL, true, &mut out);
+
+        let chord = core.key(KEY_LEFT_ALT, true, &mut out);
+
+        assert_eq!(click, Transition::Unchanged);
+        assert_eq!(chord, Transition::Unchanged);
+        assert!(!core.is_engaged());
+        assert_eq!(out, Vec::new());
+    }
+
+    #[test]
+    fn an_engaged_button_is_forwarded_wherever_the_pointer_is() {
+        let mut core = with_region(options());
+        let mut out = Vec::new();
+
+        core.engage();
+        core.pointer_button_at((10.0, 10.0), BTN_LEFT, true, &mut out);
+
+        assert_eq!(
+            out,
+            vec![InputEvent::PointerButton {
+                button: BTN_LEFT,
+                pressed: true,
+            }]
+        );
+    }
+
+    #[test]
     fn touching_never_engages_and_nothing_is_forwarded_while_released() {
         let mut core = with_region(options());
         let mut out = Vec::new();
@@ -1250,9 +1317,10 @@ mod tests {
 
     #[test]
     fn the_chord_engages_again_and_swallows_the_keys_still_held() {
-        let mut core = engaged(options());
+        let mut core = with_region(options());
         let mut out = Vec::new();
 
+        core.engage();
         core.key(KEY_LEFT_CTRL, true, &mut out);
         core.key(KEY_LEFT_ALT, true, &mut out);
         core.key(KEY_LEFT_CTRL, false, &mut out);

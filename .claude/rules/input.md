@@ -392,7 +392,10 @@ Live tests need a Wayland session with the portal and a person to confirm its di
   backend feeds with raw events (`key`, `pointer_button`, `pointer_motion`, `pointer_position`,
   `scroll`) and that appends `InputEvent`s to a caller-owned buffer. Nothing is forwarded until it
   is engaged: a button press while released engages (and the click is swallowed, its release too),
-  and so does the release chord. `release` (chord, window focus lost, shutdown) first emits key and
+  and so does the release chord. Neither engages while no `StreamRegion` is set, which is the case
+  while the app shows its settings over the stream, and a press engages only inside the region
+  (`CaptureCore::pointer_button_at` on Wayland, the platform captures' own hit test elsewhere), so
+  the header, the details panel and the settings page keep their clicks. `release` (chord, window focus lost, shutdown) first emits key and
   button releases for everything it had forwarded as held, so the host never keeps a stuck key.
   Keys that were already down when it engaged are swallowed until released. `focus_lost` (keyboard
   leave) clears the physical-key set before releasing, because keys released while unfocused

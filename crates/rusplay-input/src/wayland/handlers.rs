@@ -82,6 +82,7 @@ pub(super) struct State {
     inhibitor: Option<ZwpKeyboardShortcutsInhibitorV1>,
     enter_serial: Option<u32>,
     pointer_focused: bool,
+    pointer_at: (f64, f64),
     keyboard_focused: bool,
     lock_masks: LockMasks,
     scroll: ScrollFrame,
@@ -149,6 +150,7 @@ impl State {
             inhibitor: None,
             enter_serial: None,
             pointer_focused: false,
+            pointer_at: (0.0, 0.0),
             keyboard_focused: false,
             lock_masks: LockMasks::default(),
             scroll: ScrollFrame::default(),
@@ -434,6 +436,7 @@ impl Dispatch<WlPointer, ()> for State {
                     state.hide_cursor();
                 }
 
+                state.pointer_at = (surface_x, surface_y);
                 state.with_core(|core, out| core.pointer_position(surface_x, surface_y, out));
             }
 
@@ -446,6 +449,7 @@ impl Dispatch<WlPointer, ()> for State {
                 surface_y,
                 ..
             } if state.pointer_focused => {
+                state.pointer_at = (surface_x, surface_y);
                 state.with_core(|core, out| core.pointer_position(surface_x, surface_y, out));
             }
 
@@ -455,8 +459,10 @@ impl Dispatch<WlPointer, ()> for State {
                 ..
             } if state.pointer_focused => {
                 let pressed = button_state == ButtonState::Pressed;
-                let transition =
-                    state.with_core(|core, out| core.pointer_button(button, pressed, out));
+                let position = state.pointer_at;
+
+                let transition = state
+                    .with_core(|core, out| core.pointer_button_at(position, button, pressed, out));
 
                 state.apply(transition);
             }
