@@ -177,6 +177,8 @@ pub enum ConfigError {
     ZeroBitrateHintMin,
     #[error("vbv buffer must hold at least one frame")]
     ZeroVbvFrames,
+    #[error("convert queue {0} is outside 1..=8 frames")]
+    ConvertQueueOutOfRange(u8),
     #[error("decode queue must hold at least one frame")]
     ZeroDecodeQueue,
     #[error("present frame latency {0} is outside 1..=3")]
@@ -341,6 +343,7 @@ impl ConfigError {
 
             Self::ZeroBitrateHintMin => Some("network.bitrate_hint_min_kbps"),
             Self::ZeroVbvFrames => Some("video.vbv_frames"),
+            Self::ConvertQueueOutOfRange(_) => Some("video.convert_queue_frames"),
             Self::ZeroDecodeQueue => Some("video.decode_queue_frames"),
             Self::PresentFrameLatencyOutOfRange(_) => Some("video.present_frame_latency"),
             Self::PresentMarginOutOfRange(_) => Some("video.present_margin_us"),

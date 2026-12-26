@@ -50,5 +50,9 @@ rusplay-scale = { workspace = true, features = ["udmabuf"] }
 swash.workspace = true
 tempfile.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ash = { workspace = true, features = ["std"] }
+rusplay-gamecap.workspace = true
+
 [lints]
 workspace = true

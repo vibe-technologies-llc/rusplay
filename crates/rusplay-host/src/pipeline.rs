@@ -7,7 +7,11 @@ mod tests;
 use std::os::fd::{AsFd, BorrowedFd};
 #[cfg(windows)]
 use std::os::windows::io::{AsHandle, BorrowedHandle};
-use std::{sync::mpsc, time::Duration};
+use std::{
+    collections::VecDeque,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 #[cfg(target_os = "linux")]
 use rusplay_capture::Plane;
@@ -57,6 +61,8 @@ const CANVAS_UPLOAD: UploadFormat = UploadFormat {
     channels: SourceChannels::RGBA,
 };
 const CONSECUTIVE_IMPORT_FAILURES: u32 = 60;
+const POOL_SLOTS_HELD_ELSEWHERE: u8 = 4;
+const CONVERTED_BACKLOG: usize = 3;
 const GPU_FENCE_POLL_ALLOWANCE: Duration = Duration::from_millis(500);
 
 #[cfg(not(target_os = "linux"))]
@@ -169,7 +175,26 @@ pub(crate) enum PipelineRecovery {
     Keyframe,
 }
 
+#[derive(Debug)]
+pub(crate) enum Finished {
+    Pending,
+    Superseded,
+    Encoded(Option<EncodedFrame>),
+}
+
 pub(crate) trait VideoPipeline {
+    fn begin(&mut self, _frame: &Frame) -> Result<bool, HostError> {
+        Ok(false)
+    }
+
+    fn accepts_more(&self) -> bool {
+        false
+    }
+
+    fn finish(&mut self, _keyframe: bool, _patience: Duration) -> Result<Finished, HostError> {
+        Ok(Finished::Pending)
+    }
+
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Option<EncodedFrame>, HostError>;
 
     fn encode_composite(
@@ -286,6 +311,55 @@ impl Target {
 struct Conversion {
     converter: ColorConverter,
     target: Target,
+    spares: Vec<ExportedFrame>,
+}
+
+impl Conversion {
+    fn take_exported(&mut self, device: &wgpu::Device) -> Result<Option<ExportedFrame>, HostError> {
+        let Target::Handoff(written) = &self.target else {
+            return Ok(None);
+        };
+
+        let spare = match self.spares.pop() {
+            Some(spare) => spare,
+            None => self
+                .converter
+                .create_exported_frame(device, written.handle())?,
+        };
+
+        Ok(
+            match std::mem::replace(&mut self.target, Target::Handoff(spare)) {
+                Target::Handoff(written) => Some(written),
+                Target::Readback(_) => None,
+            },
+        )
+    }
+
+    fn give_back(&mut self, exported: ExportedFrame) {
+        if exported.frame().layout() == self.converter.layout() {
+            self.spares.push(exported);
+        }
+    }
+}
+
+struct Converting {
+    target: ExportedFrame,
+    settings: ConvertSettings,
+    submission: Option<wgpu::SubmissionIndex>,
+    timestamp: Timestamp,
+    sampling: Option<SampleKind>,
+    timeout: Duration,
+    deadline: Instant,
+}
+
+const fn convert_queue_limit(configured: u8, pool_slots: u8) -> usize {
+    let spare = pool_slots.saturating_sub(POOL_SLOTS_HELD_ELSEWHERE);
+
+    if spare < configured {
+        spare as usize
+    } else {
+        configured as usize
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -349,6 +423,8 @@ pub(crate) struct GpuPipeline {
     relineariser: Option<Lineariser>,
     mapper: Option<ColorMapper>,
     conversion: Option<Conversion>,
+    converting: VecDeque<Converting>,
+    convert_limit: usize,
     handoff: HandoffState,
     encoder: Option<OpenEncoder>,
     encoder_epoch: u32,
@@ -481,6 +557,8 @@ impl GpuPipeline {
             relineariser: None,
             mapper: None,
             conversion: None,
+            converting: VecDeque::new(),
+            convert_limit: 0,
             handoff,
             encoder: None,
             encoder_epoch: 0,
@@ -1005,10 +1083,7 @@ impl GpuPipeline {
 
         let fenced = source.fence.take().is_some() || source.fenced_upstream;
 
-        self.poll_timeout = fenced.then(|| {
-            Duration::from_millis(u64::from(self.config.capture.dmabuf_fence_timeout_ms))
-                + GPU_FENCE_POLL_ALLOWANCE
-        });
+        self.poll_timeout = fenced.then(|| self.fence_poll_timeout());
 
         Ok(submission)
     }
@@ -1034,6 +1109,7 @@ impl GpuPipeline {
         let Some(Conversion {
             converter,
             target: Target::Handoff(exported),
+            ..
         }) = &self.conversion
         else {
             return Ok(());
@@ -1157,6 +1233,7 @@ impl GpuPipeline {
         let Some(Conversion {
             converter,
             target: Target::Readback(readback),
+            ..
         }) = &self.conversion
         else {
             return Ok(None);
@@ -1222,6 +1299,7 @@ impl GpuPipeline {
         let Some(Conversion {
             converter,
             target: Target::Readback(readback),
+            ..
         }) = &self.conversion
         else {
             return Ok(());
@@ -1369,6 +1447,192 @@ impl GpuPipeline {
             return self.encode_handed_off(handoff, &mut source, submission, timestamp, keyframe);
         }
         self.encode_read_back(timestamp, keyframe)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn import_from_pool(&mut self, frame: &Frame) -> Option<Source> {
+        let FrameBuffer::DmaBuf {
+            fd,
+            modifier,
+            planes,
+            ..
+        } = &frame.buffer
+        else {
+            return None;
+        };
+
+        let imported = self.import(frame, fd.as_fd(), *modifier, planes).ok()?;
+
+        self.import_failures = 0;
+        Some(self.scrgb_import(0, frame, imported))
+    }
+
+    #[cfg(windows)]
+    fn import_from_pool(&mut self, _frame: &Frame) -> Option<Source> {
+        None
+    }
+
+    fn encodes_unchanged(&self, frame: &Frame) -> bool {
+        let video = &self.config.video;
+        let picture = CodedPicture::new(
+            video.resolution.unwrap_or(frame.resolution),
+            self.largest_packed,
+        );
+        let color = match video.color_mode {
+            StreamColorMode::Source => frame.color.perceptually_coded(),
+            StreamColorMode::Configured => video.color,
+        };
+
+        color == video.color
+            && self
+                .encoder
+                .as_ref()
+                .is_some_and(|open| open.picture == picture && open.color == color)
+    }
+
+    fn begin_conversion(&mut self, frame: &Frame) -> Result<bool, HostError> {
+        self.convert_limit = self.lent_slots(frame).map_or(0, |slots| {
+            convert_queue_limit(self.config.video.convert_queue_frames, slots)
+        });
+
+        if self.convert_limit < 2
+            || !self.accepts_more()
+            || !matches!(self.handoff, HandoffState::Proven(_))
+            || !self.encodes_unchanged(frame)
+        {
+            return Ok(false);
+        }
+
+        self.gpu.check_extent(frame.resolution)?;
+
+        let Some(mut source) = self.import_from_pool(frame) else {
+            return Ok(false);
+        };
+
+        let submission = self.convert(&mut source)?;
+        let timeout = self.fence_poll_timeout();
+
+        let Some(conversion) = &mut self.conversion else {
+            return Ok(false);
+        };
+        let settings = conversion.converter.settings();
+        let Some(target) = conversion.take_exported(&self.gpu.device)? else {
+            return Ok(false);
+        };
+
+        self.converting.push_back(Converting {
+            target,
+            settings,
+            submission,
+            timestamp: frame.timestamp,
+            sampling: self.sampling.take(),
+            timeout,
+            deadline: Instant::now() + timeout,
+        });
+
+        Ok(true)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn lent_slots(&self, frame: &Frame) -> Option<u8> {
+        match &frame.buffer {
+            FrameBuffer::DmaBuf { lease, .. } if self.fence_waiter.is_some() => lease.pool_slots(),
+            _ => None,
+        }
+    }
+
+    #[cfg(windows)]
+    const fn lent_slots(&self, _frame: &Frame) -> Option<u8> {
+        None
+    }
+
+    fn converted(&self, conversion: &Converting, patience: Duration) -> Result<bool, HostError> {
+        let polled = self.gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: conversion.submission.clone(),
+            timeout: Some(patience),
+        });
+
+        match polled {
+            Ok(_) => Ok(true),
+
+            Err(wgpu::PollError::Timeout) if Instant::now() < conversion.deadline => Ok(false),
+
+            Err(error) => Err(poll_failure(error, Some(conversion.timeout))),
+        }
+    }
+
+    fn encoder_is_behind(&self) -> Result<bool, HostError> {
+        match self.converting.back() {
+            Some(newest) if self.converting.len() >= CONVERTED_BACKLOG => {
+                self.converted(newest, Duration::ZERO)
+            }
+
+            _ => Ok(false),
+        }
+    }
+
+    fn finish_oldest(&mut self, keyframe: bool, patience: Duration) -> Result<Finished, HostError> {
+        let HandoffState::Proven(handoff) = self.handoff else {
+            return Ok(Finished::Pending);
+        };
+        let ready = match self.converting.front() {
+            Some(oldest) => self.converted(oldest, patience)?,
+            None => false,
+        };
+
+        if !ready {
+            return Ok(Finished::Pending);
+        }
+
+        let superseded = self.encoder_is_behind()?;
+
+        let Some(oldest) = self.converting.pop_front() else {
+            return Ok(Finished::Pending);
+        };
+
+        let finished = if superseded {
+            Ok(Finished::Superseded)
+        } else {
+            self.encode_converted(handoff, &oldest, keyframe)
+                .map(Finished::Encoded)
+        };
+
+        if let Some(conversion) = &mut self.conversion {
+            conversion.give_back(oldest.target);
+        }
+
+        finished
+    }
+
+    fn encode_converted(
+        &mut self,
+        handoff: Handoff,
+        converted: &Converting,
+        keyframe: bool,
+    ) -> Result<Option<EncodedFrame>, HostError> {
+        let settings = converted.settings;
+        let frame = handoff.frame(
+            &converted.target,
+            settings.coded_resolution(),
+            self.config.video.color,
+            converted.timestamp,
+        )?;
+
+        self.captured_source = converted.sampling.map(|kind| {
+            sample::read_exported(&self.gpu, &converted.target, sampled(settings), kind)
+        });
+        self.input = Some(EncoderInput {
+            frame,
+            picture: CodedPicture::of(settings),
+        });
+        self.readback_held = false;
+
+        self.encode_input(keyframe)
+    }
+
+    fn fence_poll_timeout(&self) -> Duration {
+        Duration::from_millis(u64::from(self.config.capture.dmabuf_fence_timeout_ms))
+            + GPU_FENCE_POLL_ALLOWANCE
     }
 
     fn hold_canvas_color(&mut self, composite: &Composite) -> ColorSpace {
@@ -1520,6 +1784,28 @@ impl GpuPipeline {
 }
 
 impl VideoPipeline for GpuPipeline {
+    fn begin(&mut self, frame: &Frame) -> Result<bool, HostError> {
+        let gpu = self.gpu.clone();
+
+        gpu.guard(|| self.begin_conversion(frame))
+    }
+
+    fn accepts_more(&self) -> bool {
+        self.converting.len() < self.convert_limit
+    }
+
+    fn finish(&mut self, keyframe: bool, patience: Duration) -> Result<Finished, HostError> {
+        let gpu = self.gpu.clone();
+
+        self.sample = None;
+
+        let finished = gpu.guard(|| self.finish_oldest(keyframe, patience));
+
+        self.captured_source = None;
+
+        finished
+    }
+
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Option<EncodedFrame>, HostError> {
         let gpu = self.gpu.clone();
 
@@ -1911,14 +2197,19 @@ fn ensure_conversion<'a>(
     let conversion = if let Some(Conversion {
         mut converter,
         target,
+        spares,
     }) = slot.take()
     {
         converter.configure(device, settings)?;
         if target.frame().layout() == converter.layout() && target.hands_off() == handoff.is_some()
         {
-            Conversion { converter, target }
+            Conversion {
+                converter,
+                target,
+                spares,
+            }
         } else {
-            drop(target);
+            drop((target, spares));
             conversion_target(device, converter, settings, config, handoff)?
         }
     } else {
@@ -1955,7 +2246,11 @@ fn conversion_target(
         })
     };
 
-    Ok(Conversion { converter, target })
+    Ok(Conversion {
+        converter,
+        target,
+        spares: Vec::new(),
+    })
 }
 
 fn sampled(settings: ConvertSettings) -> SampledPicture {

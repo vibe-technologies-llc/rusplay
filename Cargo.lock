@@ -5593,6 +5593,7 @@ dependencies = [
 name = "rusplay-host"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "half",
  "parking_lot 0.13.0",
  "pollster 1.0.3",
@@ -5604,6 +5605,7 @@ dependencies = [
  "rusplay-core",
  "rusplay-decode",
  "rusplay-encode",
+ "rusplay-gamecap",
  "rusplay-input",
  "rusplay-net",
  "rusplay-priority",

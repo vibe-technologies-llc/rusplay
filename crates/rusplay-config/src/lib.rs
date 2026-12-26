@@ -298,6 +298,20 @@ mod tests {
     }
 
     #[test]
+    fn a_convert_queue_outside_its_range_is_rejected() {
+        for frames in [0, 9] {
+            let mut config = Config::default();
+
+            config.video.convert_queue_frames = frames;
+
+            assert!(matches!(
+                config.validate(),
+                Err(ConfigError::ConvertQueueOutOfRange(refused)) if refused == frames
+            ));
+        }
+    }
+
+    #[test]
     fn empty_decode_queue_is_rejected() {
         let mut config = Config::default();
 

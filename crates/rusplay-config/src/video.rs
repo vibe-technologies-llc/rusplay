@@ -12,6 +12,7 @@ pub type EncoderParams = BTreeMap<String, String>;
 
 const MAX_QP: u8 = 51;
 const MAX_SVT_AV1_PRESET: u8 = 13;
+const CONVERT_QUEUE_RANGE: std::ops::RangeInclusive<u8> = 1..=8;
 const PRESENT_FRAME_LATENCY_RANGE: std::ops::RangeInclusive<u8> = 1..=3;
 const MAX_PRESENT_MARGIN_US: u32 = 50_000;
 const MAX_PRESENT_JITTER_US: u32 = 100_000;
@@ -32,6 +33,7 @@ pub struct VideoConfig {
     pub bitrate_kbps: u32,
     pub encoder: VideoEncoderConfig,
     pub encoder_gpu_handoff: bool,
+    pub convert_queue_frames: u8,
     pub decoder: VideoDecoderConfig,
     pub vbv_frames: u8,
     pub decode_queue_frames: u8,
@@ -59,6 +61,7 @@ impl Default for VideoConfig {
             bitrate_kbps: 80_000,
             encoder: VideoEncoderConfig::default(),
             encoder_gpu_handoff: true,
+            convert_queue_frames: 4,
             decoder: VideoDecoderConfig::default(),
             vbv_frames: 2,
             decode_queue_frames: 3,
@@ -138,6 +141,12 @@ impl VideoConfig {
 
         if self.vbv_frames == 0 {
             return Err(ConfigError::ZeroVbvFrames);
+        }
+
+        if !CONVERT_QUEUE_RANGE.contains(&self.convert_queue_frames) {
+            return Err(ConfigError::ConvertQueueOutOfRange(
+                self.convert_queue_frames,
+            ));
         }
 
         if self.decode_queue_frames == 0 {

@@ -130,6 +130,7 @@ const SOCKET_BUFFER: Kind = Kind::Bytes {
 
 const NICE: Kind = Kind::Integer { min: -20, max: 19 };
 const RTKIT_PRIORITY: Kind = Kind::Integer { min: 0, max: 99 };
+const CONVERT_QUEUE: Kind = Kind::Integer { min: 1, max: 8 };
 const DSCP: Kind = Kind::Integer { min: 0, max: 63 };
 const BACKOFF_PERCENT: Kind = Kind::Integer { min: 1, max: 90 };
 
@@ -829,6 +830,15 @@ pub static FIELDS: &[Field] = &[
         "Hand frames to the encoder on the GPU",
         Kind::Flag,
     ),
+    field(
+        Audience::Host,
+        Section::Video,
+        "Encoder",
+        "video.convert_queue_frames",
+        "Game frames converted at once",
+        CONVERT_QUEUE,
+    )
+    .unit("frames"),
     field(
         Audience::Client,
         Section::Video,

@@ -1,5 +1,5 @@
 pkgname=rusplay
-pkgver=0.1.0.r451.gc8c621a
+pkgver=0.1.0.r523.g425d396
 pkgrel=1
 pkgdesc='Low-latency LAN remote play for Wayland: desktop app and headless host'
 arch=('x86_64')

@@ -18,7 +18,8 @@ use crate::{
     outbox::ControlOutbox,
     picture::Picture,
     pipeline::{
-        OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline,
+        Finished, OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize,
+        VideoPipeline,
     },
     quality::{QualitySampler, QualitySettings, QualitySink},
     shared::Shared,
@@ -26,6 +27,7 @@ use crate::{
 };
 
 const IDLE_WAKE: Duration = Duration::from_millis(20);
+const CONVERTING_WAKE: Duration = Duration::from_micros(500);
 const REFERENCE_HISTORY: usize = 256;
 const QUIET_INTERVALS_BEFORE_RESEND: u32 = 2;
 const RETAINED_RETRY_BACKOFF: u32 = 2;
@@ -73,6 +75,24 @@ enum Forwarded {
     Sent(u32),
     Dropped,
     Closed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flow {
+    Open,
+    Closed,
+}
+
+#[derive(Debug)]
+struct Converting {
+    captured: Captured,
+    measured: bool,
+}
+
+struct Deliverable {
+    encoded: Option<EncodedFrame>,
+    captured_micros: u64,
+    measured: bool,
 }
 
 pub(crate) struct EncodeLinks {
@@ -275,6 +295,8 @@ impl RetainedRetry {
 struct EncodeStage {
     hold: FirstFrameHold,
     held: Option<Captured>,
+    converting: VecDeque<Converting>,
+    suspensions: u32,
     next_number: u32,
     last_keyframe: Option<u32>,
     last_refresh: Option<u32>,
@@ -299,6 +321,10 @@ impl EncodeStage {
     }
 
     fn wait_timeout(&self, now: Instant) -> Duration {
+        if !self.converting.is_empty() {
+            return Duration::ZERO;
+        }
+
         let hold_deadline = self.hold.deadline().filter(|_| self.held.is_some());
 
         hold_deadline
@@ -334,9 +360,33 @@ impl EncodeStage {
         sampler: &mut QualitySampler,
         links: &EncodeLinks,
     ) -> Result<(), HostError> {
+        let served = self.serve_until_closed(pipeline, negotiated, sampler, links);
+
+        if let Some(newest) = self.converting.pop_back() {
+            links.feed.retain(newest.captured.picture);
+        }
+
+        served
+    }
+
+    fn serve_until_closed(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        negotiated: NegotiatedFormat,
+        sampler: &mut QualitySampler,
+        links: &EncodeLinks,
+    ) -> Result<(), HostError> {
         let counters = &links.shared.counters;
 
         loop {
+            if self.advance_converting(pipeline, sampler, negotiated, links)? == Flow::Closed {
+                return Ok(());
+            }
+
+            if !self.converting.is_empty() && !pipeline.accepts_more() {
+                continue;
+            }
+
             let delivery = match links.shared.mailbox.wait(self.wait_timeout(Instant::now())) {
                 Waited::Delivered(delivery) => delivery,
                 Waited::Idle if links.shared.stopped() => return Ok(()),
@@ -364,6 +414,14 @@ impl EncodeStage {
                 resize,
                 suspensions,
             } = delivery;
+
+            self.suspensions = suspensions;
+
+            if (resize.is_some() || encode_retained)
+                && self.finish_all(pipeline, sampler, negotiated, links)? == Flow::Closed
+            {
+                return Ok(());
+            }
 
             if let Some(kbps) = bitrate_kbps {
                 pipeline.set_bitrate(kbps)?;
@@ -399,64 +457,224 @@ impl EncodeStage {
                 self.hold_retained(links);
             }
 
-            let frame = match self.held.take() {
-                Some(captured) => {
-                    match self
-                        .hold
-                        .judge(captured.picture.resolution(), Instant::now())
-                    {
-                        Held::Encode => Some(captured),
+            let frame = self.release_held(Instant::now());
 
-                        Held::Wait => {
-                            self.held = Some(captured);
-                            continue;
-                        }
+            if self.held.is_some() {
+                continue;
+            }
+
+            let (encoded, captured_micros, measured) = match frame {
+                Some(captured) => {
+                    let measured = plan_sample(pipeline, sampler, links);
+
+                    let Some(captured) = self.begin(pipeline, captured, measured, links)? else {
+                        continue;
+                    };
+
+                    if self.finish_all(pipeline, sampler, negotiated, links)? == Flow::Closed {
+                        return Ok(());
                     }
+
+                    let (encoded, captured_micros) =
+                        self.encode_captured(pipeline, captured, links)?;
+
+                    (encoded, captured_micros, measured)
                 }
 
-                None => None,
-            };
-
-            let (encoded, captured_micros) = match frame {
-                Some(captured) => self.encode_captured(pipeline, captured, sampler, links)?,
-
-                None if self.repeat_wanted() => {
-                    counters.frames_repeated.increment();
+                None if self.converting.is_empty() && self.repeat_wanted() => {
                     sampler.interrupt();
 
-                    let encoded = pipeline.repeat(self.repeat_timestamp(), self.force_keyframe);
+                    let (encoded, captured_micros) = self.repeat(pipeline, links)?;
 
-                    record_notices(pipeline.take_notices(), counters);
-
-                    let encoded = encoded?;
-                    (encoded, links.shared.clock.micros())
+                    (encoded, captured_micros, false)
                 }
 
                 None => continue,
             };
 
-            let sample = pipeline.take_sample();
-            let Some(encoded) = encoded else {
-                sampler.record(sample, None, Instant::now());
-                continue;
-            };
-
-            let format = pipeline.stream_format();
-
-            self.announce(format, negotiated.configured, links)?;
-
-            let origin = Origin {
+            let deliverable = Deliverable {
+                encoded,
                 captured_micros,
-                suspensions,
-                stacked: format.and_then(StreamFormat::stacked),
-                output: pipeline.last_output(),
+                measured,
             };
-            match self.forward(encoded, origin, links) {
-                Forwarded::Sent(number) => sampler.record(sample, Some(number), Instant::now()),
-                Forwarded::Dropped => sampler.record(sample, None, Instant::now()),
-                Forwarded::Closed => return Ok(()),
+
+            if self.deliver(pipeline, deliverable, sampler, negotiated, links)? == Flow::Closed {
+                return Ok(());
             }
         }
+    }
+
+    fn release_held(&mut self, now: Instant) -> Option<Captured> {
+        let resolution = self.held.as_ref()?.picture.resolution();
+
+        match self.hold.judge(resolution, now) {
+            Held::Encode => self.held.take(),
+            Held::Wait => None,
+        }
+    }
+
+    fn repeat(
+        &self,
+        pipeline: &mut dyn VideoPipeline,
+        links: &EncodeLinks,
+    ) -> Result<(Option<EncodedFrame>, u64), HostError> {
+        links.shared.counters.frames_repeated.increment();
+
+        let encoded = pipeline.repeat(self.repeat_timestamp(), self.force_keyframe);
+
+        record_notices(pipeline.take_notices(), &links.shared.counters);
+
+        Ok((encoded?, links.shared.clock.micros()))
+    }
+
+    fn advance_converting(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        sampler: &mut QualitySampler,
+        negotiated: NegotiatedFormat,
+        links: &EncodeLinks,
+    ) -> Result<Flow, HostError> {
+        if self.converting.is_empty() {
+            return Ok(Flow::Open);
+        }
+
+        if links.shared.stopped() {
+            return Ok(Flow::Closed);
+        }
+
+        let patience = if pipeline.accepts_more() {
+            CONVERTING_WAKE
+        } else {
+            IDLE_WAKE
+        };
+
+        self.finish_oldest(pipeline, patience, sampler, negotiated, links)
+    }
+
+    fn begin(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        captured: Captured,
+        measured: bool,
+        links: &EncodeLinks,
+    ) -> Result<Option<Captured>, HostError> {
+        let Picture::Single(frame) = &captured.picture else {
+            return Ok(Some(captured));
+        };
+
+        if !pipeline.begin(frame)? {
+            return Ok(Some(captured));
+        }
+
+        drop(links.feed.take_retained());
+        self.converting.push_back(Converting { captured, measured });
+
+        Ok(None)
+    }
+
+    fn finish_oldest(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        patience: Duration,
+        sampler: &mut QualitySampler,
+        negotiated: NegotiatedFormat,
+        links: &EncodeLinks,
+    ) -> Result<Flow, HostError> {
+        let finished = pipeline.finish(self.force_keyframe, patience)?;
+
+        if matches!(finished, Finished::Pending) {
+            return Ok(Flow::Open);
+        }
+
+        let Some(Converting { captured, measured }) = self.converting.pop_front() else {
+            return Ok(Flow::Open);
+        };
+
+        let Finished::Encoded(encoded) = finished else {
+            links.shared.counters.frames_superseded.increment();
+
+            if measured {
+                sampler.record(None, None, Instant::now());
+            }
+
+            return Ok(Flow::Open);
+        };
+
+        self.last_input = Some((captured.picture.timestamp(), Instant::now()));
+        links.feed.retain(captured.picture);
+
+        let deliverable = Deliverable {
+            encoded,
+            captured_micros: captured.captured_micros,
+            measured,
+        };
+
+        self.deliver(pipeline, deliverable, sampler, negotiated, links)
+    }
+
+    fn finish_all(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        sampler: &mut QualitySampler,
+        negotiated: NegotiatedFormat,
+        links: &EncodeLinks,
+    ) -> Result<Flow, HostError> {
+        while !self.converting.is_empty() {
+            if links.shared.stopped()
+                || self.finish_oldest(pipeline, IDLE_WAKE, sampler, negotiated, links)?
+                    == Flow::Closed
+            {
+                return Ok(Flow::Closed);
+            }
+        }
+
+        Ok(Flow::Open)
+    }
+
+    fn deliver(
+        &mut self,
+        pipeline: &mut dyn VideoPipeline,
+        deliverable: Deliverable,
+        sampler: &mut QualitySampler,
+        negotiated: NegotiatedFormat,
+        links: &EncodeLinks,
+    ) -> Result<Flow, HostError> {
+        let Deliverable {
+            encoded,
+            captured_micros,
+            measured,
+        } = deliverable;
+        let sample = pipeline.take_sample();
+
+        let mut record = |sample, number| {
+            if measured {
+                sampler.record(sample, number, Instant::now());
+            }
+        };
+
+        let Some(encoded) = encoded else {
+            record(sample, None);
+            return Ok(Flow::Open);
+        };
+
+        let format = pipeline.stream_format();
+
+        self.announce(format, negotiated.configured, links)?;
+
+        let origin = Origin {
+            captured_micros,
+            suspensions: self.suspensions,
+            stacked: format.and_then(StreamFormat::stacked),
+            output: pipeline.last_output(),
+        };
+
+        match self.forward(encoded, origin, links) {
+            Forwarded::Sent(number) => record(sample, Some(number)),
+            Forwarded::Dropped => record(sample, None),
+            Forwarded::Closed => return Ok(Flow::Closed),
+        }
+
+        Ok(Flow::Open)
     }
 
     fn request_keyframe(&mut self, frame: u32, counters: &Counters) {
@@ -498,7 +716,6 @@ impl EncodeStage {
         &mut self,
         pipeline: &mut dyn VideoPipeline,
         captured: Captured,
-        sampler: &mut QualitySampler,
         links: &EncodeLinks,
     ) -> Result<(Option<EncodedFrame>, u64), HostError> {
         let Captured {
@@ -507,7 +724,6 @@ impl EncodeStage {
         } = captured;
 
         drop(links.feed.take_retained());
-        plan_sample(pipeline, sampler, links);
 
         let encoded = self.encode_trying_size(pipeline, &picture, links)?;
 
@@ -712,10 +928,14 @@ fn plan_sample(
     pipeline: &mut dyn VideoPipeline,
     sampler: &mut QualitySampler,
     links: &EncodeLinks,
-) {
-    if let Some(kind) = sampler.plan(links.shared.quality_requested(), Instant::now()) {
+) -> bool {
+    let planned = sampler.plan(links.shared.quality_requested(), Instant::now());
+
+    if let Some(kind) = planned {
         pipeline.sample_next(kind);
     }
+
+    planned.is_some()
 }
 
 fn encode_picture(

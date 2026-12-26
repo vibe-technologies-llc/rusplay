@@ -13,6 +13,7 @@ mod service;
 mod virtual_output;
 
 use std::{
+    collections::VecDeque,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::{
         Arc,
@@ -49,7 +50,8 @@ use crate::{
     negotiate::{NegotiatedFormat, packing_for},
     picture::Composite,
     pipeline::{
-        OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize, VideoPipeline,
+        Finished, OutputRef, PipelineNotices, PipelineRecovery, StreamFormat, StreamSize,
+        VideoPipeline,
     },
     quality::{PictureSample, Sample, SampleKind},
 };
@@ -239,6 +241,34 @@ struct FakePipeline {
     imports_to_fail: Arc<AtomicU32>,
     notices: PipelineNotices,
     packed: Option<Resolution>,
+    conversions: Option<Conversions>,
+    converting: VecDeque<(u8, Timestamp)>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Conversions {
+    begun: Arc<AtomicU32>,
+    completed: Arc<AtomicU32>,
+}
+
+impl Conversions {
+    const QUEUE: usize = 3;
+
+    fn begun(&self) -> u32 {
+        self.begun.load(Ordering::Acquire)
+    }
+
+    fn complete(&self, conversions: u32) {
+        self.completed.fetch_add(conversions, Ordering::AcqRel);
+    }
+
+    fn take_completed(&self) -> bool {
+        self.completed
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+    }
 }
 
 impl FakePipeline {
@@ -258,6 +288,8 @@ impl FakePipeline {
             imports_to_fail: Arc::default(),
             notices: PipelineNotices::default(),
             packed: None,
+            conversions: None,
+            converting: VecDeque::new(),
         }
     }
 
@@ -288,6 +320,47 @@ impl FakePipeline {
 }
 
 impl VideoPipeline for FakePipeline {
+    fn begin(&mut self, frame: &Frame) -> Result<bool, HostError> {
+        let (Some(conversions), FrameBuffer::Shm { data, .. }) = (&self.conversions, &frame.buffer)
+        else {
+            return Ok(false);
+        };
+
+        if self.encoded == 0 || !self.accepts_more() {
+            return Ok(false);
+        }
+
+        conversions.begun.fetch_add(1, Ordering::AcqRel);
+        self.converting.push_back((data[0], frame.timestamp));
+        Ok(true)
+    }
+
+    fn accepts_more(&self) -> bool {
+        self.converting.len() < Conversions::QUEUE
+    }
+
+    fn finish(&mut self, keyframe: bool, patience: Duration) -> Result<Finished, HostError> {
+        let completed = self
+            .conversions
+            .as_ref()
+            .is_some_and(Conversions::take_completed);
+
+        if !completed {
+            thread::sleep(patience);
+            return Ok(Finished::Pending);
+        }
+
+        let Some((fill, timestamp)) = self.converting.pop_front() else {
+            return Ok(Finished::Pending);
+        };
+
+        self.last = Some(fill);
+
+        Ok(Finished::Encoded(Some(
+            self.emit(fill, keyframe, timestamp),
+        )))
+    }
+
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Option<EncodedFrame>, HostError> {
         let FrameBuffer::Shm { data, .. } = &frame.buffer else {
             return Ok(None);

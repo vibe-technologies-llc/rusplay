@@ -643,11 +643,30 @@ paths:
     with the linear modifier and a detached lease, or `FrameBuffer::OpaqueFd` with the
     allocation's id, size and dedicated flag. That wait is the only CPU stall and it is needed:
     neither VAAPI nor NVENC's CUDA-pointer input takes a fence, and RADV allocates exported memory
-    explicitly synchronised, so implicit sync on the dma-buf would not hold the VCN back. One frame
-    is in flight: the encoder returns only after reading its input, so the next conversion reuses
+    explicitly synchronised, so implicit sync on the dma-buf would not hold the VCN back. Outside
+    overlapping conversions (below) one frame is in flight: the encoder returns only after reading its input, so the next conversion reuses
     the same buffer and `repeat` re-encodes it. The exported buffer survives a converter
     reconfiguration that keeps the layout; VAAPI imports it once (its cache keys by inode), NVENC
     keys it by the allocation id.
+  - Overlapping conversions (`VideoPipeline::begin`, `accepts_more`, `finish`). The game capture
+    layer hands a frame over when the game submits it, one to three game frames before the GPU has
+    drawn it, so waiting for each frame before taking the next one encoded about a third of a
+    GPU-bound game's frames. The encode stage submits a game frame's conversion as soon as it arrives, into an
+    exported target of its own, and encodes the oldest one when its submission completes, checking the
+    mailbox every 500 µs in between.
+    - Only frames whose `BufferLease::pool_slots` leaves room take it (`convert_queue_limit`): the
+      layer's eight slots minus the four the other stages and the game need, at most
+      `video.convert_queue_frames` (default 4, 1 to 8, 1 turns it off). PipeWire frames carry no
+      pool size and stay one at a time, because a stream has only about four buffers.
+    - `begin` refuses, and the stage finishes everything queued and encodes the frame the ordinary
+      way, until the hand-off is `Proven` and the encoder open, and when the picture size or colour
+      changes, for composites and without a `GpuFenceWaiter`. A resize or a retained picture also
+      finishes the queue first. A keyframe or recovery request applies to the next frame that finishes.
+    - With three or more converted frames waiting the encoder is behind, and the oldest is dropped
+      (`frames_superseded`).
+    - `game_frame_rates_with_and_without_overlapping_conversions` (`#[ignore]`d,
+      `pipeline/tests/handoff/game_rate.rs`) measures it beside a simulated game that keeps the
+      GPU busy.
   - Fallback: the readback path runs for software encoders, for formats without a device input
     (VAAPI 4:2:2/4:4:4 would need the packed `YUYV`/`AYUV` family, which the converter does not
     write), with `video.encoder_gpu_handoff` off, and when the device cannot export. The hand-off

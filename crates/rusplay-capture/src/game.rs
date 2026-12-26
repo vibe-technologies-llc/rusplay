@@ -441,7 +441,8 @@ impl Worker {
                 planes: buffer.planes.clone(),
                 lease: BufferLease::new(move || {
                     let _ = channel.send_host(&HostMessage::Release { generation, slot });
-                }),
+                })
+                .from_pool_of(set.info.slots),
             },
         })
     }

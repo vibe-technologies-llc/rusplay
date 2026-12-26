@@ -72,7 +72,8 @@ swapchain keeps all of its bits.
 - A generation is one set of export buffers: a swapchain's, rebuilt when its size or format
   changes or the host reconnects with other formats. Slots are `FREE` or `HELD`; the layer copies
   only into a free slot whose fence has signalled. There are eight slots (`SLOTS`, the protocol's
-  `MAX_SLOTS`): the host can hold four at once (handoff, capture cadence, mailbox, encode), and
+  `MAX_SLOTS`): the host can hold seven at once (handoff, capture cadence, mailbox and up to four
+  overlapping conversions, `host.md`; the lease carries the slot count that bounds them), and
   with four slots the layer found none free and skipped presents, so the stream ran well below
   the game.
 

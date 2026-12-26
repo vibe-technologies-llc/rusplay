@@ -1,3 +1,4 @@
+mod game_rate;
 mod hevc;
 mod quality;
 
@@ -21,6 +22,7 @@ const BENCH_RESOLUTION: Resolution = Resolution::new(3840, 2160);
 const BENCH_WARMUP_FRAMES: u32 = 30;
 const BENCH_FRAMES: u32 = 240;
 const BENCH_SOURCES: u32 = 3;
+const GAME_SLOTS: u8 = 8;
 
 fn vaapi_config(codec: Codec, depth: BitDepth, handoff: bool) -> Config {
     let mut config = Config::default();
@@ -435,4 +437,87 @@ fn handoff_depth_frame_times() {
             median(&mut ten_times).as_secs_f64() * 1000.0,
         );
     }
+}
+
+fn lent(fd: &OwnedFd, resolution: Resolution, index: u32) -> Frame {
+    let mut frame = dmabuf_capture(fd, resolution, index);
+
+    if let FrameBuffer::DmaBuf { lease, .. } = &mut frame.buffer {
+        *lease = BufferLease::detached().from_pool_of(GAME_SLOTS);
+    }
+
+    frame
+}
+
+fn finish_next(pipeline: &mut GpuPipeline) -> Option<EncodedFrame> {
+    let started = Instant::now();
+
+    loop {
+        match pipeline.finish(false, Duration::from_millis(20)).unwrap() {
+            Finished::Encoded(encoded) => return encoded,
+            Finished::Superseded => return None,
+            Finished::Pending => assert!(started.elapsed() < Duration::from_secs(5)),
+        }
+    }
+}
+
+#[test]
+fn the_convert_queue_leaves_slots_for_the_game_and_the_other_stages() {
+    assert_eq!(convert_queue_limit(3, 8), 3);
+    assert_eq!(convert_queue_limit(8, 8), 4);
+    assert_eq!(convert_queue_limit(1, 8), 1);
+    assert_eq!(convert_queue_limit(3, 4), 0);
+}
+
+#[test]
+fn overlapping_conversions_encode_the_same_stream_as_one_at_a_time() {
+    let resolution = Resolution::new(640, 360);
+    let config = vaapi_config(Codec::Av1, BitDepth::Ten, true);
+
+    if !supported(&config) {
+        return;
+    }
+
+    let (Some(mut overlapping), Some(mut single)) =
+        (dmabuf_pipeline(config.clone()), dmabuf_pipeline(config))
+    else {
+        return;
+    };
+
+    let sources: Vec<OwnedFd> = (0..FRAMES)
+        .filter_map(|index| dmabuf_source(resolution, index))
+        .collect();
+    let expected: Vec<EncodedFrame> = sources
+        .iter()
+        .zip(0..)
+        .filter_map(|(fd, index)| {
+            single
+                .encode(&lent(fd, resolution, index), index == 0)
+                .unwrap()
+        })
+        .collect();
+
+    let first = lent(&sources[0], resolution, 0);
+    let refused_before_the_encoder_is_open = !overlapping.begin(&first).unwrap();
+    let mut encoded: Vec<EncodedFrame> = overlapping
+        .encode(&first, true)
+        .unwrap()
+        .into_iter()
+        .collect();
+
+    for (pair, index) in sources[1..].chunks(2).zip((1..).step_by(2)) {
+        for (fd, index) in pair.iter().zip(index..) {
+            assert!(overlapping.begin(&lent(fd, resolution, index)).unwrap());
+        }
+
+        encoded.extend(pair.iter().filter_map(|_| finish_next(&mut overlapping)));
+    }
+
+    let same_samples = decode_stream(&encoded) == decode_stream(&expected);
+    let unpooled = dmabuf_capture(&sources[0], resolution, FRAMES);
+
+    assert!(refused_before_the_encoder_is_open);
+    assert_eq!(encoded.len(), FRAMES as usize);
+    assert!(same_samples);
+    assert!(!overlapping.begin(&unpooled).unwrap());
 }

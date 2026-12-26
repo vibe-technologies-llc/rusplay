@@ -140,17 +140,34 @@ impl fmt::Debug for ShmBytes {
 
 pub struct BufferLease {
     release: Option<Release>,
+    pool_slots: Option<u8>,
 }
 
 impl BufferLease {
     pub fn new(release: impl FnOnce() + Send + Sync + 'static) -> Self {
         Self {
             release: Some(Box::new(release)),
+            pool_slots: None,
         }
     }
 
     pub const fn detached() -> Self {
-        Self { release: None }
+        Self {
+            release: None,
+            pool_slots: None,
+        }
+    }
+
+    #[must_use]
+    pub fn from_pool_of(self, slots: u8) -> Self {
+        let mut lease = self;
+
+        lease.pool_slots = Some(slots);
+        lease
+    }
+
+    pub const fn pool_slots(&self) -> Option<u8> {
+        self.pool_slots
     }
 
     pub const fn is_detached(&self) -> bool {

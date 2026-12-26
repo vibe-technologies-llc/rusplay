@@ -15,7 +15,7 @@ use rusplay_core::{
 };
 use rusplay_net::{ControlChannel, ControlConfig, Transport, TransportOptions};
 
-use super::{FRAME_SIZE, FakePipeline, LOCALHOST, POLL, WAIT, feed, network};
+use super::{Conversions, FRAME_SIZE, FakePipeline, LOCALHOST, POLL, WAIT, feed, network};
 use crate::{
     HostError,
     capture::Captured,
@@ -35,6 +35,7 @@ const PAST_THE_SLOW_QUIET_TIME: Duration = Duration::from_millis(2_200);
 
 struct ImportingFactory {
     imports_to_fail: Arc<AtomicU32>,
+    conversions: Option<Conversions>,
 }
 
 impl PipelineFactory for ImportingFactory {
@@ -48,6 +49,7 @@ impl PipelineFactory for ImportingFactory {
     ) -> Result<Box<dyn VideoPipeline>, HostError> {
         Ok(Box::new(FakePipeline {
             imports_to_fail: self.imports_to_fail,
+            conversions: self.conversions,
             ..FakePipeline::new(format.chosen, None, Arc::default())
         }))
     }
@@ -62,6 +64,10 @@ struct StalledSender {
 
 impl StalledSender {
     fn start(frame_rate: FrameRate) -> Self {
+        Self::start_with(frame_rate, None)
+    }
+
+    fn start_with(frame_rate: FrameRate, conversions: Option<Conversions>) -> Self {
         let network = network();
         let address = SocketAddr::new(LOCALHOST, 0);
 
@@ -97,6 +103,7 @@ impl StalledSender {
         let imports_to_fail = Arc::new(AtomicU32::new(0));
         let factory = Box::new(ImportingFactory {
             imports_to_fail: Arc::clone(&imports_to_fail),
+            conversions,
         });
 
         Self {
@@ -421,6 +428,49 @@ fn a_frame_that_failed_to_import_waits_for_a_new_client_to_start() {
             suspensions: 1,
         }
     );
+
+    host.stop();
+}
+
+#[test]
+fn frames_keep_being_taken_while_an_earlier_one_is_still_converting() {
+    let conversions = Conversions::default();
+    let host = StalledSender::start_with(FAST, Some(conversions.clone()));
+
+    host.capture(1);
+
+    let first = host.take();
+
+    for fill in [2, 3] {
+        host.capture(fill);
+        host.wait_for(|_| conversions.begun() == u32::from(fill) - 1);
+    }
+
+    let encoded_while_converting = host.shared.counters.snapshot().frames_encoded;
+
+    host.shared.mailbox.force_keyframe();
+    thread::sleep(QUIET_CHECK);
+    conversions.complete(2);
+
+    let later = [host.take(), host.take()];
+
+    assert_eq!(first.fill, 1);
+    assert_eq!(encoded_while_converting, 1);
+    assert_eq!(later.each_ref().map(|sent| sent.fill), [2, 3]);
+    assert_eq!(later.each_ref().map(|sent| sent.keyframe), [true, false]);
+
+    host.stop();
+}
+
+#[test]
+fn a_session_stops_while_a_frame_is_still_converting() {
+    let conversions = Conversions::default();
+    let host = StalledSender::start_with(FAST, Some(conversions.clone()));
+
+    host.capture(1);
+    host.take();
+    host.capture(2);
+    host.wait_for(|_| conversions.begun() == 1);
 
     host.stop();
 }
