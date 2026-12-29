@@ -72,7 +72,7 @@ rav1d = { version = "1.1.0", default-features = false }
 reed-solomon-simd = { version = "3.1.0", default-features = false }
 reis = { version = "0.7.1", default-features = false }
 rtrb = "0.4.1"
-rubato = { version = "5.1.1", default-features = false }
+rubato = { version = "5.2.0", default-features = false }
 if-addrs = { version = "0.15.0", default-features = false }
 rustix = { version = "1.1.7", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", default-features = false }
@@ -82,8 +82,8 @@ spake2 = { version = "0.4.0", default-features = false }
 subtle = { version = "2.6.1", default-features = false }
 swash = "0.2.11"
 tempfile = { version = "3.27.0", default-features = false }
-thiserror = "2.0.24"
-tokio = { version = "1.55.0", default-features = false }
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", default-features = false }
 toml = { version = "1.2.3", default-features = false }
 unicode-segmentation = "1.14.0"
 wayland-backend = { version = "0.3.17", default-features = false }
@@ -95,7 +95,7 @@ wayland-sys = { version = "0.31.11", default-features = false }
 windows = { version = "0.62.2", default-features = false, features = ["std"] }
 windows-sys = { version = "0.101.0", default-features = false }
 wgpu = { version = "31.0.1", default-features = false }
-zbus = { version = "6.9.0", default-features = false }
+zbus = { version = "6.10.0", default-features = false }
 zeroize = { version = "1.9.2", default-features = false }
 zip = { version = "9.10.1", default-features = false }
 
